@@ -1,0 +1,119 @@
+// Owner settings, checked on the server (S6).
+import { parseHhmm } from '../core/time.ts';
+import type { Limits } from '../core/types.ts';
+import type { IndexName, SettingErrors, Settings } from './api-types.ts';
+import type { StrategyFile } from './config.ts';
+import type { Db } from './db.ts';
+
+export const INDICES: IndexName[] = ['NIFTY', 'BANKNIFTY', 'SENSEX'];
+export const MAX_STOCKS = 20;
+export type Section = keyof Settings;
+
+const KEY = 'settings';
+const WHOLE: (keyof Limits)[] = ['max_open_positions', 'max_trades_per_day'];
+const LIMIT_KEYS: (keyof Limits)[] = [
+  'capital_rupees', 'risk_per_trade_pct', 'max_position_pct', 'max_daily_loss_pct', 'stop_loss_pct_options', 'target_pct_options',
+  'stop_loss_pct_stocks', 'target_pct_stocks', 'max_open_positions', 'max_trades_per_day',
+];
+
+export function defaultSettings(s: StrategyFile): Settings {
+  const { square_off: _fixed, ...signal } = s.signal;
+  const live = Object.fromEntries(LIMIT_KEYS.map((k) => [k, k.startsWith('stop_loss') || k.startsWith('target') ? s.paper_limits[k] : null])) as Settings['live'];
+  return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
+}
+
+export function loadSettings(db: Db, s: StrategyFile): Settings {
+  const saved = db.getKv<Partial<Settings>>(KEY) ?? {};
+  const base = defaultSettings(s);
+  return { ...base, ...saved };
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function checkLimits(v: Record<string, unknown>, allowNull: boolean): SettingErrors {
+  const errors: SettingErrors = {};
+  for (const k of LIMIT_KEYS) {
+    const n = v[k];
+    if (n === null && allowNull) continue;
+    if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) errors[k] = 'Enter a number above 0';
+    else if (k === 'capital_rupees' && n > 1e9) errors[k] = 'Enter ₹100 crore or less';
+    else if (k.includes('_pct') && !k.startsWith('target') && n > 100) errors[k] = 'Enter 100 or less';
+    else if (k.startsWith('target') && n > 1000) errors[k] = 'Enter 1000 or less';
+    else if (WHOLE.includes(k) && (!Number.isInteger(n) || n > 100)) errors[k] = 'Enter a whole number up to 100';
+  }
+  return errors;
+}
+
+function checkSignal(v: Record<string, unknown>, squareOff: string): SettingErrors {
+  const errors: SettingErrors = {};
+  const num = (k: string, min: number, max: number, whole = false) => {
+    const n = v[k];
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < min || n > max || (whole && !Number.isInteger(n))) errors[k] = `Enter a ${whole ? 'whole ' : ''}number from ${min} to ${max}`;
+  };
+  num('ema_fast', 2, 50, true);
+  num('ema_slow', 3, 100, true);
+  num('rsi_period', 2, 50, true);
+  num('adx_period', 2, 50, true);
+  for (const k of ['long_rsi_min', 'long_rsi_max', 'short_rsi_min', 'short_rsi_max', 'adx_min']) num(k, 0, 100);
+  // O2 allows at most the previous 5 trading days.
+  num('warmup_trading_days', 1, 5, true);
+  for (const k of ['entry_from', 'entry_to']) {
+    try {
+      parseHhmm(String(v[k]));
+    } catch {
+      errors[k] = 'Enter a time as HH:MM';
+    }
+  }
+  if (Object.keys(errors).length > 0) return errors;
+  if (Number(v['ema_fast']) >= Number(v['ema_slow'])) errors['ema_fast'] = 'The fast EMA must be shorter than the slow EMA';
+  if (Number(v['long_rsi_min']) > Number(v['long_rsi_max'])) errors['long_rsi_min'] = 'The lowest value must not be above the highest';
+  if (Number(v['short_rsi_min']) > Number(v['short_rsi_max'])) errors['short_rsi_min'] = 'The lowest value must not be above the highest';
+  if (parseHhmm(String(v['entry_from'])) > parseHhmm(String(v['entry_to']))) errors['entry_from'] = 'The start must not be after the end';
+  if (parseHhmm(String(v['entry_to'])) >= parseHhmm(squareOff)) errors['entry_to'] = `Must be before ${squareOff}, when everything is closed`;
+  return errors;
+}
+
+function checkWatchlist(v: Record<string, unknown>): SettingErrors {
+  const errors: SettingErrors = {};
+  const { indices, stocks } = v;
+  if (!Array.isArray(indices) || !indices.every((i) => INDICES.includes(i as IndexName)) || new Set(indices).size !== indices.length) errors['indices'] = `Choose from ${INDICES.join(', ')}`;
+  if (!Array.isArray(stocks) || !stocks.every((s) => typeof s === 'string' && /^[A-Z0-9&-]{1,20}$/.test(s))) errors['stocks'] = 'Use NSE symbols in capital letters, for example INFY';
+  else if (stocks.length > MAX_STOCKS) errors['stocks'] = `At most ${MAX_STOCKS} stocks`;
+  else if (new Set(stocks).size !== stocks.length) errors['stocks'] = 'A stock is listed twice';
+  return errors;
+}
+
+/** Checks one section and saves it. Unknown fields are dropped. */
+export function saveSection(db: Db, strategy: StrategyFile, section: string, values: unknown): { settings: Settings; errors: SettingErrors } {
+  const current = loadSettings(db, strategy);
+  if (!Object.hasOwn(current, section) || !isObject(values)) return { settings: current, errors: { section: 'Unknown setting' } };
+  const key = section as Section;
+  const known = Object.fromEntries(Object.keys(defaultSettings(strategy)[key]).map((k) => [k, values[k]]));
+  let errors: SettingErrors = {};
+  switch (key) {
+    case 'watchlist':
+      errors = checkWatchlist(known);
+      break;
+    case 'paper':
+      errors = checkLimits(known, false);
+      break;
+    case 'live':
+      errors = checkLimits(known, true);
+      break;
+    case 'signal':
+      errors = checkSignal(known, strategy.signal.square_off);
+      break;
+    case 'ai':
+      if (typeof known['enabled'] !== 'boolean') errors['enabled'] = 'Choose on or off';
+      if (typeof known['model'] !== 'string' || !/^[a-z0-9.@:_-]{0,80}$/.test(known['model'])) errors['model'] = 'Not a valid model ID';
+      else if (known['enabled'] === true && known['model'] === '') errors['model'] = 'Pick a model first';
+      break;
+    case 'server':
+      if (typeof known['static_ip'] !== 'string' || !/^$|^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-fA-F:]{3,39}$/.test(known['static_ip'])) errors['static_ip'] = 'Enter an IP address';
+      break;
+  }
+  if (Object.keys(errors).length > 0) return { settings: current, errors };
+  const settings = { ...current, [key]: known } as Settings;
+  db.setKv(KEY, settings);
+  return { settings, errors: {} };
+}

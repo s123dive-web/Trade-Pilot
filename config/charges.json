@@ -1,0 +1,32 @@
+{
+  "_how_to_fill": "Owner fills this from zerodha.com/charges (U3). brokerage_type is \"flat\" (brokerage_cap_rupees per executed order) or \"lower_of\" (the lower of brokerage_pct of turnover and brokerage_cap_rupees). All _pct values are percentages: 0.1 means 0.1%. Set verified_on to the date you checked, as YYYY-MM-DD. While anything is null, PAPER and LIVE refuse to start.",
+  "verified_on": null,
+  "source": "zerodha.com/charges",
+  "segments": {
+    "stock_intraday": {
+      "brokerage_type": null,
+      "brokerage_pct": null,
+      "brokerage_cap_rupees": null,
+      "stt_sell_pct": null,
+      "transaction_pct": {
+        "NSE": null
+      },
+      "sebi_pct": null,
+      "stamp_buy_pct": null,
+      "gst_pct": null
+    },
+    "index_options": {
+      "brokerage_type": null,
+      "brokerage_pct": null,
+      "brokerage_cap_rupees": null,
+      "stt_sell_pct": null,
+      "transaction_pct": {
+        "NFO": null,
+        "BFO": null
+      },
+      "sebi_pct": null,
+      "stamp_buy_pct": null,
+      "gst_pct": null
+    }
+  }
+}

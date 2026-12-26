@@ -1,0 +1,320 @@
+// Live prices and 15-minute candles for PAPER and LIVE. Reads only. second() runs once a second.
+import { candleClose, CANDLE_MS, fromIst, istDate, istMsOfDay, istTime, isSessionOpen, DAY, MINUTE, SESSION_CLOSE, SESSION_OPEN } from '../core/time.ts';
+import { toPaise } from '../core/money.ts';
+import type { Candle, Instrument, Quote } from '../core/types.ts';
+import { KiteError, type KiteApi, type RawCandle } from '../brokers/kite/api.ts';
+import { INDEX_ROWS, readInstruments } from '../brokers/kite/instruments.ts';
+import { KiteTicker, type Tick } from '../brokers/kite/ticker.ts';
+import type { MarketData, Store, Watch } from '../engine/types.ts';
+
+/** D14: first try after a candle closes, wait between tries, and when to give up on a signal. */
+const FIRST_TRY_MS = 5_000;
+const RETRY_MS = 5_000;
+const GIVE_UP_MS = 60_000;
+const QUOTE_WAIT_MS = 5_000;
+const CHART_RETRY_MS = 30_000;
+const PREPARE_RETRY_MS = 30_000;
+const DAYS_BACK = 14;
+const PER_DAY = ((SESSION_CLOSE - SESSION_OPEN) * MINUTE) / CANDLE_MS;
+
+/**
+ * Turns Kite's rows into completed candles: today plus up to `days` earlier trading days.
+ * An earlier day with a gap, and everything before it, is left out, so no indicator runs across a hole.
+ */
+export function cleanCandles(raw: RawCandle[], now: number, days: number): { candles: Candle[]; missing: string | null } {
+  const today = istDate(now);
+  const byDay = new Map<string, Candle[]>();
+  for (const [at, open, high, low, close, volume] of raw) {
+    const ts = Date.parse(at);
+    const c: Candle = { ts, open: toPaise(open), high: toPaise(high), low: toPaise(low), close: toPaise(close), volume };
+    if (c.low <= 0 || c.high < Math.max(c.open, c.close) || c.low > Math.min(c.open, c.close)) return { candles: [], missing: `the ${istTime(ts)} candle has impossible prices` };
+    if (!isSessionOpen(ts) || candleClose(ts) > now) continue;
+    const day = istDate(ts);
+    byDay.set(day, [...(byDay.get(day) ?? []), c]);
+  }
+  const whole = (day: string, count: number): boolean => {
+    const list = byDay.get(day) ?? [];
+    const open = fromIst(day, '09:15');
+    return list.length === count && list.every((c, i) => c.ts === open + i * CANDLE_MS);
+  };
+  const sinceOpen = Math.max(0, now - fromIst(today, '09:15'));
+  const expected = Math.min(PER_DAY, Math.floor(sinceOpen / CANDLE_MS));
+  if (!whole(today, expected)) return { candles: [], missing: 'a candle from today is missing' };
+  const candles = [...(byDay.get(today) ?? [])];
+  const earlier = [...byDay.keys()].filter((d) => d < today).sort().reverse().slice(0, days);
+  for (const day of earlier) {
+    if (!whole(day, PER_DAY)) break;
+    candles.unshift(...byDay.get(day)!);
+  }
+  return { candles, missing: null };
+}
+
+export interface FeedDeps {
+  api: KiteApi;
+  wsRoot: string;
+  store: Store;
+  now: () => number;
+  accessToken: () => string | null;
+  isTradingDay: () => boolean;
+  want: () => { stocks: string[]; indices: string[]; warmupDays: number };
+  /** Instruments of open positions: always subscribed and charted. */
+  held: () => Instrument[];
+  onTick: (instrumentId: string, q: Quote) => void;
+  onCandles: (w: Watch, candles: Candle[]) => void;
+  onRefused: () => void;
+  /** Kite says one of the owner's orders changed. */
+  onOrder: () => void;
+  onChange: () => void;
+  say: (text: string) => void;
+}
+
+export class PriceFeed implements MarketData {
+  readonly candles = new Map<string, Candle[]>();
+  /** Watched name to why it is stopped (N6: unknown stops trading and shows the reason). */
+  readonly stopped = new Map<string, string>();
+  watches: Watch[] = [];
+  private readonly d: FeedDeps;
+  private ticker: KiteTicker | null = null;
+  private tickerToken: string | null = null;
+  private readonly quotes = new Map<string, Quote>();
+  private readonly byToken = new Map<number, Instrument>();
+  private readonly waiting = new Map<string, Set<() => void>>();
+  private readonly nextTry = new Map<string, number>();
+  private chain: Instrument[] = [];
+  private loadedDay: string | null = null;
+  private nextPrepare = 0;
+  private lastTick = 0;
+  private startedAt = 0;
+  private problem: string | null = null;
+  private busy: Promise<void> | null = null;
+
+  constructor(d: FeedDeps) {
+    this.d = d;
+  }
+
+  // ---- MarketData ----
+
+  quote(id: string): Quote | null {
+    return this.quotes.get(id) ?? null;
+  }
+  options(): Instrument[] {
+    return this.chain;
+  }
+  async ensureQuote(i: Instrument): Promise<Quote | null> {
+    this.subscribe([i]);
+    const have = this.quote(i.id);
+    if (have && this.d.now() - have.ts < QUOTE_WAIT_MS) return have;
+    await new Promise<void>((resolve) => {
+      const set = this.waiting.get(i.id) ?? new Set();
+      this.waiting.set(i.id, set);
+      const done = (): void => {
+        clearTimeout(timer);
+        set.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, QUOTE_WAIT_MS);
+      set.add(done);
+    });
+    return this.quote(i.id);
+  }
+
+  // ---- status ----
+
+  get connected(): boolean {
+    return this.ticker?.connected ?? false;
+  }
+  /** Prices should be moving but nothing has arrived for 10 seconds. */
+  stale(): boolean {
+    const now = this.d.now();
+    return this.ticker !== null && isSessionOpen(now) && now - Math.max(this.lastTick, this.startedAt) > 10_000;
+  }
+  statusText(): string {
+    if (this.problem) return this.problem;
+    if (!this.d.accessToken()) return 'Waiting for the Zerodha login';
+    if (!this.d.isTradingDay()) return 'Off: today is not a known trading day';
+    if (!this.ticker) return 'Starting';
+    return this.connected ? `Connected, watching ${this.byToken.size} instrument${this.byToken.size === 1 ? '' : 's'}` : 'Connection lost. Trying again by itself';
+  }
+
+  // ---- work ----
+
+  second(): void {
+    const token = this.d.accessToken();
+    if (!token || !this.d.isTradingDay()) return this.stop();
+    if (this.ticker && this.tickerToken !== token) this.stop();
+    if (this.busy) return;
+    this.busy = this.work(token)
+      .catch((err: unknown) => {
+        if (err instanceof KiteError && err.kind === 'TOKEN') return this.d.onRefused();
+        throw err;
+      })
+      .catch((err: unknown) => this.fail(`Live prices are not ready: ${(err as Error).message}`))
+      .finally(() => {
+        this.busy = null;
+      });
+  }
+  /** Resolves when the work started by second() is done. */
+  async idle(): Promise<void> {
+    await this.busy;
+  }
+  /** After a watchlist change. */
+  reload(): void {
+    this.loadedDay = null;
+    this.nextPrepare = 0;
+  }
+  stop(): void {
+    if (!this.ticker && this.loadedDay === null) return;
+    this.ticker?.stop();
+    this.ticker = null;
+    this.tickerToken = null;
+    this.byToken.clear();
+    this.quotes.clear();
+    this.reload();
+    this.d.onChange();
+  }
+
+  private fail(text: string): void {
+    if (this.problem !== text) this.d.say(text);
+    this.problem = text;
+    this.d.onChange();
+  }
+
+  private async work(token: string): Promise<void> {
+    const now = this.d.now();
+    if (this.loadedDay !== istDate(now)) {
+      if (now < this.nextPrepare) return;
+      this.nextPrepare = now + PREPARE_RETRY_MS;
+      await this.prepare(token);
+      // The login may have ended while the lists were loading.
+      if (this.d.accessToken() !== token) return;
+    }
+    if (!this.ticker) {
+      this.startedAt = now;
+      this.tickerToken = token;
+      this.ticker = new KiteTicker({
+        url: `${this.d.wsRoot}?${new URLSearchParams({ api_key: this.d.api.apiKey, access_token: token })}`,
+        onTicks: (t) => this.onTicks(t), onStatus: this.d.onChange, onRefused: this.d.onRefused, onOrder: this.d.onOrder,
+      });
+      this.ticker.subscribe([...this.byToken.keys()]);
+    }
+    this.subscribe(this.d.held());
+    await this.fetchCandles(token);
+  }
+
+  private async prepare(token: string): Promise<void> {
+    const want = this.d.want();
+    const exchanges = new Set<string>(want.stocks.length > 0 ? ['NSE'] : []);
+    for (const name of want.indices) exchanges.add(INDEX_ROWS[name]!.exchange).add(INDEX_ROWS[name]!.options);
+    const lists: string[] = [];
+    for (const e of exchanges) lists.push(await this.d.api.instruments(e, token));
+    const book = readInstruments(lists, want);
+
+    this.stopped.clear();
+    this.watches = [];
+    this.chain = book.options;
+    for (const name of want.indices) {
+      const instrument = book.indices.get(name);
+      const why = !instrument || instrument.token === 0 ? `${name} is not in today's instruments list` : (book.broken.get(name) ?? (book.options.some((o) => o.underlying === name) ? null : `No ${name} options in today's instruments list`));
+      if (why) this.stopped.set(name, why);
+      else this.watches.push({ underlying: name, kind: 'INDEX', instrument: instrument! });
+    }
+    for (const name of want.stocks) {
+      const instrument = book.stocks.get(name);
+      const why = !instrument || instrument.token === 0 ? `${name} is not in today's NSE instruments list` : instrument.tickPaise < 1 ? `Tick size for ${name} is missing in the instruments list` : null;
+      if (why) this.stopped.set(name, why);
+      else this.watches.push({ underlying: name, kind: 'STOCK', instrument: instrument! });
+    }
+    this.loadedDay = istDate(this.d.now());
+    this.problem = null;
+    this.nextTry.clear();
+    this.subscribe(this.watches.map((w) => w.instrument));
+    this.d.say(`Loaded today's instruments. Watching ${this.watches.map((w) => w.underlying).join(', ') || 'nothing'}`);
+    for (const why of this.stopped.values()) this.d.say(`${why}. It will not be traded`);
+  }
+
+  private subscribe(list: Instrument[]): void {
+    for (const i of list) this.byToken.set(i.token, i);
+    this.ticker?.subscribe(list.map((i) => i.token));
+  }
+
+  private onTicks(ticks: Tick[]): void {
+    const ts = this.d.now();
+    for (const t of ticks) {
+      const i = this.byToken.get(t.token);
+      if (!i) continue;
+      const q: Quote = { bid: t.bid, ask: t.ask, ltp: t.ltp, ts };
+      this.lastTick = ts;
+      this.quotes.set(i.id, q);
+      for (const done of this.waiting.get(i.id) ?? []) done();
+      this.d.onTick(i.id, q);
+    }
+  }
+
+  /** Shared by PAPER and LIVE, so switching mode never acts on a candle that was already used (D26). */
+  private doneKey = (underlying: string): string => `candle-done:${underlying}`;
+
+  private async fetchCandles(token: string): Promise<void> {
+    const at = this.d.now();
+    const candlesToday = Math.min(PER_DAY, Math.floor((istMsOfDay(at) - SESSION_OPEN * MINUTE) / CANDLE_MS));
+    const boundary = fromIst(istDate(at), '09:15') + candlesToday * CANDLE_MS;
+    const last = boundary - CANDLE_MS;
+
+    if (candlesToday > 0) {
+      for (const w of this.watches) {
+        const now = this.d.now();
+        const key = this.doneKey(w.underlying);
+        const done = (this.d.store.getKv<number>(key) ?? 0) >= last;
+        // After a restart the candle may be done already, but the chart still needs its candles.
+        if ((done && this.candles.has(w.instrument.id)) || now < boundary + FIRST_TRY_MS || now < (this.nextTry.get(w.underlying) ?? 0)) continue;
+        const { candles, missing } = await this.load(w.instrument, token);
+        const late = this.d.now() > boundary + GIVE_UP_MS;
+        if (missing && !late) {
+          this.nextTry.set(w.underlying, this.d.now() + RETRY_MS);
+          continue;
+        }
+        if (!missing) this.candles.set(w.instrument.id, candles);
+        else this.nextTry.set(w.underlying, this.d.now() + CHART_RETRY_MS);
+        if (done) continue;
+        // Written before the engine runs, so a crash can never act on the same candle twice.
+        this.d.store.setKv(key, last);
+        if (late && this.startedAt > boundary) {
+          // The app or the login came after this candle closed. That is normal, not a fault.
+          this.d.say(`${w.underlying}: ready. The first candle to count is the one that closes next`);
+        } else if (late) {
+          const why = missing ? `The ${istTime(last)} candle did not arrive in time (${missing})` : `The ${istTime(last)} candle was read too late`;
+          this.stopped.set(w.underlying, `${w.underlying}: ${why}. No signal was taken from it`);
+          this.d.say(this.stopped.get(w.underlying)!);
+        } else {
+          this.stopped.delete(w.underlying);
+          this.d.onCandles(w, candles);
+        }
+        this.d.onChange();
+      }
+    }
+    // Contracts in a trade get a chart too, but never raise signals.
+    for (const i of this.d.held()) {
+      if (this.watches.some((w) => w.instrument.id === i.id)) continue;
+      if ((this.candles.get(i.id)?.at(-1)?.ts ?? 0) >= last || this.d.now() < (this.nextTry.get(i.id) ?? boundary + FIRST_TRY_MS)) continue;
+      this.nextTry.set(i.id, this.d.now() + CHART_RETRY_MS);
+      const raw = await this.raw(i, token).catch(() => null);
+      if (!raw) continue;
+      const day = istDate(this.d.now());
+      // A thinly traded contract can have gaps. That is fine for a picture, not for a signal.
+      this.candles.set(i.id, raw.map(([t, o, h, l, c, v]) => ({ ts: Date.parse(t), open: toPaise(o), high: toPaise(h), low: toPaise(l), close: toPaise(c), volume: v })).filter((c) => istDate(c.ts) === day));
+      this.d.onChange();
+    }
+  }
+
+  private raw(i: Instrument, token: string): Promise<RawCandle[]> {
+    const now = this.d.now();
+    return this.d.api.candles(i.token, `${istDate(now - DAYS_BACK * DAY)} 09:15:00`, `${istDate(now)} 15:30:00`, token);
+  }
+  private async load(i: Instrument, token: string): Promise<{ candles: Candle[]; missing: string | null }> {
+    try {
+      return cleanCandles(await this.raw(i, token), this.d.now(), this.d.want().warmupDays);
+    } catch (err) {
+      if (err instanceof KiteError && err.kind !== 'TOKEN') return { candles: [], missing: err.message };
+      throw err;
+    }
+  }
+}

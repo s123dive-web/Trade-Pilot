@@ -1,0 +1,210 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fromIst } from '../../core/time.ts';
+import { csvCell } from '../../server/app.ts';
+import { checkHolidays } from '../../server/config.ts';
+import { Db } from '../../server/db.ts';
+import { readEnv } from '../../server/env.ts';
+import { hideInLogs, log, maskId, scrub } from '../../server/log.ts';
+import { TEST_PASSWORD, testEnv, testServer } from '../fixtures/server.ts';
+
+type Server = Awaited<ReturnType<typeof testServer>>;
+const servers: Server[] = [];
+const start = async (...a: Parameters<typeof testServer>): Promise<Server> => {
+  const s = await testServer(...a);
+  servers.push(s);
+  return s;
+};
+afterEach(async () => {
+  for (const s of servers.splice(0)) await s.close();
+});
+const played = (s: Server) => vi.waitFor(() => expect(s.rt.state().replay).toMatchObject({ index: 75, running: false }), { timeout: 15_000, interval: 20 });
+
+describe('S5 owner login', () => {
+  it('every API route except login refuses a request without a session', async () => {
+    const { app, routes } = await start();
+    const api = routes.filter((r) => r.url.startsWith('/api') && r.method !== 'HEAD');
+    expect(api.length).toBeGreaterThanOrEqual(12);
+    for (const r of api) {
+      if (r.url === '/api/login') continue;
+      const res = await app.inject({ method: r.method as 'GET', url: r.url, ...(r.method === 'GET' ? {} : { payload: {} }) });
+      expect([r.method, r.url, res.statusCode]).toEqual([r.method, r.url, 401]);
+    }
+  });
+  it('sets an httpOnly, Secure, SameSite=Strict cookie, and stores only its hash', async () => {
+    const { app, db } = await start();
+    const res = await app.inject({ method: 'POST', url: '/api/login', payload: { password: TEST_PASSWORD } });
+    expect(res.cookies[0]).toMatchObject({ name: 'tp_session', httpOnly: true, secure: true, sameSite: 'Strict', path: '/' });
+    expect(db.hasSession(res.cookies[0]!.value, Date.now())).toBe(false);
+  });
+  it('allows 5 attempts a minute, right or wrong', async () => {
+    const { app } = await start();
+    const attempt = (password: string) => app.inject({ method: 'POST', url: '/api/login', payload: { password } });
+    for (let i = 0; i < 5; i++) expect((await attempt('wrong')).statusCode).toBe(401);
+    const sixth = await attempt(TEST_PASSWORD);
+    expect(sixth.statusCode).toBe(429);
+    expect(sixth.json()).toEqual({ error: 'Too many attempts. Wait one minute, then try again.' });
+  });
+  it('logout ends the session on the server', async () => {
+    const { app, login } = await start();
+    const cookie = await login();
+    expect((await app.inject({ url: '/api/state', headers: { cookie } })).statusCode).toBe(200);
+    await app.inject({ method: 'POST', url: '/api/logout', headers: { cookie } });
+    expect((await app.inject({ url: '/api/state', headers: { cookie } })).statusCode).toBe(401);
+  });
+  it('refuses a change that comes from another site', async () => {
+    const { app, login } = await start();
+    const res = await app.inject({ method: 'POST', url: '/api/kill', headers: { cookie: await login(), origin: 'https://evil.example' }, payload: { on: true } });
+    expect(res.statusCode).toBe(403);
+  });
+  it('does not start without its keys, and never points Kite addresses at another machine', () => {
+    expect(() => readEnv({})).toThrow(/OWNER_PASSWORD_HASH.*\n.*SESSION_SECRET.*\n.*DATA_KEY/);
+    expect(() => testEnv({ KITE_API_ROOT: 'https://evil.example' })).toThrow(/KITE_API_ROOT may only point at this machine/);
+  });
+});
+
+describe('S6 the client is never trusted', () => {
+  it('refuses LIVE, and refuses PAPER while the charges file is empty', async () => {
+    const { app, login, rt } = await start();
+    const headers = { cookie: await login() };
+    for (const mode of ['LIVE', 'PAPER', 'nonsense', '']) {
+      const res = await app.inject({ method: 'POST', url: '/api/mode', headers, payload: { mode, qty: 1000, price: 1 } });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().ok).toBe(false);
+    }
+    expect(rt.currentMode().mode).toBe('REPLAY');
+  });
+  it('checks each setting on the server and keeps the old value on an error', async () => {
+    const { app, login } = await start();
+    const headers = { cookie: await login() };
+    const put = (section: string, values: unknown) => app.inject({ method: 'PUT', url: '/api/settings', headers, payload: { section, values } });
+    const before = (await app.inject({ url: '/api/settings', headers })).json();
+    expect(before.live.capital_rupees).toBeNull();
+    const cases: [string, unknown, string][] = [
+      ['paper', { ...before.paper, risk_per_trade_pct: -1 }, 'risk_per_trade_pct'],
+      ['paper', { ...before.paper, max_trades_per_day: 2.5 }, 'max_trades_per_day'],
+      ['paper', { ...before.paper, capital_rupees: '200000' }, 'capital_rupees'],
+      ['signal', { ...before.signal, entry_to: '15:10' }, 'entry_to'],
+      ['signal', { ...before.signal, ema_fast: 30 }, 'ema_fast'],
+      ['watchlist', { indices: ['NIFTY'], stocks: Array.from({ length: 21 }, (_, i) => `S${i}`) }, 'stocks'],
+      ['watchlist', { indices: ['GOLD'], stocks: [] }, 'indices'],
+      ['ai', { enabled: true, model: '' }, 'model'],
+      ['square_off', { at: '18:00' }, 'section'],
+      ['__proto__', {}, 'section'],
+    ];
+    for (const [section, values, field] of cases) {
+      const res = await put(section, values);
+      expect([section, field, res.statusCode]).toEqual([section, field, 400]);
+      expect(Object.keys(res.json().errors)).toContain(field);
+    }
+    expect((await app.inject({ url: '/api/settings', headers })).json()).toEqual(before);
+    const ok = await put('paper', { ...before.paper, max_trades_per_day: 3, extra: 'dropped' });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().settings.paper).toEqual({ ...before.paper, max_trades_per_day: 3 });
+  });
+});
+
+describe('S2 and S8 answers', () => {
+  it('no answer holds a secret, and REPLAY is labelled as made-up', async () => {
+    const env = Object.fromEntries(['KITE_API_KEY', 'KITE_API_SECRET', 'ANTHROPIC_API_KEY'].map((name) => [name, randomBytes(12).toString('hex')]));
+    const s = await start({ env });
+    const headers = { cookie: await s.login() };
+    await s.app.inject({ method: 'POST', url: '/api/mode', headers, payload: { mode: 'REPLAY' } });
+    await played(s);
+    const secrets = [...Object.values(env), s.rt.env.passwordHash, s.rt.env.sessionSecret, s.rt.env.dataKey.toString('base64')];
+    for (const url of ['/api/state', '/api/journal', '/api/journal.csv', '/api/results', '/api/connect', '/api/settings']) {
+      const res = await s.app.inject({ url, headers });
+      expect([url, res.statusCode]).toEqual([url, 200]);
+      for (const v of secrets) expect(res.body).not.toContain(v);
+    }
+    expect((await s.app.inject({ url: '/api/state', headers })).json().label).toBe('Made-up sample data');
+    expect((await s.app.inject({ url: '/api/journal.csv', headers })).body).toContain('Made-up sample data');
+  }, 20_000);
+  it('CSV cells cannot run as formulas', () => {
+    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell('+1')).toBe("'+1");
+    expect(csvCell(-12.5)).toBe('-12.5');
+    expect(csvCell(null)).toBe('');
+  });
+});
+
+describe('REPLAY through the server', () => {
+  it('plays all days, filters the journal, and a second play gives the same result', async () => {
+    const s = await start();
+    const headers = { cookie: await s.login() };
+    const play = async () => {
+      await s.app.inject({ method: 'POST', url: '/api/mode', headers, payload: { mode: 'REPLAY' } });
+      await played(s);
+      return s.rt.state();
+    };
+    const first = await play();
+    expect(first.numbers).toMatchObject({ trades: 3, wins: 1, losses: 2 });
+    expect(first.closed).toHaveLength(3);
+    expect(first.numbers.balance).toBe(20_000_000 + first.closed.reduce((n, p) => n + p.net, 0));
+    const second = await play();
+    expect(second.numbers).toEqual(first.numbers);
+    const day = (await s.app.inject({ url: '/api/journal?day=2026-12-22', headers })).json();
+    expect(day.rows.length).toBeGreaterThan(0);
+    expect(new Set(day.rows.map((r: { day: string }) => r.day))).toEqual(new Set(['2026-12-22']));
+    expect((await s.app.inject({ url: '/api/journal?instrument=OTHER', headers })).json().rows).toEqual([]);
+    expect(s.rt.results().replay).toMatchObject({ trades: 3, sessions: 2 });
+    expect(s.rt.results().paper.trades).toBe(0);
+  }, 20_000);
+  it('goes on by itself after a restart in the middle', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'tp-')), 't.db');
+    const a = await testServer({ db: new Db(file), env: { REPLAY_STEP_MS: '5' } });
+    await a.rt.switchMode('REPLAY');
+    await vi.waitFor(() => expect(a.rt.state().replay!.index).toBeGreaterThan(30), { timeout: 10_000, interval: 5 });
+    await a.close();
+    const stoppedAt = a.rt.state().replay!.index;
+    expect(stoppedAt).toBeLessThan(75);
+    a.db.close();
+    const b = await start({ db: new Db(file) });
+    await played(b);
+    expect(b.rt.state().numbers).toMatchObject({ trades: 3, wins: 1, losses: 2 });
+  }, 20_000);
+  it('the kill switch works through the API, shows a banner, and blocks new trades', async () => {
+    const s = await start();
+    const headers = { cookie: await s.login() };
+    const kill = (on: unknown) => s.app.inject({ method: 'POST', url: '/api/kill', headers, payload: { on } });
+    expect((await kill('yes')).statusCode).toBe(400);
+    expect((await kill(true)).statusCode).toBe(200);
+    expect(s.rt.state().conditions.map((c) => c.id)).toContain('KILL_ON');
+    await s.rt.switchMode('REPLAY');
+    await played(s);
+    expect(s.rt.state().numbers.trades).toBe(0);
+    expect(s.db.journal({ mode: 'REPLAY' }).filter((r) => r.kind === 'SKIPPED').map((r) => r.code)).toEqual(['G1', 'G1', 'G1']);
+    await kill(false);
+    expect(s.rt.state().kill.on).toBe(false);
+  }, 20_000);
+});
+
+describe('S7 logs', () => {
+  it('hide registered secrets, tokens in text and the user ID', () => {
+    hideInLogs('s3cret/value+1');
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation((x) => (lines.push(String(x)), true));
+    log('test', 'failed for s3cret/value+1 and s3cret%2Fvalue%2B1', new Error('GET /x?api_key=abc123&access_token=tok999 Authorization: token abc123:tok999 "request_token":"rrr111" user_id=AB1234'));
+    spy.mockRestore();
+    for (const bad of ['s3cret', 'abc123', 'tok999', 'rrr111', 'AB1234']) expect(lines.join('')).not.toContain(bad);
+    expect(lines.join('')).toContain('[hidden]');
+    expect(maskId('AB1234')).toBe('****34');
+    expect(scrub('plain text stays')).toBe('plain text stays');
+  });
+});
+
+describe('U8 holidays file', () => {
+  it('one bad date makes the whole file unknown', () => {
+    const good = { verified_on: '2026-12-01', covers_from: '2026-12-01', covers_to: '2027-12-31', holidays: [{ date: '2027-01-26', name: 'Republic Day' }] };
+    expect(checkHolidays(good).holidays).toHaveLength(1);
+    expect(checkHolidays({ ...good, holidays: [{ date: '26-01-2027', name: 'x' }] }).verified_on).toBeNull();
+  });
+  it('the shipped file is empty, so every weekday is unknown', async () => {
+    const s = await start({ now: () => fromIst('2026-12-28', '10:00') });
+    expect(s.rt.connect().holidays.ok).toBe(false);
+    expect(s.rt.connect().charges.ok).toBe(false);
+  });
+});

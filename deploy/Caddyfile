@@ -1,0 +1,8 @@
+# HTTPS in front of TradePilot. Replace the address with your own.
+# Leave access logs off (the default): the Zerodha login comes back with a one-time token in the address.
+trade.example.com {
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy 127.0.0.1:8080
+}

@@ -1,0 +1,67 @@
+// P6: the live switch and a LIVE trade in the browser, on the mock Kite server. No real order can leave this machine. All prices are made-up.
+import { expect, test } from '@playwright/test';
+import { LIVE_LIMITS, liveServer, STATIC_IP } from '../fixtures/live.ts';
+import { logIn, shot } from './helpers.ts';
+
+let p: Awaited<ReturnType<typeof liveServer>>;
+let url: string;
+test.beforeEach(async () => {
+  p = await liveServer({ ready: false });
+  url = await p.listen();
+});
+test.afterEach(() => p.close());
+
+test('O7: seven checks, then the phrase, then a LIVE trade, a mismatch banner, and back to PAPER', async ({ page }) => {
+  await logIn(page, url);
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const card = page.locator('#live-switch');
+  await expect(card.getByText('LIVE limits above')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Switch to LIVE' })).toHaveCount(0);
+  await card.scrollIntoViewIfNeeded();
+  await shot(page, 'live-gate-blocked');
+
+  // The owner's part. Looking at the PAPER results happens in the browser.
+  p.rt.changeSetting('live', LIVE_LIMITS);
+  p.rt.changeSetting('server', { static_ip: STATIC_IP });
+  await p.rt.checkIp();
+  await p.zerodhaLogin();
+  expect(p.rt.liveInfo().checks.filter((c) => !c.pass).map((c) => c.id)).toEqual(['L4', 'L7']);
+  await page.getByRole('link', { name: 'Results' }).click();
+  await expect(page.getByText('Longest losing run')).toBeVisible();
+  await expect.poll(() => p.rt.liveInfo().ready).toBe(true);
+
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const go = card.getByRole('button', { name: 'Switch to LIVE' });
+  await expect(go).toBeDisabled();
+  await card.getByLabel('Type TRADE REAL MONEY').fill('trade real money');
+  await expect(go).toBeDisabled();
+  await card.getByLabel('Type TRADE REAL MONEY').fill('TRADE REAL MONEY');
+  await expect(go).toBeEnabled();
+  await go.scrollIntoViewIfNeeded();
+  await shot(page, 'live-gate-ready');
+  await go.click();
+  await expect(page.locator('.badge')).toHaveText('LIVE');
+  await expect(card.getByRole('button', { name: 'Go back to PAPER' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Today' }).click();
+  await expect.poll(() => p.kite.subscribed.get(111)).toBe('full');
+  p.setTime('13:45');
+  p.advance(4000);
+  await expect(page.locator('.trades li.open')).toContainText('Bought 32', { timeout: 10_000 });
+  await expect(page.getByText('Real money', { exact: true })).toBeVisible();
+  await expect.poll(() => p.kite.state.orders.map((o) => `${o.order_type} ${o.status}`)).toEqual(['LIMIT COMPLETE', 'SL TRIGGER PENDING']);
+  await shot(page, 'live-in-trade', true);
+
+  p.kite.state.extraPositions = [{ exchange: 'NSE', tradingsymbol: 'MADEUP', product: 'MIS', quantity: 8 }];
+  await new Promise((r) => setTimeout(r, 1200));
+  p.advance(60_000);
+  await expect(page.getByRole('alert').filter({ hasText: 'TradePilot and Zerodha do not agree' })).toContainText('TradePilot 32, Zerodha 40', { timeout: 10_000 });
+  await shot(page, 'live-mismatch');
+  p.kite.state.extraPositions = [];
+  await page.getByRole('button', { name: 'Kill switch', exact: true }).click();
+  await expect.poll(() => p.kite.state.orders.map((o) => o.status), { timeout: 10_000 }).toEqual(['COMPLETE', 'CANCELLED', 'COMPLETE']);
+
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await card.getByRole('button', { name: 'Go back to PAPER' }).click();
+  await expect(page.locator('.badge')).toHaveText('PAPER');
+});

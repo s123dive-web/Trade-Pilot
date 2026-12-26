@@ -1,0 +1,639 @@
+// Holds the running mode: builds the engine, plays the sample days, and answers what the screens ask.
+import { isIP } from 'node:net';
+import { ClaudeClient, type AiClient } from '../ai/client.ts';
+import { DAILY_CEILING, Explainer, summaryKey, type DaySummary } from '../ai/explainer.ts';
+import { missingCharges } from '../core/costs.ts';
+import { toPaise } from '../core/money.ts';
+import { LIVE_PHRASE, liveChecks, MIN_PAPER_SESSIONS, MIN_PAPER_TRADES, phraseHolds, type LiveCheck } from '../core/live-gate.ts';
+import { dayText } from '../core/reasons.ts';
+import { summarise, type Results } from '../core/results.ts';
+import { dayStatus, SESSION_CLOSE, isSessionOpen, istDate, istDateTime, istMsOfDay, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
+import type { Candle, Instrument, Limits, Mode } from '../core/types.ts';
+import { KiteApi, KiteError } from '../brokers/kite/api.ts';
+import { KiteHttp } from '../brokers/kite/http.ts';
+import { PaperBroker } from '../brokers/paper.ts';
+import { ReplayBroker } from '../brokers/replay.ts';
+import { Engine, KILL_KEY, type KillState } from '../engine/engine.ts';
+import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
+import type { Agent, EngineConfig, JournalRow, Position } from '../engine/types.ts';
+import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, LiveInfo, ModeAnswer, ResultsPage, SettingErrors, Settings } from './api-types.ts';
+import { loadCharges, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, type StrategyFile } from './config.ts';
+import type { Db } from './db.ts';
+import type { Env } from './env.ts';
+import { KiteSession } from './kite-session.ts';
+import { openLiveBroker } from './live.ts';
+import { log } from './log.ts';
+import { PriceFeed } from './price-feed.ts';
+import { validPostback } from './postback.ts';
+import { loadSettings, saveSection } from './settings.ts';
+
+const AGENT_INFO: [Agent, string, string][] = [
+  ['SCANNER', 'Scanner', 'Reads finished 15-minute candles and raises signals'],
+  ['RISK', 'Risk Check', 'Blocks a signal that fails any of the ten gates'],
+  ['SIZER', 'Sizer', 'Works out the quantity'],
+  ['EXECUTOR', 'Executor', 'Places entry, stop-loss and exit orders'],
+  ['LOGGER', 'Logger', 'Writes every decision with its reason'],
+  ['EQUITY', 'Equity', 'Works out the result after charges'],
+  ['EXPLAINER', 'Explainer', 'Rewrites reasons in plain English (AI, optional)'],
+];
+const LABELS: Record<Mode, string> = { REPLAY: 'Made-up sample data', PAPER: 'Paper results, not real', LIVE: 'Real money' };
+const MODE_KEY = 'mode';
+const REPLAY_INDEX_KEY = 'replay-index';
+const IP_CHECK_KEY = 'ip-check';
+const PHRASE_KEY = 'live-phrase';
+const PAPER_SEEN_KEY = 'paper-results-seen';
+const FEED_SIZE = 40;
+
+interface ReplayRig {
+  engine: Engine;
+  driver: ReplayDriver;
+  clock: ReplayClock;
+  market: ReplayMarket;
+}
+
+interface LiveRig {
+  engine: Engine;
+  /** The next read of the broker's book must be a new one. */
+  forget: () => void;
+}
+
+export interface RuntimeDeps {
+  env: Env;
+  db: Db;
+  now?: () => number;
+  charges?: ReturnType<typeof loadCharges>;
+  holidays?: HolidayFile;
+  /** Tests pass a stand-in. null means no key. */
+  ai?: AiClient | null;
+}
+
+export class Runtime {
+  readonly env: Env;
+  readonly db: Db;
+  readonly strategy: StrategyFile;
+  private readonly now: () => number;
+  private readonly charges;
+  private readonly holidays: HolidayFile;
+  private readonly sample: Candle[] = loadSampleCandles();
+  private readonly listeners = new Set<() => void>();
+  private settings: Settings;
+  private mode: Mode;
+  private replay: ReplayRig;
+  private replayLoop: Promise<void> | null = null;
+  private replayStop = false;
+  /** null while config/charges.json is not filled in (U3). */
+  private readonly paper: { engine: Engine } | null;
+  /** null unless the owner allowed LIVE on the server, or a real position is still open. */
+  private readonly live: LiveRig | null;
+  /** Live prices, shared by PAPER and LIVE. */
+  private readonly feed: PriceFeed | null;
+  private readonly kite: { http: KiteHttp; api: KiteApi; session: KiteSession } | null;
+  private clock: NodeJS.Timeout | undefined;
+  private readonly ai: AiClient | null;
+  readonly explainer: Explainer;
+
+  constructor(d: RuntimeDeps) {
+    this.env = d.env;
+    this.db = d.db;
+    this.now = d.now ?? Date.now;
+    this.strategy = loadStrategy();
+    this.charges = d.charges ?? loadCharges();
+    this.holidays = d.holidays ?? loadHolidays();
+    this.settings = loadSettings(d.db, this.strategy);
+    this.mode = d.db.getKv<Mode>(MODE_KEY) ?? 'REPLAY';
+    this.ai = d.ai !== undefined ? d.ai : d.env.anthropicKey ? new ClaudeClient({ apiKey: d.env.anthropicKey }) : null;
+    this.explainer = new Explainer({ store: d.db, client: this.ai, settings: () => this.settings.ai, now: this.now, onChange: this.changed, onError: (err) => log('explainer', 'AI call failed', err) });
+    const { kiteApiKey, kiteApiSecret, kiteApiRoot, kiteLoginUrl, dataKey } = d.env;
+    if (kiteApiKey && kiteApiSecret) {
+      const http = new KiteHttp({ root: kiteApiRoot, apiKey: kiteApiKey });
+      const api = new KiteApi(http);
+      this.kite = { http, api, session: new KiteSession({ store: d.db, api, apiSecret: kiteApiSecret, dataKey, loginUrl: kiteLoginUrl, now: this.now }) };
+    } else this.kite = null;
+    const ready = missingCharges(this.charges).length === 0;
+    this.paper = ready ? { engine: this.buildPaper() } : null;
+    this.live = ready && this.kite && (d.env.liveEnabled || d.db.livePositions('LIVE').length > 0) ? this.buildLive(this.kite) : null;
+    this.feed = ready && this.kite ? this.buildFeed(this.kite) : null;
+    if (this.mode === 'LIVE' && !this.live) this.setMode('PAPER');
+    if (this.mode === 'PAPER' && !this.paper) this.mode = 'REPLAY';
+    this.replay = this.buildReplay(d.db.getKv<number>(REPLAY_INDEX_KEY) ?? 0);
+  }
+
+  /** Call once after construction. Recovers open work before anything else (O6 Restart). */
+  async start(): Promise<void> {
+    await this.replay.engine.recover();
+    await this.paper?.engine.recover();
+    await this.live?.engine.recover();
+    this.clock = setInterval(() => this.second(), 1000);
+    // A replay that a restart cut short goes on by itself.
+    if (this.mode === 'REPLAY' && this.replay.driver.index > 0 && !this.replay.driver.done) this.playReplay();
+  }
+  async stop(): Promise<void> {
+    clearInterval(this.clock);
+    this.explainer.clear();
+    this.replayStop = true;
+    await this.replayLoop;
+    await this.settle();
+    this.feed?.stop();
+  }
+  /** Resolves when the PAPER and LIVE work started so far is done. */
+  async settle(): Promise<void> {
+    await this.feed?.idle();
+    await this.paper?.engine.idle();
+    await this.live?.engine.idle();
+  }
+
+  onChange(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+  private changed = (): void => {
+    for (const fn of this.listeners) fn();
+  };
+
+  // ---- REPLAY ----
+
+  private buildReplay(index: number): ReplayRig {
+    const clock = new ReplayClock(this.sample[0]!.ts);
+    const market = new ReplayMarket(clock);
+    const broker = new ReplayBroker(this.db, clock.now);
+    const charges = loadReplayCharges();
+    // D11: REPLAY always uses the shipped values, never the owner's edits.
+    const cfg = { signal: this.strategy.signal, gates: this.strategy.gates, execution: this.strategy.execution, limits: this.strategy.paper_limits, charges };
+    const engine = new Engine({
+      mode: 'REPLAY', store: this.db, broker, simTick: (id, q) => broker.onTick(id, q), market, now: clock.now, sleep: async () => undefined,
+      cfg: () => cfg, status: () => ({ sessionValid: false, dayStatus: { kind: 'TRADING' } }),
+      onChange: this.changed, onJournal: (row) => this.onJournal(row), onError: (where, err) => log(`engine REPLAY ${where}`, 'step failed', err),
+    });
+    const driver = new ReplayDriver({ candles: this.sample, engine, clock, market, squareOff: this.strategy.signal.square_off, index });
+    driver.restore();
+    return { engine, driver, clock, market };
+  }
+
+  private async restartReplay(): Promise<void> {
+    this.replayStop = true;
+    await this.replayLoop;
+    this.explainer.clear();
+    this.db.clearReplay();
+    this.db.setKv(REPLAY_INDEX_KEY, 0);
+    this.replay = this.buildReplay(0);
+    this.playReplay();
+  }
+
+  private playReplay(): void {
+    this.replayStop = false;
+    this.replayLoop = (async () => {
+      const { driver } = this.replay;
+      while (!driver.done && !this.replayStop) {
+        await driver.step();
+        this.db.setKv(REPLAY_INDEX_KEY, driver.index);
+        this.changed();
+        await new Promise((r) => setTimeout(r, this.env.replayStepMs));
+      }
+      if (driver.done) for (const day of this.db.journalFacets('REPLAY').days.toReversed()) this.summariseDay('REPLAY', day);
+      this.replayLoop = null;
+      this.changed();
+    })();
+  }
+
+  // ---- PAPER and LIVE: live prices ----
+
+  /** What both engines share. Only the broker, the limits and the entry block differ. */
+  private priced(mode: 'PAPER' | 'LIVE', limits: () => Limits) {
+    return {
+      mode, store: this.db, now: this.now, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+      market: {
+        quote: (id: string) => this.feed?.quote(id) ?? null,
+        ensureQuote: async (i: Instrument) => (await this.feed?.ensureQuote(i)) ?? null,
+        options: () => this.feed?.options() ?? [],
+      },
+      cfg: (): EngineConfig => ({
+        signal: { ...this.settings.signal, square_off: this.strategy.signal.square_off }, gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges,
+      }),
+      onChange: this.changed, onJournal: (row: JournalRow) => this.onJournal(row), onError: (where: string, err: unknown) => log(`engine ${mode} ${where}`, 'step failed', err),
+    };
+  }
+  private sessionStatus() {
+    return { sessionValid: this.kite?.session.accessToken() != null, dayStatus: this.today() };
+  }
+  private buildPaper(): Engine {
+    const broker = new PaperBroker(this.db, this.now);
+    return new Engine({ ...this.priced('PAPER', () => this.settings.paper), broker, simTick: (id, q) => broker.onTick(id, q), status: () => this.sessionStatus() });
+  }
+  private buildLive({ http, session }: NonNullable<Runtime['kite']>): LiveRig {
+    const broker = openLiveBroker({
+      http, accessToken: () => session.accessToken(), onRefused: () => this.sessionRefused(), checks: () => this.liveChecks(), open: () => this.db.livePositions('LIVE'),
+    });
+    const engine = new Engine({
+      // L3 keeps LIVE shut while a limit is empty, and changeSetting() keeps them filled while it is on.
+      ...this.priced('LIVE', () => this.settings.live as Limits), broker,
+      status: () => ({
+        ...this.sessionStatus(),
+        blocked: () => {
+          const failed = this.liveChecks().find((c) => !c.pass);
+          return this.mode !== 'LIVE' ? 'the mode is not LIVE' : failed ? `${failed.id} ${failed.name}: ${failed.detail}` : null;
+        },
+      }),
+    });
+    return { engine, forget: () => broker.forget() };
+  }
+  private buildFeed({ api, session }: NonNullable<Runtime['kite']>): PriceFeed {
+    const engines = [this.paper?.engine, this.live?.engine].filter((e) => e !== undefined);
+    return new PriceFeed({
+      api, wsRoot: this.env.kiteWsRoot, store: this.db, now: this.now, accessToken: () => session.accessToken(), isTradingDay: () => this.today().kind === 'TRADING',
+      want: () => ({ ...this.settings.watchlist, warmupDays: this.settings.signal.warmup_trading_days }),
+      held: () => engines.flatMap((e) => e.live()).map((p) => p.instrument),
+      onTick: (id, q) => {
+        for (const e of engines) void e.onTick(id, q);
+        this.changed();
+      },
+      // Only the engine of the current mode may open a trade.
+      onCandles: (w, candles) => {
+        if (this.mode !== 'REPLAY') void this.engine.onCandles(w, candles);
+      },
+      onRefused: () => this.sessionRefused(), onOrder: () => this.orderChanged(), onChange: this.changed, say: (text) => this.note(text),
+    });
+  }
+  private sessionRefused(): void {
+    if (!this.kite?.session.accessToken()) return;
+    this.kite.session.forget();
+    this.note('Zerodha refused the session. Log in again on the Connect screen. If it happens again, check that the Kite app has live data.');
+  }
+  /** A hint that an order changed. The engine then reads the order book itself. */
+  private orderChanged(): void {
+    this.live?.forget();
+    void this.live?.engine.nudge();
+  }
+  /** S9: true when the message really came from Kite. Its contents are never used. */
+  postback(body: unknown): boolean {
+    if (!this.env.kiteApiSecret || !validPostback(body, this.env.kiteApiSecret)) return false;
+    this.orderChanged();
+    return true;
+  }
+
+  /** Runs once a second. */
+  second(): void {
+    if (this.kite?.session.expire()) this.note('The Zerodha session ended at 06:00, as it does every day. Log in again to continue.');
+    // O7: LIVE never survives 06:00 IST.
+    if (this.mode === 'LIVE' && !phraseHolds(this.db.getKv<number>(PHRASE_KEY), this.now())) {
+      this.setMode('PAPER');
+      this.note('LIVE ended at 06:00, as it does every day. The app is back in PAPER.');
+    }
+    // PAPER and LIVE cannot be left for REPLAY while a trade is open, so REPLAY never needs live prices.
+    if (this.mode === 'REPLAY') this.feed?.stop();
+    else this.feed?.second();
+    void this.paper?.engine.onTimer();
+    if (this.live && (this.mode === 'LIVE' || this.live.engine.live().length > 0)) void this.live.engine.onTimer();
+    const day = istDate(this.now());
+    if (this.paper && this.mode !== 'REPLAY' && istMsOfDay(this.now()) >= SESSION_CLOSE * MINUTE && !this.db.getKv(summaryKey(this.mode, day))) this.summariseDay(this.mode, day);
+  }
+  private today(): DayStatus {
+    return dayStatus(this.now(), this.holidays);
+  }
+  /** A line in the activity feed of the mode that uses live prices. */
+  private note(text: string): void {
+    this.db.addEvent({ mode: this.mode === 'LIVE' ? 'LIVE' : 'PAPER', ts: this.now(), agent: 'SCANNER', text });
+    this.changed();
+  }
+
+  // ---- Zerodha login (S4: on Zerodha's own page, by the owner) ----
+
+  startKiteLogin(): ModeAnswer & { url?: string } {
+    if (!this.kite) return { ok: false, why: 'KITE_API_KEY and KITE_API_SECRET are not set on the server.' };
+    return { ok: true, url: this.kite.session.startLogin() };
+  }
+  async finishKiteLogin(requestToken: unknown, state: unknown): Promise<ModeAnswer> {
+    if (!this.kite) return { ok: false, why: 'KITE_API_KEY and KITE_API_SECRET are not set on the server.' };
+    try {
+      const r = await this.kite.session.finishLogin(requestToken, state);
+      if (r.ok) this.note('Logged in to Zerodha for today');
+      return r;
+    } catch (err) {
+      if (!(err instanceof KiteError)) throw err;
+      return { ok: false, why: err.kind === 'NETWORK' ? 'Zerodha did not answer.' : `Zerodha said no: ${err.message}.` };
+    }
+  }
+  async kiteLogout(): Promise<ModeAnswer> {
+    const open = this.openMode();
+    if (open) return { ok: false, why: `A ${open} position is open and needs live prices. Wait until it closes, or press the kill switch.` };
+    const token = this.kite?.session.accessToken();
+    this.kite?.session.forget();
+    // Our copy is gone either way. Kite's copy dies by itself at 06:00.
+    if (token) await this.kite!.api.logout(token).catch(() => undefined);
+    this.note('Logged out of Zerodha');
+    return { ok: true };
+  }
+  /** L5: asks an echo service for this server's outbound address and compares it with the one the owner recorded. */
+  async checkIp(): Promise<ModeAnswer> {
+    let seen = '';
+    try {
+      const res = await fetch(this.env.ipEchoUrl, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) seen = (await res.text()).trim();
+    } catch {
+      // Falls through to the answer below.
+    }
+    if (isIP(seen) === 0) return { ok: false, why: 'The address check did not get an answer. Try again.' };
+    this.db.setKv(IP_CHECK_KEY, { ip: seen, ts: this.now() });
+    return { ok: true };
+  }
+
+  // ---- what the owner can ask for (S6) ----
+
+  private get engine(): Engine {
+    return this.mode === 'REPLAY' ? this.replay.engine : this.mode === 'LIVE' ? this.live!.engine : this.paper!.engine;
+  }
+  /** The mode that has a position or an order open, or null. */
+  private openMode(): 'PAPER' | 'LIVE' | null {
+    return this.db.livePositions('LIVE').length > 0 ? 'LIVE' : this.db.livePositions('PAPER').length > 0 ? 'PAPER' : null;
+  }
+
+  /** O7, worked out from the server's own data every time. */
+  private liveChecks(): LiveCheck[] {
+    const { trades, sessions } = this.resultsOf('PAPER');
+    return liveChecks({
+      now: this.now(), enabled: this.env.liveEnabled, charges: { missing: missingCharges(this.charges), verifiedOn: this.charges.verified_on }, limits: this.settings.live,
+      paper: { trades, sessions, seen: this.db.getKv(PAPER_SEEN_KEY) !== null }, staticIp: { recorded: this.settings.server.static_ip, check: this.db.getKv(IP_CHECK_KEY) },
+      loggedIn: this.kite?.session.accessToken() != null, phraseAt: this.db.getKv<number>(PHRASE_KEY),
+    });
+  }
+  liveInfo(): LiveInfo {
+    const checks = this.liveChecks();
+    return { on: this.mode === 'LIVE', checks, ready: this.live !== null && checks.every((c) => c.pass || c.id === 'L7'), phrase: LIVE_PHRASE };
+  }
+  /** L4: the owner looked at the PAPER results. It counts only once there is enough to look at. */
+  paperResultsSeen(): void {
+    const { trades, sessions } = this.resultsOf('PAPER');
+    if (trades >= MIN_PAPER_TRADES && sessions >= MIN_PAPER_SESSIONS) this.db.setKv(PAPER_SEEN_KEY, this.now());
+  }
+
+  async switchMode(mode: string, phrase?: unknown): Promise<ModeAnswer> {
+    const open = this.openMode();
+    if (open && open !== mode && mode !== this.mode) return { ok: false, why: `A ${open} position is open. Wait until it closes, or press the kill switch, then switch.` };
+    if (mode === 'REPLAY') {
+      this.setMode('REPLAY');
+      await this.restartReplay();
+      return { ok: true };
+    }
+    if (mode === 'PAPER') {
+      if (!this.paper) return { ok: false, why: 'PAPER cannot start: config/charges.json is not filled in. The Connect screen lists what is missing.' };
+      if (!this.kite) return { ok: false, why: 'PAPER needs live prices, and KITE_API_KEY and KITE_API_SECRET are not set on the server.' };
+      this.replayStop = true;
+      await this.replayLoop;
+      this.setMode('PAPER');
+      this.second();
+      return { ok: true };
+    }
+    if (mode === 'LIVE') return this.switchToLive(phrase);
+    return { ok: false, why: 'There is no such mode.' };
+  }
+  private async switchToLive(phrase: unknown): Promise<ModeAnswer> {
+    if (this.mode === 'LIVE') return { ok: true };
+    const missing = this.liveChecks().find((c) => !c.pass && c.id !== 'L7');
+    if (missing) return { ok: false, why: `${missing.id} ${missing.name}: ${missing.detail}` };
+    if (!this.live) return { ok: false, why: 'LIVE could not start on the server. Restart it and try again.' };
+    if (phrase !== LIVE_PHRASE) return { ok: false, why: `Type ${LIVE_PHRASE} exactly, in capitals.` };
+    this.replayStop = true;
+    await this.replayLoop;
+    this.db.setKv(PHRASE_KEY, this.now());
+    this.setMode('LIVE');
+    this.note('The owner switched to LIVE. Real orders can be placed until 06:00 tomorrow.');
+    this.second();
+    return { ok: true };
+  }
+  private setMode(mode: Mode): void {
+    // Leaving LIVE uses up the phrase, so going back needs it again.
+    if (mode !== 'LIVE') this.db.delKv(PHRASE_KEY);
+    this.mode = mode;
+    this.db.setKv(MODE_KEY, mode);
+    this.changed();
+  }
+
+  async setKill(on: boolean): Promise<void> {
+    await this.engine.setKill(on, 'the owner pressed the button');
+    this.changed();
+  }
+
+  getSettings(): Settings {
+    return this.settings;
+  }
+  changeSetting(section: string, values: unknown): { settings: Settings; errors: SettingErrors } {
+    if (section === 'live' && (this.mode === 'LIVE' || this.db.livePositions('LIVE').length > 0)) {
+      const empty = Object.entries((values ?? {}) as Record<string, unknown>).filter(([, v]) => v === null);
+      if (empty.length > 0) return { settings: this.settings, errors: Object.fromEntries(empty.map(([k]) => [k, 'Cannot be empty while LIVE is on'])) };
+    }
+    const r = saveSection(this.db, this.strategy, section, values);
+    if (Object.keys(r.errors).length === 0) {
+      this.settings = r.settings;
+      if (section === 'watchlist') this.feed?.reload();
+      this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner changed the ${section} settings` });
+      this.changed();
+    }
+    return r;
+  }
+
+  private onJournal(row: JournalRow): void {
+    this.explainer.explain(row);
+  }
+  private summariseDay(mode: Mode, day: string): void {
+    const rows = this.db.journal({ mode, day }).reverse();
+    const of = (kind: JournalRow['kind']) => rows.filter((r) => r.kind === kind);
+    const taken = of('TAKEN').length;
+    const skipped = of('SKIPPED').map((r) => ({ code: r.code ?? '' }));
+    if (rows.every((r) => r.kind === 'SYSTEM')) return;
+    const closed = of('EXITED').map((r) => ({ net: r.net!, charges: r.charges! }));
+    this.explainer.summarise(mode, day, dayText({ signals: taken + skipped.length, taken, skipped, notFilled: of('NOT_FILLED').length, closed }), rows);
+  }
+  summaries(mode: Mode, days: string[]): ({ day: string } & DaySummary)[] {
+    return days.flatMap((day) => {
+      const s = this.db.getKv<DaySummary>(summaryKey(mode, day));
+      return s ? [{ day, ...s }] : [];
+    });
+  }
+  /** D18: the models this key can use, read live from the provider. */
+  async aiInfo(): Promise<AiInfo> {
+    const base = { keySet: this.ai !== null, used: this.explainer.usedToday(), ceiling: DAILY_CEILING };
+    if (!this.ai) return { ...base, models: [], problem: 'ANTHROPIC_API_KEY is not set on the server. Everything works without it.' };
+    try {
+      return { ...base, models: await this.ai.models(), problem: null };
+    } catch (err) {
+      log('explainer', 'the model list did not load', err);
+      return { ...base, models: [], problem: 'The model list did not load. Check the AI key on the server, then try again.' };
+    }
+  }
+
+  // ---- what the screens show ----
+
+  private conditions(): Condition[] {
+    const out: Condition[] = [];
+    const kill = this.db.getKv<KillState>(KILL_KEY);
+    if (kill?.on) out.push({ id: 'KILL_ON', tone: 'bad', title: `Kill switch on: ${kill.why}`, next: 'Open positions are being closed and no new trade can start. Turn it off when you are ready.' });
+    const engineDay = istDate(this.mode === 'REPLAY' ? this.replay.clock.now() : this.now());
+    if (this.engine.dayLossBreached(engineDay)) out.push({ id: 'DAY_LOSS', tone: 'bad', title: 'Daily loss limit reached', next: 'Everything was closed. New trades can start on the next trading day.' });
+    const open = this.openMode();
+    if (!this.paper && open) {
+      out.push({
+        id: 'CHARGES_MISSING', tone: 'bad', title: `${open} is stopped with a position open`, goTo: 'connect',
+        next: `config/charges.json is no longer filled in. Fill it and restart, and the position will be closed.${open === 'LIVE' ? ' Until then only the stop-loss order at Zerodha protects it. You can close it in the Kite app.' : ''}`,
+      });
+    }
+    if (this.live) out.push(...this.liveConditions(this.live.engine));
+    if (this.mode !== 'REPLAY') out.push(...this.priceConditions());
+    return out;
+  }
+  private liveConditions(engine: Engine): Condition[] {
+    const out: Condition[] = [];
+    const wrong = engine.mismatches();
+    if (wrong.length > 0) {
+      out.push({
+        id: 'MISMATCH', tone: 'bad', title: 'TradePilot and Zerodha do not agree',
+        next: `${wrong.map((m) => `${m.what}: TradePilot ${m.app}, Zerodha ${m.broker}`).join('. ')}. No new trade starts until they match. Exits go on. Check your orders in the Kite app.`,
+      });
+    }
+    const holding = engine.live().length > 0;
+    if (holding && !this.kite?.session.accessToken()) {
+      out.push({ id: 'LIVE_OPEN', tone: 'bad', title: 'A real position may still be open', next: 'TradePilot cannot manage it without a Zerodha login. Log in now, or close it in the Kite app.', goTo: 'connect' });
+    }
+    const failed = this.mode === 'LIVE' ? this.liveChecks().find((c) => !c.pass && c.id !== 'L6') : undefined;
+    if (failed) out.push({ id: 'LIVE_BLOCKED', tone: 'warn', title: 'LIVE cannot open new trades', next: `${failed.id} ${failed.name}: ${failed.detail}`, goTo: 'settings' });
+    return out;
+  }
+  private priceConditions(): Condition[] {
+    const now = this.now();
+    const day = this.today();
+    const { feed } = this;
+    if (day.kind === 'CLOSED') return [{ id: 'MARKET_CLOSED', tone: 'info', title: `The market is closed today: ${day.why}`, next: 'Nothing trades today. The next trading day starts at 09:15 IST.' }];
+    if (day.kind === 'UNKNOWN') return [{ id: 'DAY_UNKNOWN', tone: 'warn', title: 'It is not known whether today is a trading day', next: `${day.why}. Nothing trades until that is fixed on the server.`, goTo: 'connect' }];
+    const out: Condition[] = [];
+    if (!this.kite?.session.accessToken()) out.push({ id: 'NEEDS_LOGIN', tone: 'warn', title: 'Log in to Zerodha to start today', next: 'The session ends at 06:00 IST every day. Without it there are no live prices and no new trades.', goTo: 'connect' });
+    else if (feed?.stale()) out.push({ id: 'DATA_STALE', tone: 'warn', title: 'Live prices have stopped', next: 'No new trade starts until they return. The app is reconnecting by itself.' });
+    if (!isSessionOpen(now)) out.push({ id: 'MARKET_CLOSED', tone: 'info', title: 'The market is closed now', next: 'Trading hours are 09:15 to 15:30 IST.' });
+    if (feed && feed.stopped.size > 0) out.push({ id: 'INSTRUMENT_STOPPED', tone: 'warn', title: 'Some instruments are not being traded', next: `${[...feed.stopped.values()].join('. ')}.` });
+    return out;
+  }
+
+  state(): AppState {
+    const replay = this.mode === 'REPLAY';
+    const engine = this.engine;
+    const engineNow = replay ? this.replay.clock.now() : this.now();
+    const all = this.db.positions(this.mode);
+    const closedAll = all.filter((p) => p.state === 'CLOSED');
+    const day = istDate(engineNow);
+    const closed = replay ? closedAll : closedAll.filter((p) => p.day === day);
+    const capital = (replay ? this.strategy.paper_limits : this.mode === 'LIVE' ? this.settings.live : this.settings.paper).capital_rupees ?? 0;
+    const status = engine.agentStatus();
+    const live = engine.live();
+    return {
+      mode: this.mode,
+      label: LABELS[this.mode],
+      now: engineNow,
+      period: replay ? 'This replay' : 'Today',
+      numbers: {
+        // Realised only, so it moves only when a trade closes and the feed says why.
+        balance: toPaise(capital) + closedAll.reduce((n, p) => n + (p.net ?? 0), 0),
+        trades: closed.length + live.filter((p) => p.filledQty > 0).length,
+        wins: closed.filter((p) => p.net! > 0).length,
+        losses: closed.filter((p) => p.net! < 0).length,
+      },
+      kill: engine.kill(),
+      conditions: this.conditions(),
+      agents: AGENT_INFO.map(([id, name, job]) => ({ id, name, job, ...(id === 'EXPLAINER' ? this.explainer.status() : status[id]) })),
+      open: live.map((p) => {
+        const pnl = engine.openPnl(p);
+        return {
+          id: p.id, symbol: p.instrument.symbol, direction: p.direction, side: p.side, state: p.state, qty: p.filledQty || p.plannedQty,
+          entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise, last: this.lastPrice(p), ...pnl,
+        };
+      }),
+      closed: closed
+        .map((p) => ({
+          id: p.id, symbol: p.instrument.symbol, direction: p.direction, side: p.side, qty: p.filledQty, entry: p.entryPaise, exit: p.exitPaise!,
+          why: p.exitReason!, net: p.net!, openedAt: p.openedAt!, closedAt: p.closedAt!,
+        }))
+        .reverse(),
+      feed: this.db.events(this.mode, FEED_SIZE).map(({ id, ts, agent, text }) => ({ id, ts, agent, text })),
+      chart: this.chart(live, closed),
+      replay: replay
+        ? { index: this.replay.driver.index, total: this.sample.length, running: this.replayLoop !== null, day: this.replay.driver.index > 0 ? istDate(this.sample[this.replay.driver.index - 1]!.ts) : null }
+        : null,
+    };
+  }
+
+  private lastPrice(p: Position): number | null {
+    return (this.mode === 'REPLAY' ? this.replay.market.quote() : this.feed?.quote(p.instrument.id))?.ltp ?? null;
+  }
+
+  private chart(live: Position[], closed: Position[]): ChartData | null {
+    const p = live[0];
+    const feed = this.mode === 'REPLAY' ? null : this.feed;
+    // The instrument in trade, then the last one traded, then the first one watched.
+    const shown = p?.instrument ?? closed.at(-1)?.instrument ?? feed?.watches[0]?.instrument;
+    const seen = this.mode === 'REPLAY' ? this.sample.slice(0, this.replay.driver.index) : this.todaysCandles(shown ? feed?.candles.get(shown.id) : undefined);
+    if (seen.length === 0) return null;
+    const symbol = this.mode === 'REPLAY' ? SAMPLE.symbol : shown!.symbol;
+    // A fill at a candle's close belongs to that candle, so step back a moment before rounding.
+    const candleOf = (ts: number) => seen.findLast((c) => c.ts < ts)?.ts ?? seen[0]!.ts;
+    const marks: ChartData['marks'] = [...closed, ...live].filter((x) => x.instrument.symbol === symbol).flatMap((x) => [
+      ...(x.openedAt ? [{ ts: candleOf(x.openedAt), side: x.side, exit: false }] : []),
+      ...(x.closedAt ? [{ ts: candleOf(x.closedAt), side: x.side === 'BUY' ? ('SELL' as const) : ('BUY' as const), exit: true }] : []),
+    ]);
+    return {
+      symbol,
+      candles: seen.map(({ ts, open, high, low, close }) => ({ ts, open, high, low, close })),
+      levels: p ? { entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise } : null,
+      marks: marks.sort((a, b) => a.ts - b.ts),
+    };
+  }
+
+  private todaysCandles(list: Candle[] = []): Candle[] {
+    const day = istDate(this.now());
+    const today = list.filter((c) => istDate(c.ts) === day);
+    return today.length > 0 ? today : list;
+  }
+
+  currentMode(): { mode: Mode; label: string } {
+    return { mode: this.mode, label: LABELS[this.mode] };
+  }
+
+  private resultsOf(mode: Mode): Results {
+    return summarise(this.db.positions(mode).filter((p) => p.state === 'CLOSED').map((p) => ({ closedAt: p.closedAt!, day: p.day, net: p.net!, gross: p.gross!, charges: p.charges! })));
+  }
+  results(): ResultsPage {
+    return { paper: this.resultsOf('PAPER'), live: this.resultsOf('LIVE'), replay: this.resultsOf('REPLAY') };
+  }
+
+  private chargesStatus(): FileStatus {
+    const missing = missingCharges(this.charges);
+    return missing.length === 0
+      ? { ok: true, text: `Filled in, checked on ${this.charges.verified_on}`, missing }
+      : { ok: false, text: 'Not filled in. PAPER and LIVE cannot start. Fill config/charges.json on the server from zerodha.com/charges, then restart.', missing };
+  }
+  private holidaysStatus(): FileStatus {
+    const today = dayStatus(this.now(), this.holidays);
+    if (!this.holidays.verified_on) return { ok: false, text: 'Not filled in, so every weekday is unknown and nothing trades. Fill config/holidays.json on the server from the NSE and BSE lists, then restart.', missing: [] };
+    const covers = `Covers ${this.holidays.covers_from} to ${this.holidays.covers_to}.`;
+    return { ok: today.kind !== 'UNKNOWN', text: `${covers} Today: ${today.kind === 'TRADING' ? 'trading day' : today.why}.`, missing: [] };
+  }
+
+  private ipStatus(): ConnectState['staticIp'] {
+    const recorded = this.settings.server.static_ip;
+    const check = this.db.getKv<{ ip: string; ts: number }>(IP_CHECK_KEY);
+    if (!check) return { recorded, ok: null, text: 'Not checked yet. Only LIVE needs a static IP.' };
+    const seen = `The server used ${check.ip} on ${istDateTime(check.ts)} IST`;
+    if (!recorded) return { recorded, ok: null, text: `${seen}. Enter your static IP to compare. Only LIVE needs it.` };
+    return check.ip === recorded ? { recorded, ok: true, text: `${seen}, the same as yours.` } : { recorded, ok: false, text: `${seen}, but you entered ${recorded}. PAPER still works. LIVE would not.` };
+  }
+
+  connect(): ConnectState {
+    const info = this.kite?.session.info() ?? null;
+    const { feed } = this;
+    return {
+      kite: {
+        configured: this.kite !== null, loggedIn: info !== null, userMasked: info?.userMasked ?? null, expiresAt: info?.expiresAt ?? null,
+        text: !this.kite ? 'KITE_API_KEY and KITE_API_SECRET are not set on the server.' : info ? `Logged in as ${info.userMasked}. The session ends ${istDateTime(info.expiresAt)} IST.` : 'Log in once every trading day.',
+      },
+      staticIp: this.ipStatus(),
+      charges: this.chargesStatus(),
+      holidays: this.holidaysStatus(),
+      feed: this.mode !== 'REPLAY' && feed ? { ok: feed.connected, text: `${feed.statusText()}.`, stopped: [...feed.stopped.values()] } : { ok: null, text: 'Live prices are off in REPLAY.', stopped: [] },
+    };
+  }
+}

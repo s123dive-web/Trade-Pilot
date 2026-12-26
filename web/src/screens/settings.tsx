@@ -1,0 +1,267 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import type { Mode } from '../../../core/types.ts';
+import type { AiInfo, IndexName, LiveInfo, SettingErrors, Settings } from '../../../server/api-types.ts';
+import { api, ApiError, useApi } from '../api.ts';
+import { Banner, Card, Failed, Icon, Loading } from '../ui.tsx';
+
+const LIMITS: [keyof Settings['paper'], string][] = [
+  ['capital_rupees', 'Capital (₹)'],
+  ['risk_per_trade_pct', 'Risk per trade (% of capital)'],
+  ['max_position_pct', 'Largest position (% of capital)'],
+  ['max_daily_loss_pct', 'Daily loss limit (% of capital)'],
+  ['max_open_positions', 'Open positions at once'],
+  ['max_trades_per_day', 'Trades per day'],
+  ['stop_loss_pct_options', 'Options: stop-loss (%)'],
+  ['target_pct_options', 'Options: target (%)'],
+  ['stop_loss_pct_stocks', 'Stocks: stop-loss (%)'],
+  ['target_pct_stocks', 'Stocks: target (%)'],
+];
+const SIGNAL: [keyof Settings['signal'], string][] = [
+  ['ema_fast', 'Fast EMA (candles)'],
+  ['ema_slow', 'Slow EMA (candles)'],
+  ['rsi_period', 'RSI period (candles)'],
+  ['adx_period', 'ADX period (candles)'],
+  ['long_rsi_min', 'LONG: lowest RSI'],
+  ['long_rsi_max', 'LONG: highest RSI'],
+  ['short_rsi_min', 'SHORT: lowest RSI'],
+  ['short_rsi_max', 'SHORT: highest RSI'],
+  ['adx_min', 'Lowest ADX'],
+  ['warmup_trading_days', 'Warm-up (trading days)'],
+  ['entry_from', 'First entry (IST)'],
+  ['entry_to', 'Last entry (IST)'],
+];
+export function SettingsScreen({ mode }: { mode: Mode }) {
+  const { data, error, loading, reload, set } = useApi<Settings>('/api/settings');
+  return (
+    <>
+      <h1>Settings</h1>
+      {error && <Failed error={error} retry={reload} />}
+      {loading && <Loading what="settings" />}
+      {data && (
+        <>
+          <ModeCard mode={mode} />
+          <Watchlist value={data.watchlist} onSaved={set} />
+          <NumbersCard title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} />
+          <NumbersCard title="Strategy values" note="Unproven. REPLAY ignores changes here" section="signal" fields={SIGNAL} value={data.signal} onSaved={set}>
+            <p className="caption">Every position closes at 15:10 IST. That time cannot be changed.</p>
+          </NumbersCard>
+          <AiCard value={data.ai} onSaved={set} />
+          <NumbersCard title="LIVE limits" note="No defaults: enter your own" section="live" fields={LIMITS} value={data.live} onSaved={set} />
+          <LiveSwitch mode={mode} />
+        </>
+      )}
+    </>
+  );
+}
+
+function ModeCard({ mode }: { mode: Mode }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pick = async (next: Mode) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api('/api/mode', 'POST', { mode: next });
+    } catch (err) {
+      setProblem((err as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <Card title="Mode">
+      <div className="tabs" role="group" aria-label="Mode">
+        <button aria-pressed={mode === 'REPLAY'} disabled={busy} onClick={() => mode !== 'REPLAY' && void pick('REPLAY')}>REPLAY</button>
+        <button aria-pressed={mode === 'PAPER'} disabled={busy} onClick={() => mode !== 'PAPER' && void pick('PAPER')}>PAPER</button>
+        <button aria-pressed={mode === 'LIVE'} disabled={busy} onClick={() => document.getElementById('live-switch')?.scrollIntoView()}>LIVE</button>
+      </div>
+      <p className="caption">REPLAY plays made-up sample candles. PAPER uses live prices and virtual money. LIVE uses real money and is switched on at the bottom of this screen.</p>
+      {problem && <Banner tone="warn" title="The mode did not change">{problem}</Banner>}
+    </Card>
+  );
+}
+
+const RECHECK_MS = 5000;
+
+/** O7: the server works out all seven checks. This card only shows them and sends what the owner typed. */
+function LiveSwitch({ mode }: { mode: Mode }) {
+  const { data, error, loading, reload } = useApi<LiveInfo>('/api/live');
+  const [phrase, setPhrase] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    reload();
+    const t = setInterval(reload, RECHECK_MS);
+    return () => clearInterval(t);
+  }, [mode, reload]);
+  const ask = async (body: { mode: Mode; phrase?: string }) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api('/api/mode', 'POST', body);
+      setPhrase('');
+    } catch (err) {
+      setProblem((err as Error).message);
+    }
+    reload();
+    setBusy(false);
+  };
+  const on = mode === 'LIVE';
+  return (
+    <div id="live-switch">
+      <Card title="Live switch" note={on ? 'On: real money' : data?.ready ? 'Ready' : 'Locked'}>
+        <p>In LIVE the app places real orders on your Zerodha account. You can lose real money. All seven must be true:</p>
+        {loading && <Loading what="the live checks" />}
+        {error && <Failed error={error} retry={reload} />}
+        <ol className="gates">
+          {data?.checks.map((c) => (
+            <li key={c.id}><Icon name={c.pass ? 'check' : 'cross'} size={14} /><span><strong>{c.id} {c.name}</strong><span className="sr"> {c.pass ? 'done' : 'not done'}.</span> {c.detail}</span></li>
+          ))}
+        </ol>
+        {!on && data?.ready && (
+          <form
+            className="fields"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void ask({ mode: 'LIVE', phrase });
+            }}
+          >
+            <label>
+              Type {data.phrase} to switch on
+              <input value={phrase} autoComplete="off" autoCapitalize="characters" spellCheck={false} onChange={(e) => setPhrase(e.target.value)} />
+            </label>
+            <button className="danger" disabled={busy || phrase !== data.phrase}>Switch to LIVE</button>
+          </form>
+        )}
+        {on && <button disabled={busy} onClick={() => void ask({ mode: 'PAPER' })}>Go back to PAPER</button>}
+        {problem && <Banner tone="warn" title="The mode did not change">{problem}</Banner>}
+        <p className="caption">LIVE ends by itself at 06:00 IST every day.</p>
+      </Card>
+    </div>
+  );
+}
+
+type Saved = (s: Settings) => void;
+
+function useSave(section: keyof Settings, onSaved: Saved) {
+  const [errors, setErrors] = useState<SettingErrors>({});
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async (values: unknown) => {
+    setBusy(true);
+    setNote(null);
+    setErrors({});
+    try {
+      const r = await api<{ settings: Settings }>('/api/settings', 'PUT', { section, values });
+      onSaved(r.settings);
+      setNote('Saved');
+    } catch (err) {
+      const said = err instanceof ApiError ? (err.body as { errors?: SettingErrors } | null)?.errors : undefined;
+      setErrors(said ?? {});
+      setNote(said ? 'Not saved. Fix the marked fields.' : `Not saved. ${(err as Error).message}`);
+    }
+    setBusy(false);
+  };
+  return { errors, note, busy, save, touched: () => setNote(null) };
+}
+
+function SaveBar({ s, onSave }: { s: ReturnType<typeof useSave>; onSave: () => void }) {
+  return (
+    <div className="save">
+      <button disabled={s.busy} onClick={onSave}>{s.busy ? 'Saving…' : 'Save'}</button>
+      {s.note && <span role="status">{s.note}</span>}
+    </div>
+  );
+}
+
+function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
+  title: string; note: string; section: S; fields: [keyof Settings[S] & string, string][]; value: Settings[S]; onSaved: Saved; children?: ReactNode;
+}) {
+  const asText = () => Object.fromEntries(p.fields.map(([k]) => [k, p.value[k] === null ? '' : String(p.value[k])]));
+  const [form, setForm] = useState<Record<string, string>>(asText);
+  const s = useSave(p.section, p.onSaved);
+  const values = () => Object.fromEntries(p.fields.map(([k]) => [k, k.startsWith('entry_') ? form[k] : form[k]!.trim() === '' ? null : Number(form[k])]));
+  return (
+    <Card title={p.title} note={p.note}>
+      <details>
+        <summary>Show and change</summary>
+        <div className="fields">
+          {p.fields.map(([k, label]) => (
+            <label key={k}>
+              {label}
+              <input
+                inputMode={k.startsWith('entry_') ? 'text' : 'decimal'} value={form[k]} aria-invalid={k in s.errors} aria-describedby={k in s.errors ? `${p.section}-${k}` : undefined}
+                onChange={(e) => {
+                  setForm({ ...form, [k]: e.target.value });
+                  s.touched();
+                }}
+              />
+              {s.errors[k] && <span className="problem" id={`${p.section}-${k}`}>{s.errors[k]}</span>}
+            </label>
+          ))}
+        </div>
+        {p.children}
+        <SaveBar s={s} onSave={() => void s.save(values())} />
+      </details>
+    </Card>
+  );
+}
+
+function AiCard({ value, onSaved }: { value: Settings['ai']; onSaved: Saved }) {
+  const [form, setForm] = useState(value);
+  const info = useApi<AiInfo>('/api/ai');
+  const s = useSave('ai', onSaved);
+  const models = info.data?.models ?? [];
+  // A saved model stays in the list even when the list did not load.
+  const list = form.model && !models.some((m) => m.id === form.model) ? [{ id: form.model, name: form.model }, ...models] : models;
+  return (
+    <Card title="AI explainer" note="Optional">
+      <p className="caption">AI only rewrites journal reasons in plain English. It never decides, sizes, places or changes a trade. It gets the instrument, signal, indicators, checks, prices and results. It never gets your balance, name, user ID or tokens.</p>
+      {info.loading && <Loading what="AI models" />}
+      {(info.error ?? info.data?.problem) && <Banner tone="info" title="AI is not available" action={info.data?.keySet !== false && <button onClick={info.reload}>Try again</button>}>{info.error ?? info.data?.problem}</Banner>}
+      {info.data?.keySet && (
+        <>
+          <label className="tick">
+            <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+            Use AI for explanations
+          </label>
+          <label>
+            Model
+            <select value={form.model} aria-invalid={'model' in s.errors} onChange={(e) => setForm({ ...form, model: e.target.value })}>
+              <option value="">Pick a model</option>
+              {list.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+            {s.errors['model'] && <span className="problem">{s.errors['model']}</span>}
+          </label>
+          <p className="caption">{info.data.used} of {info.data.ceiling} AI calls used today. At the ceiling it stops until tomorrow. Your AI provider charges for each call.</p>
+          <SaveBar s={s} onSave={() => void s.save(form)} />
+        </>
+      )}
+    </Card>
+  );
+}
+
+function Watchlist({ value, onSaved }: { value: Settings['watchlist']; onSaved: Saved }) {
+  const [indices, setIndices] = useState<IndexName[]>(value.indices);
+  const [stocks, setStocks] = useState(value.stocks.join(', '));
+  const s = useSave('watchlist', onSaved);
+  return (
+    <Card title="Watchlist" note="Used by PAPER and LIVE">
+      <fieldset>
+        <legend>Indices (options are only ever bought)</legend>
+        {(['NIFTY', 'BANKNIFTY', 'SENSEX'] as const).map((i) => (
+          <label key={i} className="tick">
+            <input type="checkbox" checked={indices.includes(i)} onChange={(e) => setIndices(e.target.checked ? [...indices, i] : indices.filter((x) => x !== i))} />
+            {i}
+          </label>
+        ))}
+      </fieldset>
+      {s.errors['indices'] && <span className="problem">{s.errors['indices']}</span>}
+      <label>
+        NSE stock symbols, separated by commas (at most 20)
+        <textarea rows={2} value={stocks} aria-invalid={'stocks' in s.errors} onChange={(e) => setStocks(e.target.value)} />
+        {s.errors['stocks'] && <span className="problem">{s.errors['stocks']}</span>}
+      </label>
+      <SaveBar s={s} onSave={() => void s.save({ indices, stocks: stocks.toUpperCase().split(/[\s,]+/).filter(Boolean) })} />
+    </Card>
+  );
+}

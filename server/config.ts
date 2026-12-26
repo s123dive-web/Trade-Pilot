@@ -1,0 +1,45 @@
+// Loads the files in config/ and sample-data/, and checks their shape at the edge (N6).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ChargesFile } from '../core/costs.ts';
+import { toPaise } from '../core/money.ts';
+import { fromIst, type HolidayFile } from '../core/time.ts';
+import type { Candle, ExecutionConfig, GateConfig, Limits, SignalConfig } from '../core/types.ts';
+
+const ROOT = join(import.meta.dirname, '..');
+const readJson = (file: string): unknown => JSON.parse(readFileSync(join(ROOT, file), 'utf8'));
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+
+export interface StrategyFile {
+  signal: SignalConfig;
+  gates: GateConfig;
+  execution: ExecutionConfig;
+  paper_limits: Limits;
+}
+export const loadStrategy = (): StrategyFile => readJson('config/strategy.json') as StrategyFile;
+export const loadReplayCharges = (): ChargesFile => readJson('config/charges.replay-fixture.json') as ChargesFile;
+export const loadCharges = (): ChargesFile => readJson('config/charges.json') as ChargesFile;
+
+export function checkHolidays(raw: unknown): HolidayFile {
+  const f = raw as Partial<HolidayFile>;
+  const empty: HolidayFile = { verified_on: null, covers_from: null, covers_to: null, holidays: [] };
+  if (!isDate(f.verified_on) || !isDate(f.covers_from) || !isDate(f.covers_to) || !Array.isArray(f.holidays)) return empty;
+  // One bad date could hide a holiday, so a bad list makes every day unknown.
+  if (!f.holidays.every((h) => isDate(h?.date) && typeof h.name === 'string')) return empty;
+  return { verified_on: f.verified_on, covers_from: f.covers_from, covers_to: f.covers_to, holidays: f.holidays };
+}
+export const loadHolidays = (): HolidayFile => checkHolidays(readJson('config/holidays.json'));
+
+export function loadSampleCandles(): Candle[] {
+  return readFileSync(join(ROOT, 'sample-data/candles_15m_SAMPLE.csv'), 'utf8')
+    .trim()
+    .split('\n')
+    .slice(1)
+    .map((line, i) => {
+      const [ts, ...nums] = line.trim().split(',');
+      const [open, high, low, close, volume] = nums.map(Number);
+      const [date, time] = (ts ?? '').split(' ');
+      if (!date || !time || nums.length !== 5 || nums.some((n) => !(Number(n) > 0))) throw new Error(`Sample candles: line ${i + 2} is not valid`);
+      return { ts: fromIst(date, time), open: toPaise(open!), high: toPaise(high!), low: toPaise(low!), close: toPaise(close!), volume: volume! };
+    });
+}
