@@ -30,6 +30,7 @@ Newest questions first come from the owner; the rest are choices made while buil
 | D19 | AI output | Dropped in favour of the plain-code reason if it has a number that is not in the journal row, is too long, or hints at future profit. | `ai/explainer.ts` |
 | D20 | Zerodha's redirect after login does not carry a SameSite=Strict cookie | The redirect lands on a public page that holds no data. That page then sends the `request_token` to the API from our own origin, where the cookie applies. A one-time `state` value (Kite's `redirect_params`) ties the redirect to a login the owner started. | `server/app.ts` |
 | D21 | Official `kiteconnect` client or our own | A small read-only client of our own. It has no order function at all, so PAPER cannot reach one. | `brokers/kite/` |
+| D22 | Product type for options orders | MIS, the same as stocks, so nothing can be carried overnight by mistake. | `engine/executor.ts` |
 
 ## Versions and docs read (U7), 26 Dec 2026
 | Library | Version | Read |

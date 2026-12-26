@@ -1,0 +1,286 @@
+// O6 Executor. step() looks at the real state of a position's orders and does the next right thing.
+// It is safe to call at any time and any number of times, so a restart simply calls it again.
+import { randomBytes } from 'node:crypto';
+import { pctOf, roundToTick } from '../core/money.ts';
+import { exitLevels, opposite } from '../core/sizing.ts';
+import type { Instrument, Quote, Side } from '../core/types.ts';
+import { isTerminal, OrderRejected, type Broker, type OrderRequest, type OrderType } from '../brokers/types.ts';
+import type { OrderGuard } from './order-guard.ts';
+import { OrderCapReached } from './order-guard.ts';
+import { fillsOf, isLive, moveTo } from './position.ts';
+import type { EngineConfig, ExitReason, OrderRecord, Position, Purpose, Store } from './types.ts';
+
+/** How long an unanswered order may stay missing from the order book before we call it "never arrived". */
+const LOOKUP_GRACE_MS = 10_000;
+const CANCEL_RETRY_MS = 5_000;
+const MAX_STOP_FAILURES = 2;
+const MARKET_EXITS: ExitReason[] = ['KILL', 'TIME'];
+
+export interface ExecutorDeps {
+  store: Store;
+  broker: Broker;
+  guard: OrderGuard;
+  now: () => number;
+  quote: (instrumentId: string) => Quote | null;
+  cfg: () => EngineConfig;
+  isKilled: () => boolean;
+  trip: (why: string) => void;
+  /** Called when a position changes in a way the owner should see. */
+  onUpdate: (p: Position, what: 'FILLED' | 'NOT_FILLED' | 'CLOSED' | 'EXITING' | 'NOTE', text?: string) => void;
+}
+
+const isOpenOrder = (o: OrderRecord): boolean => o.sendState !== 'FAILED' && !(o.status !== null && isTerminal(o.status));
+
+export const newTag = (): string => `TP${randomBytes(9).toString('hex')}`; // 20 letters and digits
+
+/** Limit price a little through the best price, rounded to the tick on the side that still fills. */
+export function limitThrough(side: Side, q: Quote, offsetPct: number, tick: number): number | null {
+  const best = side === 'BUY' ? q.ask : q.bid;
+  if (!best) return null;
+  return side === 'BUY' ? roundToTick(best + pctOf(best, offsetPct), tick, 'up') : Math.max(tick, roundToTick(best - pctOf(best, offsetPct), tick, 'down'));
+}
+
+export class Executor {
+  private readonly d: ExecutorDeps;
+
+  constructor(d: ExecutorDeps) {
+    this.d = d;
+  }
+
+  async open(p: Position, limitPaise: number): Promise<Position> {
+    this.d.store.savePosition(p);
+    await this.submit(p, 'ENTRY', { side: p.side, qty: p.plannedQty, type: 'LIMIT', limitPaise });
+    return this.step(p);
+  }
+
+  /** Records why we want out. step() does the work. KILL and TIME outrank a softer reason that is still waiting. */
+  requestExit(p: Position, reason: ExitReason): Position {
+    if (!isLive(p) || p.exitReason === reason) return p;
+    if (p.exitReason !== null && !(MARKET_EXITS.includes(reason) && !MARKET_EXITS.includes(p.exitReason))) return p;
+    const next = { ...p, exitReason: reason };
+    this.d.store.savePosition(next);
+    return next;
+  }
+
+  async step(start: Position): Promise<Position> {
+    let p = start;
+    // Each pass does at most one thing. The bound only guards against a bug that never settles.
+    for (let i = 0; i < 12 && isLive(p); i += 1) {
+      const next = await this.once(p);
+      if (next === null) return p;
+      p = next;
+    }
+    return p;
+  }
+
+  /** null means there is nothing to do right now. */
+  private async once(p: Position): Promise<Position | null> {
+    const orders = await this.sync(p);
+    const fills = fillsOf(orders);
+    if (fills.entryQty !== p.filledQty || fills.exitQty !== p.exitedQty) return this.applyFills(p, orders);
+
+    const entry = orders.find((o) => o.purpose === 'ENTRY');
+    const stop = orders.filter((o) => o.purpose === 'STOP').at(-1);
+    switch (p.state) {
+      case 'ENTRY_PENDING': {
+        // Protect whatever has filled before thinking about the rest.
+        if (fills.open > 0) {
+          const did = await this.protect(p, stop, fills.open, orders);
+          if (did) return did;
+        }
+        if (!entry || !isOpenOrder(entry)) {
+          if (fills.entryQty > 0) return this.save(moveTo(p, 'OPEN'));
+          const done = this.save({ ...moveTo(p, 'NOT_FILLED'), closedAt: this.d.now() });
+          this.d.onUpdate(done, 'NOT_FILLED');
+          return done;
+        }
+        const waited = this.d.now() - entry.createdAt >= this.d.cfg().execution.entry_timeout_seconds * 1000;
+        return waited || p.exitReason !== null ? this.cancel(p, entry) : null;
+      }
+      case 'OPEN': {
+        if (fills.open === 0) return this.close(p, orders);
+        if (p.exitReason !== null) {
+          // Without a price a LIMIT exit cannot be placed, so keep the stop-loss order until there is one.
+          if (!MARKET_EXITS.includes(p.exitReason) && this.exitLimit(p) === null) return this.protect(p, stop, fills.open, orders);
+          const next = this.save(moveTo(p, 'EXITING'));
+          this.d.onUpdate(next, 'EXITING');
+          return next;
+        }
+        if (stop && stop.triggeredAt !== null && isOpenOrder(stop) && this.d.now() - stop.triggeredAt >= this.timeoutMs()) {
+          return this.requestExit(p, 'STOP');
+        }
+        return this.protect(p, stop, fills.open, orders);
+      }
+      case 'EXITING': {
+        if (fills.open === 0) return this.close(p, orders);
+        // Order matters (O6): cancel the stop-loss, confirm it is gone, and only then place the exit.
+        if (stop && isOpenOrder(stop)) return this.cancel(p, stop);
+        const market = MARKET_EXITS.includes(p.exitReason!);
+        const exit = orders.filter((o) => o.purpose === 'EXIT').at(-1);
+        if (exit && isOpenOrder(exit)) {
+          const late = this.d.now() - exit.createdAt >= this.timeoutMs();
+          return late || (market && exit.type !== 'MARKET') ? this.cancel(p, exit) : null;
+        }
+        const limit = market ? null : this.exitLimit(p);
+        if (!market && limit === null) return null;
+        const side = opposite(p.side);
+        const sent = await this.submit(p, 'EXIT', limit === null ? { side, qty: fills.open, type: 'MARKET' } : { side, qty: fills.open, type: 'LIMIT', limitPaise: limit });
+        return sent ? p : null;
+      }
+      case 'CLOSED':
+      case 'NOT_FILLED':
+        return null;
+    }
+  }
+
+  private timeoutMs(): number {
+    return this.d.cfg().execution.entry_timeout_seconds * 1000;
+  }
+  private exitLimit(p: Position): number | null {
+    const q = this.d.quote(p.instrument.id);
+    return q ? limitThrough(opposite(p.side), q, this.d.cfg().execution.entry_limit_offset_pct, p.instrument.tickPaise) : null;
+  }
+
+  private save(p: Position): Position {
+    this.d.store.savePosition(p);
+    return p;
+  }
+
+  private applyFills(p: Position, orders: OrderRecord[]): Position {
+    const f = fillsOf(orders);
+    const levels = exitLevels(f.entryAvg, p.side, p.stopPct, p.targetPct, p.instrument.tickPaise);
+    const next = this.save({
+      ...p,
+      filledQty: f.entryQty,
+      exitedQty: f.exitQty,
+      entryPaise: f.entryAvg,
+      stopPaise: levels.stop,
+      targetPaise: levels.target,
+      openedAt: p.openedAt ?? this.d.now(),
+      exitPaise: f.exitAvg,
+    });
+    if (f.entryQty !== p.filledQty) this.d.onUpdate(next, 'FILLED');
+    return next;
+  }
+
+  /** Makes sure one stop-loss order covers exactly the open quantity. null means it already does. */
+  private async protect(p: Position, stop: OrderRecord | undefined, openQty: number, orders: OrderRecord[]): Promise<Position | null> {
+    const exec = this.d.cfg().execution;
+    const side = opposite(p.side);
+    const offset = p.instrument.kind === 'OPTION' ? exec.sl_limit_offset_pct_options : exec.sl_limit_offset_pct_stocks;
+    const tick = p.instrument.tickPaise;
+    const away = pctOf(p.stopPaise, offset);
+    const limitPaise = side === 'SELL' ? Math.max(tick, roundToTick(p.stopPaise - away, tick, 'down')) : roundToTick(p.stopPaise + away, tick, 'up');
+
+    if (stop && isOpenOrder(stop)) {
+      if (stop.sendState === 'INTENT' || stop.qty - stop.filled === openQty) return null;
+      await this.d.guard.before('MODIFY');
+      const change = { qty: openQty + stop.filled, triggerPaise: p.stopPaise, limitPaise };
+      try {
+        await this.d.broker.modifyOrder(stop.orderId!, change);
+      } catch (err) {
+        this.d.onUpdate(p, 'NOTE', `Changing the stop-loss order failed: ${(err as Error).message}`);
+        return null;
+      }
+      this.d.store.saveOrder({ ...stop, ...change });
+      return p;
+    }
+    const failures = orders.filter((o) => o.purpose === 'STOP' && (o.sendState === 'FAILED' || o.status === 'REJECTED')).length;
+    if (failures >= MAX_STOP_FAILURES) {
+      if (p.exitReason !== null) return null;
+      this.d.trip('a stop-loss order could not be placed');
+      return this.requestExit(p, 'NO_STOP_ORDER');
+    }
+    await this.submit(p, 'STOP', { side, qty: openQty, type: 'SL', triggerPaise: p.stopPaise, limitPaise });
+    return p;
+  }
+
+  private close(p: Position, orders: OrderRecord[]): Position {
+    const lastFill = orders.filter((o) => o.purpose !== 'ENTRY' && o.filled > 0).at(-1);
+    const reason: ExitReason = lastFill?.purpose === 'STOP' ? 'STOP' : (p.exitReason ?? 'STOP');
+    const done = this.save({ ...moveTo(p, 'CLOSED'), exitReason: reason, closedAt: this.d.now() });
+    this.d.onUpdate(done, 'CLOSED');
+    return done;
+  }
+
+  /** Asks for a cancel and then confirms it. Returns null while it is not confirmed yet. */
+  private async cancel(p: Position, o: OrderRecord): Promise<Position | null> {
+    if (o.orderId === null) return null; // Still unknown at the broker; sync() is looking it up by tag.
+    if (o.cancelAskedAt !== null && this.d.now() - o.cancelAskedAt < CANCEL_RETRY_MS) return null;
+    await this.d.guard.before('CANCEL');
+    this.d.store.saveOrder({ ...o, cancelAskedAt: this.d.now() });
+    try {
+      await this.d.broker.cancelOrder(o.orderId);
+    } catch {
+      // It may have filled at the same moment. The next sync reads the truth.
+    }
+    return p;
+  }
+
+  private async submit(
+    p: Position,
+    purpose: Purpose,
+    spec: { side: Side; qty: number; type: OrderType; limitPaise?: number; triggerPaise?: number },
+  ): Promise<boolean> {
+    const record: OrderRecord = {
+      tag: newTag(), positionId: p.id, mode: p.mode, purpose, sendState: 'INTENT', orderId: null, side: spec.side, qty: spec.qty, type: spec.type,
+      limitPaise: spec.limitPaise ?? null, triggerPaise: spec.triggerPaise ?? null, status: null, filled: 0, avgPaise: 0,
+      createdAt: this.d.now(), triggeredAt: null, cancelAskedAt: null,
+    };
+    const fail = (why: string): boolean => {
+      this.d.store.saveOrder({ ...record, sendState: 'FAILED' });
+      this.d.onUpdate(p, 'NOTE', `${purpose === 'STOP' ? 'Stop-loss' : purpose === 'ENTRY' ? 'Entry' : 'Exit'} order was not placed: ${why}`);
+      return false;
+    };
+    try {
+      await this.d.guard.before(purpose);
+    } catch (err) {
+      if (err instanceof OrderCapReached) return fail(err.message);
+      throw err;
+    }
+    // The kill switch may have been pressed while we waited.
+    if (purpose === 'ENTRY' && this.d.isKilled()) return fail('the kill switch is on');
+
+    record.createdAt = this.d.now();
+    this.d.store.saveOrder(record); // The tag is on disk before the request leaves.
+    const req: OrderRequest = {
+      tag: record.tag, instrument: p.instrument as Instrument, side: spec.side, qty: spec.qty, type: spec.type, product: 'MIS', validity: 'DAY',
+      ...(spec.limitPaise === undefined ? {} : { limitPaise: spec.limitPaise }),
+      ...(spec.triggerPaise === undefined ? {} : { triggerPaise: spec.triggerPaise }),
+      ...(spec.type === 'MARKET' ? { marketProtection: -1 as const } : {}),
+    };
+    try {
+      const { orderId } = await this.d.broker.placeOrder(req);
+      this.d.store.saveOrder({ ...record, sendState: 'SENT', orderId });
+    } catch (err) {
+      if (err instanceof OrderRejected) return fail(err.message);
+      // Timeout or unknown error: it stays INTENT, and sync() looks it up by tag. Never resend blindly.
+      this.d.onUpdate(p, 'NOTE', 'No clear answer from the broker. Looking the order up by its tag.');
+    }
+    return true;
+  }
+
+  /** Reads the real state of every unfinished order from the broker. */
+  private async sync(p: Position): Promise<OrderRecord[]> {
+    const out: OrderRecord[] = [];
+    for (const o of this.d.store.ordersFor(p.id)) {
+      if (!isOpenOrder(o)) {
+        out.push(o);
+        continue;
+      }
+      const seen = o.orderId === null ? await this.d.broker.findByTag(o.tag) : await this.d.broker.getOrder(o.orderId);
+      let next = o;
+      if (seen) {
+        next = {
+          ...o, sendState: 'SENT', orderId: seen.id, status: seen.status, filled: seen.filled, avgPaise: seen.avgPaise,
+          triggeredAt: o.triggeredAt ?? (o.type === 'SL' && seen.status === 'OPEN' ? this.d.now() : null),
+        };
+      } else if (o.orderId === null && this.d.now() - o.createdAt >= LOOKUP_GRACE_MS) {
+        next = { ...o, sendState: 'FAILED' };
+      }
+      if (JSON.stringify(next) !== JSON.stringify(o)) this.d.store.saveOrder(next);
+      out.push(next);
+    }
+    return out;
+  }
+}
