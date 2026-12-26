@@ -24,8 +24,8 @@ export async function api<T>(path: string, method: 'GET' | 'POST' | 'PUT' = 'GET
   const data = (await res.json().catch(() => null)) as unknown;
   if (res.ok) return data as T;
   if (res.status === 401 && path !== '/api/login') session.onEnded();
-  const said = data as { error?: string; why?: string } | null;
-  throw new ApiError(res.status, said?.error ?? said?.why ?? 'The server gave an unexpected answer. Try again.', data);
+  const said = data as { error?: string; why?: string; errors?: Record<string, string> } | null;
+  throw new ApiError(res.status, said?.error ?? said?.why ?? Object.values(said?.errors ?? {})[0] ?? 'The server gave an unexpected answer. Try again.', data);
 }
 
 export type Load<T> = { data: T | null; error: string | null; loading: boolean; reload: () => void; set: (v: T) => void };

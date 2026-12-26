@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { AppState } from '../../server/api-types.ts';
 import { api, session, useLiveState } from './api.ts';
 import { Connect } from './screens/connect.tsx';
@@ -21,6 +21,11 @@ export function App() {
   const [loggedIn, setLoggedIn] = useState(true);
   const [tab, setTab] = useState<Tab>(tabFromUrl);
   const [kiteReturn, setKiteReturn] = useState(location.pathname === '/kite/callback');
+  // Must stay the same function: the login page sends its one-time token once.
+  const backFromKite = useCallback(() => {
+    setKiteReturn(false);
+    setTab('connect');
+  }, []);
   const { state, connected, error } = useLiveState(loggedIn);
 
   useEffect(() => {
@@ -34,7 +39,7 @@ export function App() {
   }, []);
 
   if (!loggedIn) return <Login onDone={() => setLoggedIn(true)} />;
-  if (kiteReturn) return <KiteReturn onDone={() => setKiteReturn(false)} />;
+  if (kiteReturn) return <KiteReturn onDone={backFromKite} />;
   return (
     <>
       <Header state={state} />
@@ -53,7 +58,7 @@ export function App() {
         {state && tab === 'today' && <Today state={state} />}
         {state && tab === 'journal' && <Journal version={state.feed[0]?.id ?? 0} mode={state.mode} />}
         {state && tab === 'results' && <ResultsScreen version={state.closed.length} />}
-        {state && tab === 'connect' && <Connect />}
+        {state && tab === 'connect' && <Connect version={`${state.mode} ${state.feed[0]?.id} ${state.conditions.map((c) => c.id).join()}`} />}
         {state && tab === 'settings' && <SettingsScreen mode={state.mode} />}
       </main>
       <nav aria-label="Screens">

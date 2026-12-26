@@ -31,6 +31,10 @@ Newest questions first come from the owner; the rest are choices made while buil
 | D20 | Zerodha's redirect after login does not carry a SameSite=Strict cookie | The redirect lands on a public page that holds no data. That page then sends the `request_token` to the API from our own origin, where the cookie applies. A one-time `state` value (Kite's `redirect_params`) ties the redirect to a login the owner started. | `server/app.ts` |
 | D21 | Official `kiteconnect` client or our own | A small read-only client of our own. It has no order function at all, so PAPER cannot reach one. | `brokers/kite/` |
 | D22 | Product type for options orders | MIS, the same as stocks, so nothing can be carried overnight by mistake. | `engine/executor.ts` |
+| D23 | L5: how the server learns its outbound IP | It asks `https://checkip.amazonaws.com`, which answers with the caller's address and nothing else. No key or account detail is sent. It runs only when the owner presses the button (from P6 also as part of the live gate). | `server/runtime.ts` |
+| D24 | Leaving PAPER, or logging out of Zerodha, with a PAPER trade open | Refused, because the trade needs live prices to close. The kill switch closes it first. | `server/runtime.ts` |
+| D25 | A gap in the candles | A missing candle today stops that instrument until the data is whole again. A gap on an earlier day cuts the warm-up there, so no indicator runs across a hole. | `server/paper-feed.ts` |
+| D26 | The app or the login starts after a candle has closed | That candle never raises a signal. The first one that counts is the next to close. | `server/paper-feed.ts` |
 
 ## Versions and docs read (U7), 26 Dec 2026
 | Library | Version | Read |

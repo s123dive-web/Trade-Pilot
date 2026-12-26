@@ -15,5 +15,6 @@ export function pickOption(all: Instrument[], underlying: string, direction: Dir
   // Lowest strike first and strict "<", so a tie keeps the lower strike.
   const contract = chain.reduce((best, i) => (Math.abs(i.strikePaise! - spotPaise) < Math.abs(best.strikePaise! - spotPaise) ? i : best));
   if (!Number.isInteger(contract.lotSize) || contract.lotSize < 1) return { ok: false, reason: `Lot size for ${contract.symbol} is missing in the instruments list` };
+  if (!Number.isInteger(contract.tickPaise) || contract.tickPaise < 1) return { ok: false, reason: `Tick size for ${contract.symbol} is missing in the instruments list` };
   return { ok: true, contract };
 }

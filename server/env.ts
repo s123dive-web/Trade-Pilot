@@ -17,6 +17,8 @@ export interface Env {
   kiteApiRoot: string;
   kiteWsRoot: string;
   kiteLoginUrl: string;
+  /** Answers with the caller's own IP address (L5). */
+  ipEchoUrl: string;
 }
 
 export function readEnv(e: NodeJS.ProcessEnv): Env {
@@ -27,7 +29,7 @@ export function readEnv(e: NodeJS.ProcessEnv): Env {
   if (sessionSecret.length < 32) problems.push('SESSION_SECRET is missing or short. Run: npm run make-keys');
   const dataKey = Buffer.from(e['DATA_KEY'] ?? '', 'base64');
   if (dataKey.length !== 32) problems.push('DATA_KEY must be 32 bytes in base64. Run: npm run make-keys');
-  for (const name of ['KITE_API_ROOT', 'KITE_WS_ROOT', 'KITE_LOGIN_URL']) {
+  for (const name of ['KITE_API_ROOT', 'KITE_WS_ROOT', 'KITE_LOGIN_URL', 'IP_ECHO_URL']) {
     // Test-only overrides. Anything but this machine could receive the Kite secret.
     if (e[name] && !['localhost', '127.0.0.1'].includes(new URL(e[name]).hostname)) problems.push(`${name} may only point at this machine`);
   }
@@ -48,5 +50,6 @@ export function readEnv(e: NodeJS.ProcessEnv): Env {
     kiteApiRoot: e['KITE_API_ROOT'] || 'https://api.kite.trade',
     kiteWsRoot: e['KITE_WS_ROOT'] || 'wss://ws.kite.trade',
     kiteLoginUrl: e['KITE_LOGIN_URL'] || 'https://kite.zerodha.com/connect/login',
+    ipEchoUrl: e['IP_ECHO_URL'] || 'https://checkip.amazonaws.com',
   };
 }

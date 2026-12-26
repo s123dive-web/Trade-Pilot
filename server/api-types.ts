@@ -113,10 +113,10 @@ export interface FileStatus {
 }
 export interface ConnectState {
   kite: { configured: boolean; loggedIn: boolean; userMasked: string | null; expiresAt: number | null; text: string };
-  staticIp: { recorded: string; text: string };
+  staticIp: { recorded: string; ok: boolean | null; text: string };
   charges: FileStatus;
   holidays: FileStatus;
-  feed: { connected: boolean; text: string };
+  feed: { ok: boolean | null; text: string; stopped: string[] };
 }
 export interface ModeAnswer {
   ok: boolean;

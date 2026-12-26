@@ -5,9 +5,9 @@ import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { istDateTime } from '../core/time.ts';
-import type { JournalPage } from './api-types.ts';
+import type { JournalPage, ModeAnswer } from './api-types.ts';
 import { log } from './log.ts';
 import { verifyPassword } from './password.ts';
 import type { Runtime } from './runtime.ts';
@@ -110,9 +110,15 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
   });
 
   app.post('/api/mode', async (req, reply) => {
-    const answer = await rt.switchMode(String(field(req.body, 'mode')));
-    return reply.code(answer.ok ? 200 : 409).send(answer);
+    const r = await rt.switchMode(String(field(req.body, 'mode')));
+    return reply.code(r.ok ? 200 : 409).send(r);
   });
+  const answer = (reply: FastifyReply, r: ModeAnswer) => reply.code(r.ok ? 200 : 409).send(r);
+  app.post('/api/kite/login-url', async (_req, reply) => answer(reply, rt.startKiteLogin()));
+  app.post('/api/kite/session', async (req, reply) => answer(reply, await rt.finishKiteLogin(field(req.body, 'requestToken'), field(req.body, 'state'))));
+  app.post('/api/kite/logout', async (_req, reply) => answer(reply, await rt.kiteLogout()));
+  app.post('/api/ip-check', async (_req, reply) => answer(reply, await rt.checkIp()));
+
   app.post('/api/kill', async (req, reply) => {
     const on = field(req.body, 'on');
     if (typeof on !== 'boolean') return reply.code(400).send({ error: 'Say on: true or on: false.' });

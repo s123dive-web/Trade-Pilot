@@ -149,3 +149,4 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
 .login { max-width: 400px; margin: 0 auto; padding: 72px 20px; display: grid; gap: 16px; }
 .login p { color: var(--muted); }
 .login .problem { color: var(--bad); }
+.inline { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
