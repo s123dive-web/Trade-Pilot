@@ -1,0 +1,46 @@
+{
+  "_note": "Starting values from the owner's earlier paper algorithm (O2, O3). Unproven. REPLAY always uses this file; PAPER starts from it and the owner can change values in Settings.",
+  "signal": {
+    "ema_fast": 9,
+    "ema_slow": 21,
+    "rsi_period": 14,
+    "adx_period": 14,
+    "long_rsi_min": 55,
+    "long_rsi_max": 70,
+    "short_rsi_min": 30,
+    "short_rsi_max": 45,
+    "adx_min": 20,
+    "entry_from": "09:45",
+    "entry_to": "14:45",
+    "square_off": "15:10",
+    "warmup_trading_days": 5
+  },
+  "gates": {
+    "cooldown_minutes": 30,
+    "max_spread_pct_options": 0.5,
+    "max_spread_pct_stocks": 0.1,
+    "min_option_price_rupees": 20,
+    "min_target_to_charges": 3,
+    "max_tick_age_seconds": 5
+  },
+  "execution": {
+    "entry_limit_offset_pct": 0.1,
+    "entry_timeout_seconds": 30,
+    "sl_limit_offset_pct_options": 5,
+    "sl_limit_offset_pct_stocks": 0.5,
+    "max_order_requests_per_second": 1,
+    "max_order_requests_per_day": 100
+  },
+  "paper_limits": {
+    "capital_rupees": 200000,
+    "risk_per_trade_pct": 2,
+    "max_position_pct": 25,
+    "max_daily_loss_pct": 4,
+    "stop_loss_pct_options": 25,
+    "target_pct_options": 50,
+    "stop_loss_pct_stocks": 0.75,
+    "target_pct_stocks": 1.5,
+    "max_open_positions": 2,
+    "max_trades_per_day": 4
+  }
+}

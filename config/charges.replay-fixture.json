@@ -1,0 +1,32 @@
+{
+  "_warning": "MADE-UP RATES. Not Zerodha's rates. Used only by REPLAY and tests, because sample-data/answer_key.json (which holds the owner's fixture rates) was not supplied. See docs/DECISIONS.md D3.",
+  "verified_on": "2026-12-26",
+  "source": "made-up",
+  "segments": {
+    "stock_intraday": {
+      "brokerage_type": "lower_of",
+      "brokerage_pct": 0.02,
+      "brokerage_cap_rupees": 10,
+      "stt_sell_pct": 0.02,
+      "transaction_pct": {
+        "NSE": 0.002
+      },
+      "sebi_pct": 0.0001,
+      "stamp_buy_pct": 0.002,
+      "gst_pct": 10
+    },
+    "index_options": {
+      "brokerage_type": "flat",
+      "brokerage_pct": null,
+      "brokerage_cap_rupees": 10,
+      "stt_sell_pct": 0.02,
+      "transaction_pct": {
+        "NFO": 0.002,
+        "BFO": 0.002
+      },
+      "sebi_pct": 0.0001,
+      "stamp_buy_pct": 0.002,
+      "gst_pct": 10
+    }
+  }
+}
