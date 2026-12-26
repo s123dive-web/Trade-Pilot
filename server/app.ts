@@ -128,7 +128,9 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
 
   const journalPage = (query: unknown): JournalPage => {
     const { mode, label } = rt.currentMode();
-    return { mode, label, rows: rt.db.journal({ mode, day: str(field(query, 'day')), underlying: str(field(query, 'instrument')) }), ...rt.db.journalFacets(mode) };
+    const day = str(field(query, 'day'));
+    const facets = rt.db.journalFacets(mode);
+    return { mode, label, rows: rt.db.journal({ mode, day, underlying: str(field(query, 'instrument')) }), ...facets, summaries: rt.summaries(mode, facets.days.filter((d) => !day || d === day)) };
   };
   app.get('/api/journal', async (req) => journalPage(req.query));
   app.get('/api/journal.csv', async (req, reply) => {
@@ -145,6 +147,7 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
   });
   app.get('/api/results', async () => rt.results());
   app.get('/api/connect', async () => rt.connect());
+  app.get('/api/ai', async () => rt.aiInfo());
   app.get('/api/settings', async () => rt.getSettings());
   app.put('/api/settings', async (req, reply) => {
     const r = rt.changeSetting(String(field(req.body, 'section')), field(req.body, 'values'));

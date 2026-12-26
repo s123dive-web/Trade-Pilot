@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { Mode } from '../../../core/types.ts';
-import type { IndexName, SettingErrors, Settings } from '../../../server/api-types.ts';
+import type { AiInfo, IndexName, SettingErrors, Settings } from '../../../server/api-types.ts';
 import { api, ApiError, useApi } from '../api.ts';
 import { Banner, Card, Failed, Icon, Loading } from '../ui.tsx';
 
@@ -55,6 +55,7 @@ export function SettingsScreen({ mode }: { mode: Mode }) {
           <NumbersCard title="Strategy values" note="Unproven. REPLAY ignores changes here" section="signal" fields={SIGNAL} value={data.signal} onSaved={set}>
             <p className="caption">Every position closes at 15:10 IST. That time cannot be changed.</p>
           </NumbersCard>
+          <AiCard value={data.ai} onSaved={set} />
           <NumbersCard title="LIVE limits" note="No defaults: enter your own" section="live" fields={LIMITS} value={data.live} onSaved={set} />
           <Card title="Live switch" note="Locked">
             <p>LIVE is not built yet. Nothing in this version can place a real order. When it is built, all seven of these must be true first:</p>
@@ -156,6 +157,40 @@ function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
         {p.children}
         <SaveBar s={s} onSave={() => void s.save(values())} />
       </details>
+    </Card>
+  );
+}
+
+function AiCard({ value, onSaved }: { value: Settings['ai']; onSaved: Saved }) {
+  const [form, setForm] = useState(value);
+  const info = useApi<AiInfo>('/api/ai');
+  const s = useSave('ai', onSaved);
+  const models = info.data?.models ?? [];
+  // A saved model stays in the list even when the list did not load.
+  const list = form.model && !models.some((m) => m.id === form.model) ? [{ id: form.model, name: form.model }, ...models] : models;
+  return (
+    <Card title="AI explainer" note="Optional">
+      <p className="caption">AI only rewrites journal reasons in plain English. It never decides, sizes, places or changes a trade. It gets the instrument, signal, indicators, checks, prices and results. It never gets your balance, name, user ID or tokens.</p>
+      {info.loading && <Loading what="AI models" />}
+      {(info.error ?? info.data?.problem) && <Banner tone="info" title="AI is not available" action={info.data?.keySet !== false && <button onClick={info.reload}>Try again</button>}>{info.error ?? info.data?.problem}</Banner>}
+      {info.data?.keySet && (
+        <>
+          <label className="tick">
+            <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+            Use AI for explanations
+          </label>
+          <label>
+            Model
+            <select value={form.model} aria-invalid={'model' in s.errors} onChange={(e) => setForm({ ...form, model: e.target.value })}>
+              <option value="">Pick a model</option>
+              {list.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+            {s.errors['model'] && <span className="problem">{s.errors['model']}</span>}
+          </label>
+          <p className="caption">{info.data.used} of {info.data.ceiling} AI calls used today. At the ceiling it stops until tomorrow. Your AI provider charges for each call.</p>
+          <SaveBar s={s} onSave={() => void s.save(form)} />
+        </>
+      )}
     </Card>
   );
 }

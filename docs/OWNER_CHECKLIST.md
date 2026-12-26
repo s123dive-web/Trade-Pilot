@@ -29,5 +29,12 @@ The build was tested only against a mock Kite server written from the docs. Tick
 12. [ ] After 06:00 the next day, Connect asks for a new login.
 13. [ ] On Connect, press "Check the server address". It matches the static IP of your server (needed only for LIVE).
 
+## AI explainer (optional)
+Tested only with a stand-in for the AI, never with a real key.
+
+1. [ ] Put your own key in `.env` as `ANTHROPIC_API_KEY` and restart. Your AI provider charges for each call; check its current prices.
+2. [ ] In Settings, open "AI explainer", pick a model, tick "Use AI for explanations" and save.
+3. [ ] Play REPLAY once. Rows on the Journal screen say "AI-written" with the plain reason under them.
+
 ## Before LIVE
 Not built yet (phase P6). Do not set `LIVE_TRADING_ENABLED`.

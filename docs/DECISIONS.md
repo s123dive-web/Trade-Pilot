@@ -35,6 +35,9 @@ Newest questions first come from the owner; the rest are choices made while buil
 | D24 | Leaving PAPER, or logging out of Zerodha, with a PAPER trade open | Refused, because the trade needs live prices to close. The kill switch closes it first. | `server/runtime.ts` |
 | D25 | A gap in the candles | A missing candle today stops that instrument until the data is whole again. A gap on an earlier day cuts the warm-up there, so no indicator runs across a hole. | `server/paper-feed.ts` |
 | D26 | The app or the login starts after a candle has closed | That candle never raises a signal. The first one that counts is the next to close. | `server/paper-feed.ts` |
+| D27 | What the AI may see | Instrument, signal, indicators, the failed check, prices, charges and results of a trade. Never quantity, balance, capital, name, user ID or tokens. | `ai/explainer.ts` |
+| D28 | What counts towards the 60 calls | Every call, also a failed one, per IST day, in REPLAY and PAPER together. Counted before the call is made. The library's own retries are off. Loading the list of models is not counted: it writes no text. | `ai/explainer.ts` |
+| D29 | Daily summary | Written in plain code at 15:30 (PAPER) or at the end of the play (REPLAY), shown on the Journal screen. AI adds its own text above it and never replaces it. | `server/runtime.ts` |
 
 ## Versions and docs read (U7), 26 Dec 2026
 | Library | Version | Read |

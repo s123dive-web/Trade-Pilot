@@ -35,3 +35,15 @@ export function skippedText(signal: string, code: string, detail: string): strin
 export function exitedText(o: { symbol: string; qty: number; exit: number; reason: string; gross: number; charges: number; net: number }): string {
   return `Closed ${o.qty} ${o.symbol} at ${formatRupees(o.exit)} because ${EXIT_WORDS[o.reason] ?? o.reason}. Net ${formatRupees(o.net)} after ${formatRupees(o.charges)} charges (gross ${formatRupees(o.gross)}).`;
 }
+
+/** The day in plain code. Shown when AI is off, and always kept. */
+export function dayText(o: { signals: number; taken: number; skipped: { code: string }[]; notFilled: number; closed: { net: number; charges: number }[] }): string {
+  const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const codes = [...new Set(o.skipped.map((s) => s.code))].join(', ');
+  const net = o.closed.reduce((n, c) => n + c.net, 0);
+  const charges = o.closed.reduce((n, c) => n + c.charges, 0);
+  const parts = [`${count(o.signals, 'signal')}: ${o.taken} traded, ${o.skipped.length} skipped${codes ? ` (at ${codes})` : ''}.`];
+  if (o.notFilled > 0) parts.push(`${count(o.notFilled, 'order')} not filled.`);
+  if (o.closed.length > 0) parts.push(`${count(o.closed.length, 'trade')} closed: ${o.closed.filter((c) => c.net > 0).length} won, ${o.closed.filter((c) => c.net < 0).length} lost. Net ${formatRupees(net)} after ${formatRupees(charges)} charges.`);
+  return parts.join(' ');
+}

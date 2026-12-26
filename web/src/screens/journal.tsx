@@ -50,6 +50,12 @@ export function Journal({ version, mode }: { version: number; mode: string }) {
           <Empty title={day || instrument ? 'No rows for this filter' : 'No rows yet'}>{day || instrument ? 'Choose another day or instrument.' : 'The first signal, taken or skipped, writes the first row.'}</Empty>
         </Card>
       )}
+      {data?.summaries[0] && !instrument && (
+        <Card title={`${data.summaries[0].day} in short`} note={data.summaries[0].ai ? <span className="ai">AI-written</span> : null}>
+          {data.summaries[0].ai && <p>{data.summaries[0].ai}</p>}
+          <p className={data.summaries[0].ai ? 'plain' : ''}>{data.summaries[0].plain}</p>
+        </Card>
+      )}
       <ul className="journal">
         {data?.rows.map((r) => <Row key={r.id} r={r} />)}
       </ul>

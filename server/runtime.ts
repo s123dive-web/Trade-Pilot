@@ -1,9 +1,12 @@
 // Holds the running mode: builds the engine, plays the sample days, and answers what the screens ask.
 import { isIP } from 'node:net';
+import { ClaudeClient, type AiClient } from '../ai/client.ts';
+import { DAILY_CEILING, Explainer, summaryKey, type DaySummary } from '../ai/explainer.ts';
 import { missingCharges } from '../core/costs.ts';
 import { toPaise } from '../core/money.ts';
+import { dayText } from '../core/reasons.ts';
 import { summarise } from '../core/results.ts';
-import { dayStatus, isSessionOpen, istDate, istDateTime, type DayStatus, type HolidayFile } from '../core/time.ts';
+import { dayStatus, SESSION_CLOSE, isSessionOpen, istDate, istDateTime, istMsOfDay, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
 import type { Candle, Mode } from '../core/types.ts';
 import { KiteApi, KiteError } from '../brokers/kite/api.ts';
 import { PaperBroker } from '../brokers/paper.ts';
@@ -11,7 +14,7 @@ import { ReplayBroker } from '../brokers/replay.ts';
 import { Engine, KILL_KEY, type KillState } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
 import type { Agent, EngineConfig, JournalRow, Position } from '../engine/types.ts';
-import type { AppState, ChartData, Condition, ConnectState, FileStatus, ModeAnswer, ResultsPage, SettingErrors, Settings } from './api-types.ts';
+import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, ModeAnswer, ResultsPage, SettingErrors, Settings } from './api-types.ts';
 import { loadCharges, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, type StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
 import type { Env } from './env.ts';
@@ -53,6 +56,8 @@ export interface RuntimeDeps {
   now?: () => number;
   charges?: ReturnType<typeof loadCharges>;
   holidays?: HolidayFile;
+  /** Tests pass a stand-in. null means no key. */
+  ai?: AiClient | null;
 }
 
 export class Runtime {
@@ -73,6 +78,8 @@ export class Runtime {
   private readonly paper: PaperRig | null;
   private readonly kite: { api: KiteApi; session: KiteSession } | null;
   private clock: NodeJS.Timeout | undefined;
+  private readonly ai: AiClient | null;
+  readonly explainer: Explainer;
 
   constructor(d: RuntimeDeps) {
     this.env = d.env;
@@ -83,6 +90,8 @@ export class Runtime {
     this.holidays = d.holidays ?? loadHolidays();
     this.settings = loadSettings(d.db, this.strategy);
     this.mode = d.db.getKv<Mode>(MODE_KEY) ?? 'REPLAY';
+    this.ai = d.ai !== undefined ? d.ai : d.env.anthropicKey ? new ClaudeClient({ apiKey: d.env.anthropicKey }) : null;
+    this.explainer = new Explainer({ store: d.db, client: this.ai, settings: () => this.settings.ai, now: this.now, onChange: this.changed, onError: (err) => log('explainer', 'AI call failed', err) });
     const { kiteApiKey, kiteApiSecret, kiteApiRoot, kiteLoginUrl, dataKey } = d.env;
     if (kiteApiKey && kiteApiSecret) {
       const api = new KiteApi({ root: kiteApiRoot, apiKey: kiteApiKey });
@@ -103,6 +112,7 @@ export class Runtime {
   }
   async stop(): Promise<void> {
     clearInterval(this.clock);
+    this.explainer.clear();
     this.replayStop = true;
     await this.replayLoop;
     await this.settle();
@@ -144,6 +154,7 @@ export class Runtime {
   private async restartReplay(): Promise<void> {
     this.replayStop = true;
     await this.replayLoop;
+    this.explainer.clear();
     this.db.clearReplay();
     this.db.setKv(REPLAY_INDEX_KEY, 0);
     this.replay = this.buildReplay(0);
@@ -160,6 +171,7 @@ export class Runtime {
         this.changed();
         await new Promise((r) => setTimeout(r, this.env.replayStepMs));
       }
+      if (driver.done) for (const day of this.db.journalFacets('REPLAY').days.toReversed()) this.summariseDay('REPLAY', day);
       this.replayLoop = null;
       this.changed();
     })();
@@ -212,6 +224,8 @@ export class Runtime {
     if (this.mode === 'PAPER') this.paper.feed?.second();
     else this.paper.feed?.stop();
     void this.paper.engine.onTimer();
+    const day = istDate(this.now());
+    if (this.mode === 'PAPER' && istMsOfDay(this.now()) >= SESSION_CLOSE * MINUTE && !this.db.getKv(summaryKey('PAPER', day))) this.summariseDay('PAPER', day);
   }
   private today(): DayStatus {
     return dayStatus(this.now(), this.holidays);
@@ -310,8 +324,34 @@ export class Runtime {
     return r;
   }
 
-  private onJournal(_row: JournalRow): void {
-    // The Explainer hooks in here in P5.
+  private onJournal(row: JournalRow): void {
+    this.explainer.explain(row);
+  }
+  private summariseDay(mode: Mode, day: string): void {
+    const rows = this.db.journal({ mode, day }).reverse();
+    const of = (kind: JournalRow['kind']) => rows.filter((r) => r.kind === kind);
+    const taken = of('TAKEN').length;
+    const skipped = of('SKIPPED').map((r) => ({ code: r.code ?? '' }));
+    if (rows.every((r) => r.kind === 'SYSTEM')) return;
+    const closed = of('EXITED').map((r) => ({ net: r.net!, charges: r.charges! }));
+    this.explainer.summarise(mode, day, dayText({ signals: taken + skipped.length, taken, skipped, notFilled: of('NOT_FILLED').length, closed }), rows);
+  }
+  summaries(mode: Mode, days: string[]): ({ day: string } & DaySummary)[] {
+    return days.flatMap((day) => {
+      const s = this.db.getKv<DaySummary>(summaryKey(mode, day));
+      return s ? [{ day, ...s }] : [];
+    });
+  }
+  /** D18: the models this key can use, read live from the provider. */
+  async aiInfo(): Promise<AiInfo> {
+    const base = { keySet: this.ai !== null, used: this.explainer.usedToday(), ceiling: DAILY_CEILING };
+    if (!this.ai) return { ...base, models: [], problem: 'ANTHROPIC_API_KEY is not set on the server. Everything works without it.' };
+    try {
+      return { ...base, models: await this.ai.models(), problem: null };
+    } catch (err) {
+      log('explainer', 'the model list did not load', err);
+      return { ...base, models: [], problem: 'The model list did not load. Check the AI key on the server, then try again.' };
+    }
   }
 
   // ---- what the screens show ----
@@ -367,7 +407,7 @@ export class Runtime {
       },
       kill: engine.kill(),
       conditions: this.conditions(),
-      agents: AGENT_INFO.map(([id, name, job]) => ({ id, name, job, ...status[id] })),
+      agents: AGENT_INFO.map(([id, name, job]) => ({ id, name, job, ...(id === 'EXPLAINER' ? this.explainer.status() : status[id]) })),
       open: live.map((p) => {
         const pnl = engine.openPnl(p);
         return {

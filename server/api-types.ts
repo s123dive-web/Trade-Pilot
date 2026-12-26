@@ -99,6 +99,15 @@ export interface JournalPage {
   rows: JournalRow[];
   days: string[];
   underlyings: string[];
+  /** Newest day first. */
+  summaries: { day: string; plain: string; ai: string | null }[];
+}
+export interface AiInfo {
+  keySet: boolean;
+  used: number;
+  ceiling: number;
+  models: { id: string; name: string }[];
+  problem: string | null;
 }
 export interface ResultsPage {
   paper: Results;
