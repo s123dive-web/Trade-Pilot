@@ -49,7 +49,7 @@ sudo nano .env
 ```
 - Paste the line and the two keys that the commands print, and your Kite key and secret.
 - Set `PUBLIC_ORIGIN=https://trade.example.com`. Leave `HOST`, `PORT` and `DATA_DIR` empty. Leave `LIVE_TRADING_ENABLED` empty.
-- Fill in `config/charges.json` and `config/holidays.json`.
+- `config/charges.json` and `config/holidays.json` are filled in (D43). Compare them with the official pages before you rely on them.
 - Keep a copy of `.env` in a password manager, never in Git or chat.
 
 ## 6. Start it

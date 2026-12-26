@@ -3,9 +3,9 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fromIst } from '../../core/time.ts';
+import { dayStatus, fromIst } from '../../core/time.ts';
 import { csvCell } from '../../server/app.ts';
-import { checkHolidays } from '../../server/config.ts';
+import { checkHolidays, loadHolidays } from '../../server/config.ts';
 import { Db } from '../../server/db.ts';
 import { readEnv } from '../../server/env.ts';
 import { hideInLogs, log, maskId, scrub } from '../../server/log.ts';
@@ -202,7 +202,17 @@ describe('U8 holidays file', () => {
     expect(checkHolidays(good).holidays).toHaveLength(1);
     expect(checkHolidays({ ...good, holidays: [{ date: '26-01-2027', name: 'x' }] }).verified_on).toBeNull();
   });
-  it('the shipped file is empty, so every weekday is unknown', async () => {
+  it('config/holidays.json is readable: the 10 weekday holidays of 2027 are closed, and days outside it are unknown', () => {
+    const f = loadHolidays();
+    expect(f.holidays).toHaveLength(10);
+    for (const h of f.holidays) expect(dayStatus(fromIst(h.date, '10:00'), f).kind, h.date).toBe('CLOSED');
+    // A holiday on a weekend would mean a wrong date.
+    for (const h of f.holidays) expect([0, 6], h.date).not.toContain(new Date(`${h.date}T00:00:00Z`).getUTCDay());
+    expect(dayStatus(fromIst('2027-01-01', '10:00'), f).kind).toBe('TRADING');
+    expect(dayStatus(fromIst('2026-12-31', '10:00'), f).kind).toBe('UNKNOWN');
+    expect(dayStatus(fromIst('2028-01-03', '10:00'), f).kind).toBe('UNKNOWN');
+  });
+  it('an empty file makes every weekday unknown', async () => {
     const s = await start({ now: () => fromIst('2026-12-28', '10:00') });
     expect(s.rt.connect().holidays.ok).toBe(false);
     expect(s.rt.connect().charges.ok).toBe(false);

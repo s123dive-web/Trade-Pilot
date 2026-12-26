@@ -7,8 +7,8 @@ Things only you can do. Nothing here has been tried on a real Zerodha account.
 2. [ ] Rent a small server and set it up with `docs/DEPLOYMENT.md`. A static IP is needed only for LIVE.
 3. [ ] In the Kite app settings, set the redirect URL to `https://YOUR-ADDRESS/kite/callback`.
 4. [ ] On the server: copy `.env.example` to `.env`, run `npm run hash-password` and `npm run make-keys`, and fill in the values. Never commit `.env`.
-5. [ ] Fill `config/charges.json` from zerodha.com/charges, with today's date in `verified_on`.
-6. [ ] Fill `config/holidays.json` from the NSE and BSE holiday lists, with the dates it covers.
+5. [ ] Compare `config/charges.json` with zerodha.com/charges. It was filled in from that page on 26 Dec 2026 (D43).
+6. [ ] Compare `config/holidays.json` with the NSE and BSE lists. It covers 1 Jan to 31 Dec 2027 (D43). The exchanges sometimes add a holiday during the year: check their circulars each month, add it and restart. Fill in 2028 in December 2027.
 7. [ ] In Settings, add your stocks and choose the indices to watch.
 8. [ ] Restart the server after changing any file in `config/` or `.env`.
 

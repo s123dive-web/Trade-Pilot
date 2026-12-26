@@ -7,7 +7,7 @@ import { formatRupees, roundToTick, toPaise } from '../../core/money.ts';
 import { conditions, scan } from '../../core/signals.ts';
 import { entrySide, exitLevels, sizePosition } from '../../core/sizing.ts';
 import { dayStatus, fromIst, inEntryWindow, isSquareOffTime, istDateTime, nextSixAm } from '../../core/time.ts';
-import { emptyRates, fixtureRates, sampleCandles, strategy } from '../fixtures/load.ts';
+import { emptyRates, fixtureRates, ownerRates, sampleCandles, strategy } from '../fixtures/load.ts';
 
 const cfg = strategy.signal;
 const base = { emaFast: 101, emaSlow: 100, rsi: 60, adx: 25, vwap: 99 };
@@ -166,7 +166,15 @@ describe('O5 cost formula (made-up rates, worked by hand)', () => {
     expect(grossPnl(orders)).toBe(toPaise(1000));
     expect(grossPnl([{ side: 'SELL', qty: 10, pricePaise: 1000 }, { side: 'BUY', qty: 10, pricePaise: 1200 }])).toBe(-2000);
   });
-  it('U3: the shipped charges.json is empty, and an empty rate throws instead of counting as 0', () => {
+  it('U3: config/charges.json is complete, and one stock and one option trade cost what a hand calculation gives', () => {
+    expect(missingCharges(ownerRates)).toEqual([]);
+    // Buy 1,00,000 and sell 1,01,000: 20 + 20, STT 25.25 to 25, 0.00307% of 2,01,000 = 6.17, SEBI 0.20, stamp 3, GST 18% of 46.37 = 8.35.
+    expect(computeCharges(orders, 'STOCK', 'NSE', ownerRates)).toEqual({ brokerage: 4000, stt: 2500, transaction: 617, sebi: 20, stamp: 300, gst: 835, total: 8272 });
+    // 65 at 150, sold at 160: STT 15.60 to 16, 0.03553% of 20,150 = 7.16, SEBI 0.02, stamp 0.29, GST 18% of 47.18 = 8.49.
+    const option = [{ side: 'BUY' as const, qty: 65, pricePaise: toPaise(150) }, { side: 'SELL' as const, qty: 65, pricePaise: toPaise(160) }];
+    expect(computeCharges(option, 'OPTION', 'NFO', ownerRates)).toEqual({ brokerage: 4000, stt: 1600, transaction: 716, sebi: 2, stamp: 29, gst: 849, total: 7196 });
+  });
+  it('U3: an empty charges file is reported, and an empty rate throws instead of counting as 0', () => {
     expect(missingCharges(emptyRates)).toContain('verified_on');
     expect(missingCharges(emptyRates).length).toBeGreaterThan(10);
     expect(missingCharges(fixtureRates)).toEqual([]);
