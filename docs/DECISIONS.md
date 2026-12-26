@@ -13,7 +13,7 @@ Newest questions first come from the owner; the rest are choices made while buil
 ## Choices made while building (owner can overrule)
 | # | Gap in the spec | Choice | Where |
 |---|---|---|---|
-| D5 | The SL (stop-loss limit) order needs a limit price; the spec gives only the trigger | Limit sits beyond the trigger by 5% for options, 0.5% for stocks. Too tight and a fast move skips the stop; too wide and the fill can be worse. **Please confirm.** | `config/strategy.json` |
+| D5 | The SL (stop-loss limit) order needs a limit price; the spec gives only the trigger | Limit sits beyond the trigger by 5% for options, 0.5% for stocks. Too tight and a fast move skips the stop; too wide and the fill can be worse. Confirmed by the owner. | `config/strategy.json` |
 | D6 | A stop-loss that triggers but does not fill | After 30 seconds the app cancels it, confirms, then exits with a LIMIT order at the current price, repeated every 30 seconds until flat. | `engine/executor.ts` |
 | D7 | Order type for target, opposite-signal and daily-loss exits | LIMIT, priced like an entry (0.1% through the best price). O6 allows MARKET only for the kill switch and 15:10. | `engine/executor.ts` |
 | D8 | O6: crossing 100 order requests a day trips the kill switch, but the kill switch must still exit | Cancels, stop-losses and exits are always allowed. Only new entries are refused past the cap. | `engine/order-guard.ts` |
@@ -42,7 +42,7 @@ Newest questions first come from the owner; the rest are choices made while buil
 | D31 | A gate item stops being true while a LIVE trade is open | New trades stop at once. Orders that only close what the app opened still go out, because a failed check must never trap an open position. | `server/live.ts` |
 | D32 | Leaving LIVE | Refused while a LIVE trade is open. Leaving uses the phrase up. A restart on the same day stays in LIVE. After 06:00 the app is in PAPER, and a LIVE trade still open keeps being managed after the next login. | `server/runtime.ts` |
 | D33 | O5: the order book and the positions list can be a moment apart | Any difference blocks new trades at once. The red banner and the journal row come after 3 checks in a row, about 3 seconds. It clears by itself when both agree. No successful check for 3 minutes also blocks new trades. | `engine/engine.ts` |
-| D34 | Orders you place by hand in the same Zerodha account | Intraday (MIS) ones count as a mismatch, so new trades stop until they are gone. The app never cancels or closes them, not even with the kill switch. Other products, such as delivery, are ignored. **Please confirm.** | `engine/engine.ts` |
+| D34 | Orders you place by hand in the same Zerodha account | Intraday (MIS) ones count as a mismatch, so new trades stop until they are gone. The app never cancels or closes them, not even with the kill switch. Other products, such as delivery, are ignored. Confirmed by the owner. | `engine/engine.ts` |
 | D35 | You, or Zerodha, close a LIVE trade outside the app | If a finished order explains the missing quantity exactly, it becomes part of the trade with its real price, and the stop-loss order shrinks or is cancelled. Otherwise it stays a mismatch. | `engine/engine.ts` |
 | D36 | A LIVE trade from an earlier day that Zerodha no longer holds | Marked "unresolved" and left out of the results, because its exit price is not known here. The journal says to look it up in Kite. | `engine/engine.ts` |
 | D37 | How much an exit may sell | Never more than the broker says is held, so an exit cannot open a new position. | `engine/executor.ts` |

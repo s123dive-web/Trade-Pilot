@@ -99,7 +99,7 @@ test('Settings: a bad value is explained next to its field, a good one is saved,
   await expect(page.locator('#live-switch')).toContainText('L1 Live trading allowed on the server not done');
   await expect(page.getByRole('button', { name: 'Switch to LIVE' })).toHaveCount(0);
   await page.getByRole('button', { name: 'PAPER', exact: true }).click();
-  await expect(page.getByText('config/charges.json is not filled in')).toBeVisible();
+  await expect(page.getByText('PAPER cannot start: config/charges.json is not filled in')).toBeVisible();
   await expect(page.locator('.badge')).toHaveText('REPLAY');
 });
 
