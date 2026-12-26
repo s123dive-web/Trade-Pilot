@@ -1,0 +1,7 @@
+{
+  "_how_to_fill": "Owner fills this from the NSE and BSE holiday lists (U8). covers_from and covers_to say which dates you have checked (YYYY-MM-DD). A date outside that range is 'unknown' and the app does not trade on it. Weekends are always closed.",
+  "verified_on": null,
+  "covers_from": null,
+  "covers_to": null,
+  "holidays": []
+}

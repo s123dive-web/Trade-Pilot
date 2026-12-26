@@ -1,7 +1,49 @@
 {
-  "_how_to_fill": "Owner fills this from the NSE and BSE holiday lists (U8). covers_from and covers_to say which dates you have checked (YYYY-MM-DD). A date outside that range is 'unknown' and the app does not trade on it. Weekends are always closed.",
-  "verified_on": null,
-  "covers_from": null,
-  "covers_to": null,
-  "holidays": []
+  "_how_to_fill": "Owner fills this from the NSE and BSE holiday lists (U8). covers_from and covers_to say which dates you have checked (YYYY-MM-DD). A date outside that range is 'unknown' and the app does not trade on it. Weekends are always closed. The exchanges can add a holiday during the year: add it here and restart.",
+  "source": "NSE/CMTR/78111, NSE/FAOP/78112 and BSE notice 20261222-8, all dated 2026-12-22",
+  "verified_on": "2026-12-26",
+  "covers_from": "2027-01-01",
+  "covers_to": "2027-12-31",
+  "holidays": [
+    {
+      "date": "2027-01-26",
+      "name": "Republic Day"
+    },
+    {
+      "date": "2027-03-10",
+      "name": "Id-Ul-Fitr (Ramadan Eid)"
+    },
+    {
+      "date": "2027-03-22",
+      "name": "Holi"
+    },
+    {
+      "date": "2027-03-26",
+      "name": "Good Friday"
+    },
+    {
+      "date": "2027-04-14",
+      "name": "Dr. Baba Saheb Ambedkar Jayanti"
+    },
+    {
+      "date": "2027-04-15",
+      "name": "Shri Ram Navami"
+    },
+    {
+      "date": "2027-04-19",
+      "name": "Shri Mahavir Jayanti"
+    },
+    {
+      "date": "2027-05-17",
+      "name": "Bakri Id"
+    },
+    {
+      "date": "2027-06-16",
+      "name": "Muharram"
+    },
+    {
+      "date": "2027-10-29",
+      "name": "Diwali Laxmi Pujan (the evening Muhurat session is not traded)"
+    }
+  ]
 }

@@ -1,32 +1,32 @@
 {
   "_how_to_fill": "Owner fills this from zerodha.com/charges (U3). brokerage_type is \"flat\" (brokerage_cap_rupees per executed order) or \"lower_of\" (the lower of brokerage_pct of turnover and brokerage_cap_rupees). All _pct values are percentages: 0.1 means 0.1%. Set verified_on to the date you checked, as YYYY-MM-DD. While anything is null, PAPER and LIVE refuse to start.",
-  "verified_on": null,
+  "verified_on": "2026-12-26",
   "source": "zerodha.com/charges",
   "segments": {
     "stock_intraday": {
-      "brokerage_type": null,
-      "brokerage_pct": null,
-      "brokerage_cap_rupees": null,
-      "stt_sell_pct": null,
+      "brokerage_type": "lower_of",
+      "brokerage_pct": 0.03,
+      "brokerage_cap_rupees": 20,
+      "stt_sell_pct": 0.025,
       "transaction_pct": {
-        "NSE": null
+        "NSE": 0.00307
       },
-      "sebi_pct": null,
-      "stamp_buy_pct": null,
-      "gst_pct": null
+      "sebi_pct": 0.0001,
+      "stamp_buy_pct": 0.003,
+      "gst_pct": 18
     },
     "index_options": {
-      "brokerage_type": null,
+      "brokerage_type": "flat",
       "brokerage_pct": null,
-      "brokerage_cap_rupees": null,
-      "stt_sell_pct": null,
+      "brokerage_cap_rupees": 20,
+      "stt_sell_pct": 0.15,
       "transaction_pct": {
-        "NFO": null,
-        "BFO": null
+        "NFO": 0.03553,
+        "BFO": 0.0325
       },
-      "sebi_pct": null,
-      "stamp_buy_pct": null,
-      "gst_pct": null
+      "sebi_pct": 0.0001,
+      "stamp_buy_pct": 0.003,
+      "gst_pct": 18
     }
   }
 }

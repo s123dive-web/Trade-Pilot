@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Candle, ExecutionConfig, GateConfig, Limits, SignalConfig } from '../../core/types.ts';
 import type { ChargesFile } from '../../core/costs.ts';
 import { toPaise } from '../../core/money.ts';
-import { fromIst } from '../../core/time.ts';
+import { fromIst, type HolidayFile } from '../../core/time.ts';
 
 export const strategy = JSON.parse(readFileSync('config/strategy.json', 'utf8')) as {
   signal: SignalConfig;
@@ -11,7 +11,10 @@ export const strategy = JSON.parse(readFileSync('config/strategy.json', 'utf8'))
   paper_limits: Limits;
 };
 export const fixtureRates = JSON.parse(readFileSync('config/charges.replay-fixture.json', 'utf8')) as ChargesFile;
-export const emptyRates = JSON.parse(readFileSync('config/charges.json', 'utf8')) as ChargesFile;
+export const ownerRates = JSON.parse(readFileSync('config/charges.json', 'utf8')) as ChargesFile;
+/** The two owner files as they were before anyone filled them in. */
+export const emptyRates = JSON.parse(readFileSync('tests/fixtures/empty/charges.json', 'utf8')) as ChargesFile;
+export const emptyHolidays = JSON.parse(readFileSync('tests/fixtures/empty/holidays.json', 'utf8')) as HolidayFile;
 export const answerKey = JSON.parse(readFileSync('sample-data/answer_key.json', 'utf8')) as {
   signals: { candle_start: string; signal: string; close: number }[];
   sizing_cases: { name: string; capital: number; risk_pct: number; entry: number; sl_pct: number; lot: number; max_pos_pct: number; expected_qty: number }[];

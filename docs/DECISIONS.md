@@ -51,6 +51,7 @@ Newest questions first come from the owner; the rest are choices made while buil
 | D40 | A refusal that is only about the moment: 429, or the login has just ended | It says nothing about the order itself. A stop-loss order is tried again after 1 second, a standing stop-loss order is kept, and neither counts towards the two refusals that trip the kill switch. An entry is never tried again. The 100 requests a day still apply. | `engine/executor.ts` |
 | D41 | A stop-loss request that got no answer and is not in the order book | The app looks for it for 10 seconds before it sends a new one, because two stop-loss orders could open a new position. **For those 10 seconds the trade has no stop-loss order.** | `engine/executor.ts` |
 | D42 | Server setup | systemd and Caddy on Ubuntu, IPv4 only, data in `/var/lib/tradepilot`, code owned by root. | `docs/DEPLOYMENT.md`, `deploy/` |
+| D43 | `config/charges.json` and `config/holidays.json` | Filled in at the owner's request on 26 Dec 2026 from zerodha.com/charges, NSE circulars CMTR/78111 and FAOP/78112, and BSE notice 20261222-8. The three holiday lists agree. Left out: the NSE investor protection fee, ₹0.01 a crore, which is far below a paisa per trade. The last days of 2026 stay unknown, because only the 2027 lists were compared. Tests use empty copies in `tests/fixtures/empty/`. | `config/` |
 
 ## Versions and docs read (U7), 26 Dec 2026
 | Library | Version | Read |

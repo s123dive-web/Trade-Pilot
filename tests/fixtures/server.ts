@@ -6,6 +6,7 @@ import { buildApp } from '../../server/app.ts';
 import { Db } from '../../server/db.ts';
 import { readEnv } from '../../server/env.ts';
 import { Runtime, type RuntimeDeps } from '../../server/runtime.ts';
+import { emptyHolidays, emptyRates } from './load.ts';
 
 export const TEST_PASSWORD = 'only-for-tests';
 
@@ -17,7 +18,7 @@ export function testEnv(over: Record<string, string> = {}) {
 }
 export async function testServer(o: { env?: Record<string, string>; db?: Db } & Partial<Omit<RuntimeDeps, 'env' | 'db'>> = {}) {
   const { env, db = new Db(':memory:'), ...rest } = o;
-  const rt = new Runtime({ env: testEnv(env), db, ...rest });
+  const rt = new Runtime({ env: testEnv(env), db, charges: emptyRates, holidays: emptyHolidays, ...rest });
   await rt.start();
   const routes: { method: string; url: string }[] = [];
   const app = await buildApp(rt, { onRoute: (method, url) => routes.push({ method, url }) });
