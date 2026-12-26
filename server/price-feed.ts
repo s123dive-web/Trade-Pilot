@@ -1,4 +1,4 @@
-// Live prices and 15-minute candles for PAPER. Reads only. second() runs once a second.
+// Live prices and 15-minute candles for PAPER and LIVE. Reads only. second() runs once a second.
 import { candleClose, CANDLE_MS, fromIst, istDate, istMsOfDay, istTime, isSessionOpen, DAY, MINUTE, SESSION_CLOSE, SESSION_OPEN } from '../core/time.ts';
 import { toPaise } from '../core/money.ts';
 import type { Candle, Instrument, Quote } from '../core/types.ts';
@@ -62,11 +62,13 @@ export interface FeedDeps {
   onTick: (instrumentId: string, q: Quote) => void;
   onCandles: (w: Watch, candles: Candle[]) => void;
   onRefused: () => void;
+  /** Kite says one of the owner's orders changed. */
+  onOrder: () => void;
   onChange: () => void;
   say: (text: string) => void;
 }
 
-export class PaperFeed implements MarketData {
+export class PriceFeed implements MarketData {
   readonly candles = new Map<string, Candle[]>();
   /** Watched name to why it is stopped (N6: unknown stops trading and shows the reason). */
   readonly stopped = new Map<string, string>();
@@ -191,7 +193,7 @@ export class PaperFeed implements MarketData {
       this.tickerToken = token;
       this.ticker = new KiteTicker({
         url: `${this.d.wsRoot}?${new URLSearchParams({ api_key: this.d.api.apiKey, access_token: token })}`,
-        onTicks: (t) => this.onTicks(t), onStatus: this.d.onChange, onRefused: this.d.onRefused,
+        onTicks: (t) => this.onTicks(t), onStatus: this.d.onChange, onRefused: this.d.onRefused, onOrder: this.d.onOrder,
       });
       this.ticker.subscribe([...this.byToken.keys()]);
     }
@@ -248,7 +250,8 @@ export class PaperFeed implements MarketData {
     }
   }
 
-  private doneKey = (underlying: string): string => `candle-done:PAPER:${underlying}`;
+  /** Shared by PAPER and LIVE, so switching mode never acts on a candle that was already used (D26). */
+  private doneKey = (underlying: string): string => `candle-done:${underlying}`;
 
   private async fetchCandles(token: string): Promise<void> {
     const at = this.d.now();

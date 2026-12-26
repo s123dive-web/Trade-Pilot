@@ -1,5 +1,6 @@
 // The shapes the browser receives. No secrets, tokens or account IDs (S2).
 import type { GateId } from '../core/gates.ts';
+import type { LiveCheck } from '../core/live-gate.ts';
 import type { Results } from '../core/results.ts';
 import type { Direction, Limits, Mode, Side, SignalConfig } from '../core/types.ts';
 import type { Agent, AgentState, JournalRow, PositionState } from '../engine/types.ts';
@@ -22,7 +23,7 @@ export type SettingErrors = Record<string, string>;
 
 export type Tone = 'info' | 'warn' | 'bad';
 export interface Condition {
-  id: 'KILL_ON' | 'DAY_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED';
+  id: 'KILL_ON' | 'DAY_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN';
   tone: Tone;
   title: string;
   /** What to do next. */
@@ -126,6 +127,14 @@ export interface ConnectState {
   charges: FileStatus;
   holidays: FileStatus;
   feed: { ok: boolean | null; text: string; stopped: string[] };
+}
+/** O7, for the live switch screen. */
+export interface LiveInfo {
+  on: boolean;
+  checks: LiveCheck[];
+  /** Everything but the phrase is done. */
+  ready: boolean;
+  phrase: string;
 }
 export interface ModeAnswer {
   ok: boolean;

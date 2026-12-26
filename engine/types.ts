@@ -13,8 +13,9 @@ export interface AgentStatus {
   ts: number | null;
 }
 
-export type PositionState = 'ENTRY_PENDING' | 'OPEN' | 'EXITING' | 'CLOSED' | 'NOT_FILLED';
-export type ExitReason = 'STOP' | 'TARGET' | 'OPPOSITE_SIGNAL' | 'TIME' | 'DAILY_LOSS' | 'KILL' | 'NO_STOP_ORDER';
+/** UNRESOLVED: LIVE only. The broker closed it on an earlier day and the price is not known here, so it has no result. */
+export type PositionState = 'ENTRY_PENDING' | 'OPEN' | 'EXITING' | 'CLOSED' | 'NOT_FILLED' | 'UNRESOLVED';
+export type ExitReason = 'STOP' | 'TARGET' | 'OPPOSITE_SIGNAL' | 'TIME' | 'DAILY_LOSS' | 'KILL' | 'NO_STOP_ORDER' | 'OUTSIDE';
 
 export interface Position {
   id: string;
@@ -63,6 +64,8 @@ export interface OrderRecord {
   filled: number;
   avgPaise: number;
   createdAt: number;
+  /** When a request ended without a clear answer. The tag lookup waits from here. */
+  unsureAt?: number;
   triggeredAt: number | null;
   cancelAskedAt: number | null;
 }
@@ -120,6 +123,13 @@ export interface Store {
   ordersFor(positionId: string): OrderRecord[];
 }
 
+/** O5: one thing the app and the broker do not agree on. */
+export interface Mismatch {
+  what: string;
+  app: string;
+  broker: string;
+}
+
 /** Prices and contracts. Reads only. */
 export interface MarketData {
   quote(instrumentId: string): Quote | null;
@@ -145,6 +155,8 @@ export interface EngineConfig {
 export interface EngineStatus {
   sessionValid: boolean;
   dayStatus: DayStatus;
+  /** LIVE: why no new trade may start, or null. */
+  blocked?: () => string | null;
 }
 
 export type { GateId, GateResult };

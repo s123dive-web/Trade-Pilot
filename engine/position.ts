@@ -3,11 +3,12 @@ import { computeCharges, grossPnl, type ChargesFile, type ExecutedOrder } from '
 import type { OrderRecord, Position, PositionState } from './types.ts';
 
 const NEXT: Record<PositionState, PositionState[]> = {
-  ENTRY_PENDING: ['OPEN', 'NOT_FILLED'],
-  OPEN: ['EXITING', 'CLOSED'],
-  EXITING: ['CLOSED'],
+  ENTRY_PENDING: ['OPEN', 'NOT_FILLED', 'UNRESOLVED'],
+  OPEN: ['EXITING', 'CLOSED', 'UNRESOLVED'],
+  EXITING: ['CLOSED', 'UNRESOLVED'],
   CLOSED: [],
   NOT_FILLED: [],
+  UNRESOLVED: [],
 };
 
 export const isLive = (p: Position): boolean => NEXT[p.state].length > 0;

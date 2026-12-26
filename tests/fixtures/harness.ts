@@ -44,6 +44,8 @@ export const STOCK_WATCH: Watch = { underlying: 'MADEUP', kind: 'STOCK', instrum
 export const NIFTY: Instrument = { id: 'NSE:NIFTY 50', token: 256265, symbol: 'NIFTY 50', exchange: 'NSE', kind: 'INDEX', underlying: 'NIFTY', lotSize: 1, tickPaise: 5 };
 export const NIFTY_WATCH: Watch = { underlying: 'NIFTY', kind: 'INDEX', instrument: NIFTY };
 
+export const openOrders = async (b: Broker): Promise<BrokerOrder[]> => (await b.orders()).filter((o) => !isTerminal(o.status));
+
 /** A broker whose behaviour a test controls by hand. */
 export class HandBroker implements Broker {
   readonly mode = 'PAPER' as const;
@@ -83,8 +85,8 @@ export class HandBroker implements Broker {
     const o = this.book.find((x) => x.tag === tag);
     return o ? { ...o } : null;
   }
-  async openOrders() {
-    return this.book.filter((o) => !isTerminal(o.status));
+  async orders() {
+    return this.book;
   }
   async positions() {
     return [];

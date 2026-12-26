@@ -12,15 +12,15 @@ export abstract class SimBroker implements Broker {
   readonly mode: Mode;
   protected readonly now: () => number;
   private readonly store: SimBookStore;
-  private readonly orders = new Map<string, BrokerOrder>();
+  private readonly book = new Map<string, BrokerOrder>();
   private seq: number;
 
   constructor(mode: Mode, store: SimBookStore, now: () => number) {
     this.mode = mode;
     this.store = store;
     this.now = now;
-    for (const o of store.loadSimOrders(mode)) this.orders.set(o.id, o);
-    this.seq = this.orders.size;
+    for (const o of store.loadSimOrders(mode)) this.book.set(o.id, o);
+    this.seq = this.book.size;
   }
 
   async placeOrder(req: OrderRequest): Promise<{ orderId: string }> {
@@ -50,29 +50,29 @@ export abstract class SimBroker implements Broker {
   }
 
   async modifyOrder(orderId: string, change: OrderChange): Promise<void> {
-    const o = this.orders.get(orderId);
+    const o = this.book.get(orderId);
     if (!o || isTerminal(o.status)) throw new OrderRejected('order is not open');
     this.save({ ...o, ...change, updatedAt: this.now() });
   }
 
   async cancelOrder(orderId: string): Promise<void> {
-    const o = this.orders.get(orderId);
+    const o = this.book.get(orderId);
     if (!o || isTerminal(o.status)) throw new OrderRejected('order is not open');
     this.save({ ...o, status: 'CANCELLED', updatedAt: this.now() });
   }
 
   async getOrder(orderId: string): Promise<BrokerOrder | null> {
-    return this.orders.get(orderId) ?? null;
+    return this.book.get(orderId) ?? null;
   }
   async findByTag(tag: string): Promise<BrokerOrder | null> {
-    return [...this.orders.values()].find((o) => o.tag === tag) ?? null;
+    return [...this.book.values()].find((o) => o.tag === tag) ?? null;
   }
-  async openOrders(): Promise<BrokerOrder[]> {
-    return [...this.orders.values()].filter((o) => !isTerminal(o.status));
+  async orders(): Promise<BrokerOrder[]> {
+    return [...this.book.values()];
   }
   async positions(): Promise<{ instrumentId: string; qty: number }[]> {
     const net = new Map<string, number>();
-    for (const o of this.orders.values()) net.set(o.instrumentId, (net.get(o.instrumentId) ?? 0) + (o.side === 'BUY' ? o.filled : -o.filled));
+    for (const o of this.book.values()) net.set(o.instrumentId, (net.get(o.instrumentId) ?? 0) + (o.side === 'BUY' ? o.filled : -o.filled));
     return [...net].filter(([, qty]) => qty !== 0).map(([instrumentId, qty]) => ({ instrumentId, qty }));
   }
   async availableMargin(): Promise<number | null> {
@@ -81,7 +81,7 @@ export abstract class SimBroker implements Broker {
 
   /** Feed one tick. Only orders that were already in the book can react to it. */
   onTick(instrumentId: string, q: Quote): void {
-    for (const o of [...this.orders.values()]) {
+    for (const o of [...this.book.values()]) {
       if (o.instrumentId === instrumentId && !isTerminal(o.status)) this.react(o, q);
     }
   }
@@ -96,7 +96,7 @@ export abstract class SimBroker implements Broker {
     this.save({ ...o, filled: o.qty, avgPaise: pricePaise, status: 'COMPLETE', updatedAt: this.now() });
   }
   protected save(o: BrokerOrder): void {
-    this.orders.set(o.id, o);
+    this.book.set(o.id, o);
     this.store.saveSimOrder(this.mode, o);
   }
 }

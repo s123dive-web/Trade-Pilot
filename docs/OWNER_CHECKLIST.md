@@ -37,4 +37,29 @@ Tested only with a stand-in for the AI, never with a real key.
 3. [ ] Play REPLAY once. Rows on the Journal screen say "AI-written" with the plain reason under them.
 
 ## Before LIVE
-Not built yet (phase P6). Do not set `LIVE_TRADING_ENABLED`.
+LIVE places real orders and can lose real money. It was tested only against a mock Kite server, never with a real order. It is off until you do every step.
+
+1. [ ] Finish the PAPER list above. Let PAPER run until it has 10 days with a closed trade and 30 closed trades (L4). Then open Results and look at PAPER.
+2. [ ] In the Kite app settings, register the static IP of your server. Zerodha refuses orders from any other address.
+3. [ ] In the Kite app settings, set the postback URL to `https://YOUR-ADDRESS/kite/postback`.
+4. [ ] On Connect, enter your static IP.
+5. [ ] In Settings, fill in LIVE limits and save (L3). Start with the smallest amounts you can. The four stop-loss and target values are copied from PAPER, so check them too.
+6. [ ] Check `config/charges.json` again and put today's date in `verified_on`. It is good for 90 days (L2).
+7. [ ] Set `LIVE_TRADING_ENABLED=true` in `.env` on the server and restart (L1). Never commit `.env`.
+8. [ ] Do not trade intraday by hand in this Zerodha account while LIVE is on. The app would see a mismatch and stop opening trades (D34).
+
+Every LIVE day: log in to Zerodha (L6), press "Check the server address" on Connect (L5), type the phrase in Settings (L7). LIVE ends at 06:00.
+
+## First LIVE day (watch it, with the Kite app open)
+These are guesses from the docs that no test here can prove. Stop with the kill switch if one is wrong, and write down what you saw.
+
+1. [ ] The entry appears in Kite as LIMIT, MIS, with a tag that starts with TP.
+2. [ ] Within a few seconds of the fill, a stop-loss (SL) order for the same quantity is open.
+3. [ ] After a partial fill, the stop-loss order grows to the filled quantity.
+4. [ ] No red "do not agree" banner appears while nothing is wrong.
+5. [ ] The kill switch cancels the stop-loss order first, then sells at MARKET with market protection, and Kite accepts it.
+6. [ ] At 15:10 nothing is open and no order is left.
+7. [ ] The results match the contract note from Zerodha, charges included.
+8. [ ] If the app is ever down with a trade open, close the trade in the Kite app yourself.
+
+To switch LIVE off for good: empty `LIVE_TRADING_ENABLED` and restart.

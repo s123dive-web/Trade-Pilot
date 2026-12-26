@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { OrderRejected } from '../../brokers/types.ts';
 import { MINUTE } from '../../core/time.ts';
 import { moveTo } from '../../engine/position.ts';
-import { candlesToSignal, HandBroker, NIFTY, NIFTY_WATCH, paperRig, STOCK, STOCK_WATCH } from '../fixtures/harness.ts';
+import { candlesToSignal, HandBroker, NIFTY, NIFTY_WATCH, paperRig, STOCK, STOCK_WATCH, openOrders } from '../fixtures/harness.ts';
 import type { Instrument } from '../../core/types.ts';
 
 const PRICE = 152400;
@@ -20,7 +20,7 @@ describe('O6 PaperBroker', () => {
     expect(only(rig).state).toBe('ENTRY_PENDING');
     await rig.tick(STOCK.id, PRICE + 50, 5);
     expect(only(rig)).toMatchObject({ state: 'OPEN', filledQty: 32, entryPaise: PRICE + 50 });
-    expect(await rig.broker.openOrders()).toMatchObject([{ type: 'SL', side: 'SELL', qty: 32, triggerPaise: only(rig).stopPaise }]);
+    expect(await openOrders(rig.broker)).toMatchObject([{ type: 'SL', side: 'SELL', qty: 32, triggerPaise: only(rig).stopPaise }]);
   });
   it('sells at the bid, and exits at the target only after the stop-loss order is cancelled', async () => {
     const rig = await enter();
@@ -30,7 +30,7 @@ describe('O6 PaperBroker', () => {
     expect(only(rig).state).toBe('EXITING');
     await rig.tick(STOCK.id, target + 10, 5);
     expect(only(rig)).toMatchObject({ state: 'CLOSED', exitReason: 'TARGET', exitPaise: target + 5 });
-    expect(await rig.broker.openOrders()).toEqual([]);
+    expect(await openOrders(rig.broker)).toEqual([]);
   });
   it('the stop-loss order triggers and fills on the next tick', async () => {
     const rig = await enter();
@@ -66,7 +66,7 @@ describe('O6 PaperBroker', () => {
     expect(only(rig).state).toBe('OPEN');
     rig.setTime('15:10');
     await rig.engine.onTimer();
-    expect(await rig.broker.openOrders()).toMatchObject([{ type: 'MARKET' }]);
+    expect(await openOrders(rig.broker)).toMatchObject([{ type: 'MARKET' }]);
     await rig.tick(STOCK.id, PRICE, 5);
     expect(only(rig)).toMatchObject({ state: 'CLOSED', exitReason: 'TIME' });
   });
@@ -85,7 +85,7 @@ describe('O6 PaperBroker', () => {
     const again = paperRig({ db: rig.db });
     await again.engine.recover();
     expect(again.engine.live()).toHaveLength(1);
-    expect(await again.broker.openOrders()).toMatchObject([{ type: 'SL', qty: 32 }]);
+    expect(await openOrders(again.broker)).toMatchObject([{ type: 'SL', qty: 32 }]);
   });
 });
 

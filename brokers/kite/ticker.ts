@@ -43,6 +43,17 @@ export interface TickerDeps {
   onStatus: () => void;
   /** Kite refused the token. */
   onRefused: () => void;
+  /** An order changed. Only a hint: the message itself is not used. */
+  onOrder: () => void;
+}
+
+/** True for Kite's order updates. Every other text message is ignored. */
+export function isOrderUpdate(message: string): boolean {
+  try {
+    return (JSON.parse(message) as { type?: unknown } | null)?.type === 'order';
+  } catch {
+    return false;
+  }
 }
 
 export class KiteTicker {
@@ -93,8 +104,8 @@ export class KiteTicker {
     });
     socket.on('message', (data: RawData, binary: boolean) => {
       this.heard();
-      // Text messages are order updates and notices. PAPER does not use them.
       if (binary) this.d.onTicks(parseTicks(data as Buffer));
+      else if (isOrderUpdate(String(data))) this.d.onOrder();
     });
     socket.on('unexpected-response', (_req, res) => {
       if (res.statusCode === 403) this.d.onRefused();

@@ -110,7 +110,7 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
   });
 
   app.post('/api/mode', async (req, reply) => {
-    const r = await rt.switchMode(String(field(req.body, 'mode')));
+    const r = await rt.switchMode(String(field(req.body, 'mode')), field(req.body, 'phrase'));
     return reply.code(r.ok ? 200 : 409).send(r);
   });
   const answer = (reply: FastifyReply, r: ModeAnswer) => reply.code(r.ok ? 200 : 409).send(r);
@@ -146,12 +146,30 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
       .send(`\uFEFF${[head.join(','), ...lines].join('\r\n')}\r\n`);
   });
   app.get('/api/results', async () => rt.results());
+  app.post('/api/results/paper-seen', async () => {
+    rt.paperResultsSeen();
+    return { ok: true };
+  });
+  app.get('/api/live', async () => rt.liveInfo());
   app.get('/api/connect', async () => rt.connect());
   app.get('/api/ai', async () => rt.aiInfo());
   app.get('/api/settings', async () => rt.getSettings());
   app.put('/api/settings', async (req, reply) => {
     const r = rt.changeSetting(String(field(req.body, 'section')), field(req.body, 'values'));
     return reply.code(Object.keys(r.errors).length > 0 ? 400 : 200).send(r);
+  });
+
+  // S9: outside /api because Kite has no session here. The checksum is the only key, and the body is read as raw text (Kite Connect v3 docs).
+  await app.register(async (open) => {
+    open.removeAllContentTypeParsers();
+    open.addContentTypeParser('*', { parseAs: 'string', bodyLimit: 16 * 1024 }, (_req, body, done) => {
+      try {
+        done(null, JSON.parse(String(body)));
+      } catch {
+        done(null, null);
+      }
+    });
+    open.post('/kite/postback', { config: { rateLimit: { max: 600, timeWindow: '1 minute' } } }, async (req, reply) => (rt.postback(req.body) ? { ok: true } : reply.code(403).send({ error: 'Not accepted.' })));
   });
 
   await app.register(fastifyStatic, { root: o.webRoot ?? join(import.meta.dirname, '../dist'), wildcard: false });

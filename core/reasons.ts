@@ -24,6 +24,7 @@ export const EXIT_WORDS: Record<string, string> = {
   DAILY_LOSS: 'the daily loss limit was reached',
   KILL: 'the kill switch was on',
   NO_STOP_ORDER: 'a stop-loss order could not be placed',
+  OUTSIDE: 'it was closed outside TradePilot',
 };
 
 export function takenText(o: { signal: string; side: 'BUY' | 'SELL'; qty: number; symbol: string; price: number; stop: number; target: number }): string {

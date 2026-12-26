@@ -96,7 +96,8 @@ test('Settings: a bad value is explained next to its field, a good one is saved,
   await paper.getByRole('button', { name: 'Save' }).click();
   await expect(paper.getByText('Saved', { exact: true })).toBeVisible();
   expect(server.rt.getSettings().paper.risk_per_trade_pct).toBe(1);
-  await expect(page.getByRole('button', { name: 'LIVE, locked' })).toBeDisabled();
+  await expect(page.locator('#live-switch')).toContainText('L1 Live trading allowed on the server not done');
+  await expect(page.getByRole('button', { name: 'Switch to LIVE' })).toHaveCount(0);
   await page.getByRole('button', { name: 'PAPER', exact: true }).click();
   await expect(page.getByText('config/charges.json is not filled in')).toBeVisible();
   await expect(page.locator('.badge')).toHaveText('REPLAY');

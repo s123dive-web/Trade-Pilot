@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { pctOf, roundToTick } from '../core/money.ts';
 import { exitLevels, opposite } from '../core/sizing.ts';
+import { isSessionOpen, istDate } from '../core/time.ts';
 import type { Instrument, Quote, Side } from '../core/types.ts';
 import { isTerminal, OrderRejected, type Broker, type OrderRequest, type OrderType } from '../brokers/types.ts';
 import type { OrderGuard } from './order-guard.ts';
@@ -13,6 +14,7 @@ import type { EngineConfig, ExitReason, OrderRecord, Position, Purpose, Store } 
 /** How long an unanswered order may stay missing from the order book before we call it "never arrived". */
 const LOOKUP_GRACE_MS = 10_000;
 const CANCEL_RETRY_MS = 5_000;
+const EXIT_RETRY_MS = 5_000;
 const MAX_STOP_FAILURES = 2;
 const MARKET_EXITS: ExitReason[] = ['KILL', 'TIME'];
 
@@ -25,11 +27,15 @@ export interface ExecutorDeps {
   cfg: () => EngineConfig;
   isKilled: () => boolean;
   trip: (why: string) => void;
+  /** LIVE: how much of this position the broker says we hold. null when it cannot say. */
+  held?: (p: Position) => Promise<number | null>;
   /** Called when a position changes in a way the owner should see. */
   onUpdate: (p: Position, what: 'FILLED' | 'NOT_FILLED' | 'CLOSED' | 'EXITING' | 'NOTE', text?: string) => void;
 }
 
-const isOpenOrder = (o: OrderRecord): boolean => o.sendState !== 'FAILED' && !(o.status !== null && isTerminal(o.status));
+const WORDS: Record<Purpose, string> = { ENTRY: 'entry', STOP: 'stop-loss', EXIT: 'exit' };
+
+export const isOpenOrder = (o: OrderRecord): boolean => o.sendState !== 'FAILED' && !(o.status !== null && isTerminal(o.status));
 
 export const newTag = (): string => `TP${randomBytes(9).toString('hex')}`; // 20 letters and digits
 
@@ -81,6 +87,11 @@ export class Executor {
 
     const entry = orders.find((o) => o.purpose === 'ENTRY');
     const stop = orders.filter((o) => o.purpose === 'STOP').at(-1);
+    // Real orders outside market hours would only be refused, so wait for the next session.
+    if (p.mode === 'LIVE' && !isSessionOpen(this.d.now()) && (fills.open > 0 || orders.some(isOpenOrder))) return null;
+    // Nothing is left to close, so no order may stay behind that could open a new position.
+    const leftover = p.filledQty > 0 && fills.open <= 0 ? orders.find((o) => o.purpose !== 'ENTRY' && isOpenOrder(o)) : undefined;
+    if (leftover) return this.cancel(p, leftover);
     switch (p.state) {
       case 'ENTRY_PENDING': {
         // Protect whatever has filled before thinking about the rest.
@@ -98,7 +109,7 @@ export class Executor {
         return waited || p.exitReason !== null ? this.cancel(p, entry) : null;
       }
       case 'OPEN': {
-        if (fills.open === 0) return this.close(p, orders);
+        if (fills.open <= 0) return this.close(p, orders);
         if (p.exitReason !== null) {
           // Without a price a LIMIT exit cannot be placed, so keep the stop-loss order until there is one.
           if (!MARKET_EXITS.includes(p.exitReason) && this.exitLimit(p) === null) return this.protect(p, stop, fills.open, orders);
@@ -112,7 +123,7 @@ export class Executor {
         return this.protect(p, stop, fills.open, orders);
       }
       case 'EXITING': {
-        if (fills.open === 0) return this.close(p, orders);
+        if (fills.open <= 0) return this.close(p, orders);
         // Order matters (O6): cancel the stop-loss, confirm it is gone, and only then place the exit.
         if (stop && isOpenOrder(stop)) return this.cancel(p, stop);
         const market = MARKET_EXITS.includes(p.exitReason!);
@@ -121,14 +132,20 @@ export class Executor {
           const late = this.d.now() - exit.createdAt >= this.timeoutMs();
           return late || (market && exit.type !== 'MARKET') ? this.cancel(p, exit) : null;
         }
+        const refused = exit && (exit.sendState === 'FAILED' || exit.status === 'REJECTED');
+        if (refused && this.d.now() - exit.createdAt < EXIT_RETRY_MS) return null;
         const limit = market ? null : this.exitLimit(p);
         if (!market && limit === null) return null;
+        // Never sell more than the broker says we hold: the rest would open a new position.
+        const qty = Math.min(fills.open, (await this.d.held?.(p)) ?? fills.open);
+        if (qty <= 0) return null;
         const side = opposite(p.side);
-        const sent = await this.submit(p, 'EXIT', limit === null ? { side, qty: fills.open, type: 'MARKET' } : { side, qty: fills.open, type: 'LIMIT', limitPaise: limit });
+        const sent = await this.submit(p, 'EXIT', limit === null ? { side, qty, type: 'MARKET' } : { side, qty, type: 'LIMIT', limitPaise: limit });
         return sent ? p : null;
       }
       case 'CLOSED':
       case 'NOT_FILLED':
+      case 'UNRESOLVED':
         return null;
     }
   }
@@ -180,7 +197,8 @@ export class Executor {
         await this.d.broker.modifyOrder(stop.orderId!, change);
       } catch (err) {
         this.d.onUpdate(p, 'NOTE', `Changing the stop-loss order failed: ${(err as Error).message}`);
-        return null;
+        // Refused for good: replace the order. No clear answer: the next sync reads the truth.
+        return err instanceof OrderRejected ? this.cancel(p, stop) : null;
       }
       this.d.store.saveOrder({ ...stop, ...change });
       return p;
@@ -229,7 +247,7 @@ export class Executor {
     };
     const fail = (why: string): boolean => {
       this.d.store.saveOrder({ ...record, sendState: 'FAILED' });
-      this.d.onUpdate(p, 'NOTE', `${purpose === 'STOP' ? 'Stop-loss' : purpose === 'ENTRY' ? 'Entry' : 'Exit'} order was not placed: ${why}`);
+      this.d.onUpdate(p, 'NOTE', `The ${WORDS[purpose]} order was not placed: ${why}`);
       return false;
     };
     try {
@@ -255,6 +273,7 @@ export class Executor {
     } catch (err) {
       if (err instanceof OrderRejected) return fail(err.message);
       // Timeout or unknown error: it stays INTENT, and sync() looks it up by tag. Never resend blindly.
+      this.d.store.saveOrder({ ...record, unsureAt: this.d.now() });
       this.d.onUpdate(p, 'NOTE', 'No clear answer from the broker. Looking the order up by its tag.');
     }
     return true;
@@ -275,8 +294,12 @@ export class Executor {
           ...o, sendState: 'SENT', orderId: seen.id, status: seen.status, filled: seen.filled, avgPaise: seen.avgPaise,
           triggeredAt: o.triggeredAt ?? (o.type === 'SL' && seen.status === 'OPEN' ? this.d.now() : null),
         };
-      } else if (o.orderId === null && this.d.now() - o.createdAt >= LOOKUP_GRACE_MS) {
+        if (seen.status === 'REJECTED' && seen.message) this.d.onUpdate(p, 'NOTE', `The broker rejected the ${WORDS[o.purpose]} order: ${seen.message}`);
+      } else if (o.orderId === null && this.d.now() - (o.unsureAt ?? o.createdAt) >= LOOKUP_GRACE_MS) {
         next = { ...o, sendState: 'FAILED' };
+      } else if (p.mode === 'LIVE' && istDate(o.createdAt) !== istDate(this.d.now())) {
+        // The broker's order book covers one day, and a DAY order does not outlive it.
+        next = { ...o, status: 'CANCELLED' };
       }
       if (JSON.stringify(next) !== JSON.stringify(o)) this.d.store.saveOrder(next);
       out.push(next);

@@ -8,7 +8,7 @@ A personal, rules-based trading app for one owner's own Zerodha account. Rules d
 |---|---|---|---|
 | REPLAY | Made-up sample candles | None | Built |
 | PAPER | Live prices from Kite Connect | Virtual | Built, tested only against a mock Kite server |
-| LIVE | Live prices | Real | Not built. There is no code here that can place an order |
+| LIVE | Live prices | Real | Built, off by default, tested only against a mock Kite server. Never tried with a real order |
 
 ## Run it
 Needs Node.js 26 LTS (24.12 or later also works).

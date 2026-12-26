@@ -1,4 +1,4 @@
-// O6: one Broker interface. REPLAY and PAPER are simulated. The real order side arrives in P6.
+// O6: one Broker interface. REPLAY and PAPER are simulated. LIVE is brokers/kite/orders.ts.
 import type { Instrument, Mode, Side } from '../core/types.ts';
 
 export type OrderType = 'LIMIT' | 'MARKET' | 'SL';
@@ -32,6 +32,8 @@ export interface BrokerOrder {
   limitPaise: number | null;
   triggerPaise: number | null;
   updatedAt: number;
+  /** Why the broker rejected it, in the broker's words. */
+  message?: string | null;
 }
 
 export interface OrderChange {
@@ -50,9 +52,11 @@ export interface Broker {
   cancelOrder(orderId: string): Promise<void>;
   getOrder(orderId: string): Promise<BrokerOrder | null>;
   findByTag(tag: string): Promise<BrokerOrder | null>;
-  openOrders(): Promise<BrokerOrder[]>;
+  /** Every order of today, in any state. */
+  orders(): Promise<BrokerOrder[]>;
   /** Net quantity per instrument; short is negative. Flat instruments are left out. */
   positions(): Promise<{ instrumentId: string; qty: number }[]>;
+  /** In paise. null means unknown. */
   availableMargin(): Promise<number | null>;
 }
 

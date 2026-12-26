@@ -8,6 +8,8 @@ export interface Env {
   kiteApiKey: string | null;
   kiteApiSecret: string | null;
   anthropicKey: string | null;
+  /** L1. Only the exact word true counts. */
+  liveEnabled: boolean;
   host: string;
   port: number;
   publicOrigin: string | null;
@@ -42,6 +44,7 @@ export function readEnv(e: NodeJS.ProcessEnv): Env {
     kiteApiKey: e['KITE_API_KEY'] || null,
     kiteApiSecret: e['KITE_API_SECRET'] || null,
     anthropicKey: e['ANTHROPIC_API_KEY'] || null,
+    liveEnabled: e['LIVE_TRADING_ENABLED'] === 'true',
     host: e['HOST'] || '127.0.0.1',
     port: Number(e['PORT'] || 8080),
     publicOrigin: e['PUBLIC_ORIGIN'] || null,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Results, ResultsPage } from '../../../server/api-types.ts';
-import { useApi } from '../api.ts';
+import { api, useApi } from '../api.ts';
 import { Curve } from '../curve.tsx';
 import { Card, Empty, Failed, Loading, Money } from '../ui.tsx';
 
@@ -18,6 +18,11 @@ export function ResultsScreen({ version }: { version: number }) {
   }, [version, reload]);
   // With nothing in PAPER or LIVE yet, start on the sample run.
   const view = picked ?? (data && data.paper.trades + data.live.trades === 0 ? 'replay' : 'paper');
+  // L4: the live gate asks that the owner has looked at the PAPER figures.
+  const paperShown = view === 'paper' && data !== null && data.paper.trades > 0;
+  useEffect(() => {
+    if (paperShown) void api('/api/results/paper-seen', 'POST').catch(() => undefined);
+  }, [paperShown, version]);
   const [, name, label] = VIEWS.find((v) => v[0] === view)!;
   return (
     <>
@@ -37,7 +42,7 @@ function Figures({ r, name, label }: { r: Results; name: string; label: string }
   if (r.trades === 0) {
     return (
       <Card title={name} note={label}>
-        <Empty title="No closed trades">{name === 'LIVE' ? 'LIVE is not built yet.' : name === 'PAPER' ? 'Results appear after the first PAPER trade closes.' : 'Play the sample days from the Today screen.'}</Empty>
+        <Empty title="No closed trades">{name === 'LIVE' ? 'Results appear after the first LIVE trade closes.' : name === 'PAPER' ? 'Results appear after the first PAPER trade closes.' : 'Play the sample days from the Today screen.'}</Empty>
       </Card>
     );
   }

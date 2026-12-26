@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fromIst, istDateTime } from '../../core/time.ts';
 import { KiteApi } from '../../brokers/kite/api.ts';
 import { readInstruments } from '../../brokers/kite/instruments.ts';
 import { KiteTicker, parseTicks, type Tick } from '../../brokers/kite/ticker.ts';
 import { decrypt, encrypt } from '../../server/kite-session.ts';
-import { cleanCandles } from '../../server/paper-feed.ts';
+import { KiteHttp } from '../../brokers/kite/http.ts';
+import { cleanCandles } from '../../server/price-feed.ts';
 import { frame, LISTS, mockKite, packet } from '../fixtures/mock-kite.ts';
 import { paperServer } from '../fixtures/paper.ts';
 
@@ -51,7 +51,7 @@ describe('WebSocket ticks', () => {
     const k = await kite();
     k.accessTokens.add('good');
     const ticks: Tick[] = [];
-    const t = new KiteTicker({ url: `${k.env.KITE_WS_ROOT}?api_key=${k.apiKey}&access_token=good`, onTicks: (x) => ticks.push(...x), onStatus: () => undefined, onRefused: () => undefined });
+    const t = new KiteTicker({ url: `${k.env.KITE_WS_ROOT}?api_key=${k.apiKey}&access_token=good`, onTicks: (x) => ticks.push(...x), onStatus: () => undefined, onRefused: () => undefined, onOrder: () => undefined });
     t.subscribe([111]);
     await vi.waitFor(() => expect(k.subscribed.get(111)).toBe('full'));
     k.subscribed.clear();
@@ -154,18 +154,8 @@ describe('S3 and S4: Zerodha session', () => {
     expect(await p.rt.finishKiteLogin('0123456789abcdef', state)).toEqual({ ok: false, why: 'Zerodha said no: Token is invalid or has expired.' });
   });
   it('an error from Kite never carries the token or key', async () => {
-    const api = new KiteApi({ root: 'http://127.0.0.1:1', apiKey: 'k3yk3yk3y' });
+    const api = new KiteApi(new KiteHttp({ root: 'http://127.0.0.1:1', apiKey: 'k3yk3yk3y' }));
     const err = (await api.logout('t0kent0ken').catch((e: Error) => e)) as Error;
     expect(`${err.message}${err.stack}${String(err.cause)}`).not.toMatch(/t0ken|k3y/);
-  });
-});
-
-describe('S10 for now: there is no live order code at all', () => {
-  it('no source file names a Kite order address, and only brokers/kite and the IP check use the network', () => {
-    const files = ['core', 'engine', 'brokers', 'server', 'ai', 'scripts'].flatMap((d) => (readdirSync(d, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')).map((f) => `${d}/${f}`));
-    expect(files.length).toBeGreaterThan(25);
-    const text = (f: string) => readFileSync(f, 'utf8');
-    expect(files.filter((f) => /\/orders|\/gtt|\/portfolio|\/margins|kiteconnect['"]/.test(text(f)))).toEqual([]);
-    expect(files.filter((f) => /\bfetch\(|new WebSocket\(|node:https?['"]/.test(text(f))).sort()).toEqual(['brokers/kite/api.ts', 'brokers/kite/ticker.ts', 'server/runtime.ts']);
   });
 });

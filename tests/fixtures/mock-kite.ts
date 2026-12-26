@@ -54,6 +54,15 @@ export function frame(packets: Buffer[]): Buffer {
   })]);
 }
 
+/** One order in the mock's book, with the field names of the Kite docs. Prices are rupees, as Kite sends them. */
+export interface MockOrder {
+  order_id: string; status: string; status_message: string | null; order_timestamp: string; exchange: string; tradingsymbol: string; order_type: string; transaction_type: 'BUY' | 'SELL';
+  product: string; validity: string; variety: string; quantity: number; filled_quantity: number; pending_quantity: number; cancelled_quantity: number; price: number; trigger_price: number;
+  average_price: number; market_protection: number; tag: string | null; placed_by: string;
+}
+type Trouble = { status: number; error_type: string } | 'lost-before' | 'lost-after';
+const DONE = ['COMPLETE', 'CANCELLED', 'REJECTED'];
+
 export async function mockKite() {
   const apiKey = `key${randomBytes(6).toString('hex')}`;
   const apiSecret = randomBytes(16).toString('hex');
@@ -72,6 +81,72 @@ export async function mockKite() {
     redirect: '',
     acceptSockets: true,
     now: () => Date.now(),
+    orders: [] as MockOrder[],
+    margin: 1_000_000,
+    /** Answer every read of the order book with a server error. */
+    bookDown: false,
+    /** false: LIMIT and MARKET orders wait until a test calls fillOrder(). */
+    autoFill: true,
+    /** Added to what the orders say, to make the two lists disagree. */
+    extraPositions: [] as { exchange: string; tradingsymbol: string; product: string; quantity: number }[],
+    /** Trouble for one order request. "lost-after" means it was carried out, and only the answer got lost. */
+    orderTrouble: (() => null) as (method: string, o: Record<string, string>) => Trouble | null,
+  };
+  const prices = new Map<string, { ltp: number; bid: number; ask: number }>();
+  const symbols = () => new Map(Object.values(state.lists).flat().map((l) => l.split(',')).map((c) => [Number(c[0]), `${c.at(-1)}:${c[2]}`]));
+  const listed = () => new Set(symbols().values());
+  const nameOf = (o: MockOrder) => `${o.exchange}:${o.tradingsymbol}`;
+  const stamp = () => `${istDate(state.now())} ${istTime(state.now())}:${String(Math.floor(state.now() / 1000) % 60).padStart(2, '0')}`;
+
+  const said = (o: MockOrder) => {
+    for (const ws of sockets) ws.send(JSON.stringify({ type: 'order', data: { ...o, user_id: userId } }));
+  };
+  const fillOrder = (o: MockOrder, qty: number, paise: number) => {
+    o.average_price = (o.average_price * o.filled_quantity + (paise / 100) * qty) / (o.filled_quantity + qty);
+    o.filled_quantity += qty;
+    o.pending_quantity = o.quantity - o.filled_quantity;
+    if (o.pending_quantity === 0) o.status = 'COMPLETE';
+    said(o);
+  };
+  /** Moves every open order on as the last price allows. */
+  const match = () => {
+    for (const o of state.orders) {
+      const p = prices.get(nameOf(o));
+      if (!p || DONE.includes(o.status)) continue;
+      const buy = o.transaction_type === 'BUY';
+      if (o.status === 'TRIGGER PENDING') {
+        if (buy ? p.ltp < o.trigger_price * 100 : p.ltp > o.trigger_price * 100) continue;
+        o.status = 'OPEN';
+      }
+      const at = buy ? p.ask : p.bid;
+      if (state.autoFill && (o.order_type === 'MARKET' || (buy ? at <= o.price * 100 : at >= o.price * 100))) fillOrder(o, o.pending_quantity, at);
+    }
+  };
+  const addOrder = (f: Partial<MockOrder> & Pick<MockOrder, 'exchange' | 'tradingsymbol' | 'transaction_type' | 'quantity'>): MockOrder => {
+    const o: MockOrder = {
+      order_id: `2612220000${String(state.orders.length + 1).padStart(5, '0')}`, status: f.order_type === 'SL' ? 'TRIGGER PENDING' : 'OPEN', status_message: null, order_timestamp: stamp(), order_type: 'LIMIT',
+      product: 'MIS', validity: 'DAY', variety: 'regular', filled_quantity: 0, pending_quantity: f.quantity, cancelled_quantity: 0, price: 0, trigger_price: 0, average_price: 0, market_protection: 0, tag: null, placed_by: userId, ...f,
+    };
+    state.orders.push(o);
+    return o;
+  };
+  /** One row per instrument and product, as Kite sends it. */
+  const positions = () => {
+    const net = new Map<string, number>();
+    const add = (key: string, qty: number) => net.set(key, (net.get(key) ?? 0) + qty);
+    for (const o of state.orders) add(`${nameOf(o)}:${o.product}`, (o.transaction_type === 'BUY' ? 1 : -1) * o.filled_quantity);
+    for (const p of state.extraPositions) add(`${p.exchange}:${p.tradingsymbol}:${p.product}`, p.quantity);
+    return [...net].map(([key, quantity]) => ({ exchange: key.split(':')[0], tradingsymbol: key.split(':')[1], product: key.split(':')[2], quantity }));
+  };
+  /** The checks of the Kite docs. Returns what is wrong, or null. */
+  const badOrder = (f: Record<string, string>): string | null => {
+    if (!listed().has(`${f['exchange']}:${f['tradingsymbol']}`)) return 'The instrument is not valid';
+    if (!/^[1-9]\d*$/.test(f['quantity'] ?? '') || f['product'] !== 'MIS' || f['validity'] !== 'DAY') return 'Bad quantity, product or validity';
+    if (!/^[A-Za-z0-9]{1,20}$/.test(f['tag'] ?? '')) return 'Tag must be alphanumeric, max 20 characters';
+    if (['MARKET', 'SL-M'].includes(f['order_type']!) && !(Number(f['market_protection']) > 0 || f['market_protection'] === '-1')) return 'Market orders without market protection are not allowed';
+    if (['LIMIT', 'SL'].includes(f['order_type']!) && !(Number(f['price']) > 0)) return 'Price is missing';
+    if (f['order_type'] === 'SL' && !(Number(f['trigger_price']) > 0)) return 'Trigger price is missing';
+    return null;
   };
 
   const send = (res: ServerResponse, status: number, body: unknown) => {
@@ -87,6 +162,31 @@ export async function mockKite() {
     const t = randomBytes(16).toString('hex');
     requestTokens.add(t);
     return t;
+  };
+
+  const onOrderRequest = async (req: IncomingMessage, res: ServerResponse, id: string | undefined): Promise<void> => {
+    let body = '';
+    for await (const chunk of req) body += String(chunk);
+    const f = Object.fromEntries(new URLSearchParams(body));
+    const trouble = state.orderTrouble(req.method!, f);
+    if (trouble === 'lost-before') return void res.destroy();
+    if (trouble && trouble !== 'lost-after') return no(res, trouble.status, trouble.error_type, 'Made-up order trouble');
+    let o = state.orders.find((x) => x.order_id === id);
+    if (req.method === 'POST') {
+      const bad = badOrder(f);
+      if (bad) return no(res, 400, 'InputException', bad);
+      o = addOrder({
+        exchange: f['exchange']!, tradingsymbol: f['tradingsymbol']!, transaction_type: f['transaction_type'] as 'BUY' | 'SELL', quantity: Number(f['quantity']), order_type: f['order_type']!,
+        price: Number(f['price'] ?? 0), trigger_price: Number(f['trigger_price'] ?? 0), market_protection: Number(f['market_protection'] ?? 0), tag: f['tag']!,
+      });
+    } else if (!o || DONE.includes(o.status)) return no(res, 400, 'OrderException', 'Order cannot be changed as it is not open');
+    else if (req.method === 'PUT') Object.assign(o, { quantity: Number(f['quantity']), price: Number(f['price']), trigger_price: Number(f['trigger_price']), pending_quantity: Number(f['quantity']) - o.filled_quantity });
+    else Object.assign(o, { status: 'CANCELLED', cancelled_quantity: o.pending_quantity, pending_quantity: 0 });
+    said(o);
+    if (trouble === 'lost-after') return void res.destroy();
+    send(res, 200, { status: 'success', data: { order_id: o.order_id } });
+    // The exchange answers a moment later, never inside the reply.
+    setTimeout(match, 5);
   };
 
   const server = createServer((req, res) => {
@@ -117,6 +217,12 @@ export async function mockKite() {
         return send(res, 200, { status: 'success', data: true });
       }
       if (!authorised(req)) return no(res, 403, 'TokenException', 'Incorrect api_key or access_token');
+      const order = /^\/orders\/regular(?:\/(\d+))?$/.exec(url.pathname);
+      if (order && req.method !== 'GET') return onOrderRequest(req, res, order[1]);
+      if (url.pathname === '/orders' && state.bookDown) return no(res, 502, 'NetworkException', 'Made-up trouble');
+      if (url.pathname === '/orders') return send(res, 200, { status: 'success', data: state.orders });
+      if (url.pathname === '/portfolio/positions') return send(res, 200, { status: 'success', data: { net: positions(), day: [] } });
+      if (url.pathname === '/user/margins') return send(res, 200, { status: 'success', data: { equity: { enabled: true, net: state.margin }, commodity: { enabled: false, net: 0 } } });
       const history = /^\/instruments\/historical\/(\d+)\/15minute$/.exec(url.pathname);
       if (history) {
         if (state.trouble) return no(res, state.trouble.status, state.trouble.error_type, 'Made-up trouble');
@@ -160,6 +266,9 @@ export async function mockKite() {
     env: { KITE_API_KEY: apiKey, KITE_API_SECRET: apiSecret, KITE_API_ROOT: `http://${host}`, KITE_WS_ROOT: `ws://${host}`, KITE_LOGIN_URL: `http://${host}/connect/login`, IP_ECHO_URL: `http://${host}/myip` },
     /** Sends prices to the app, only for instruments it asked for in full mode. */
     tick: (...ticks: Parameters<typeof packet>[0][]) => {
+      const names = symbols();
+      for (const t of ticks) if (t.bid && t.ask) prices.set(names.get(t.token)!, { ltp: t.ltp, bid: t.bid, ask: t.ask });
+      match();
       const asked = ticks.filter((t) => subscribed.get(t.token) === 'full');
       if (asked.length > 0) for (const ws of sockets) ws.send(frame(asked.map(packet)));
     },
@@ -167,6 +276,11 @@ export async function mockKite() {
       for (const ws of sockets) ws.terminate();
     },
     sockets: () => sockets.size,
+    addOrder, fillOrder,
+    /** The body Kite would POST to the postback address, with its checksum. */
+    postback: (o: MockOrder) => ({ ...o, user_id: userId, app_id: 1234, checksum: createHash('sha256').update(o.order_id + o.order_timestamp + apiSecret).digest('hex') }),
+    /** Order requests that change something, oldest first. */
+    orderCalls: () => requests.filter((q) => q.path.startsWith('/orders/')).map((q) => q.method),
     /** Any request that is not a login or a read. Must stay empty. */
     writes: () => requests.filter((r) => /order|gtt|position|portfolio|margin|convert/i.test(r.path) || (r.method !== 'GET' && r.path !== '/session/token')),
     close: async () => {

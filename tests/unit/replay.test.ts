@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { istDateTime, istTime } from '../../core/time.ts';
 import type { Candle } from '../../core/types.ts';
-import { replayRig } from '../fixtures/harness.ts';
+import { replayRig, openOrders } from '../fixtures/harness.ts';
 import { sampleCandles } from '../fixtures/load.ts';
 
 const trades = (db: ReturnType<typeof replayRig>['db']) =>
@@ -30,7 +30,7 @@ describe('P2 end to end on the three sample days', () => {
     }
     expect(rig.engine.live()).toEqual([]);
     expect(await rig.broker.positions()).toEqual([]);
-    expect(await rig.broker.openOrders()).toEqual([]);
+    expect(await openOrders(rig.broker)).toEqual([]);
   });
 
   it('every journal row has a reason', async () => {
@@ -49,7 +49,7 @@ describe('P2 end to end on the three sample days', () => {
       const rig = replayRig({ db, index });
       await rig.engine.recover();
       for (const p of rig.engine.live()) {
-        const stops = (await rig.broker.openOrders()).filter((o) => o.type === 'SL');
+        const stops = (await openOrders(rig.broker)).filter((o) => o.type === 'SL');
         expect(stops.map((o) => o.qty), `stop for ${p.id}`).toEqual([p.filledQty]);
       }
       await rig.driver.step();
@@ -64,7 +64,7 @@ describe('P2 end to end on the three sample days', () => {
     await rig.engine.setKill(true, 'test');
     expect(rig.engine.live()).toEqual([]);
     expect(rig.db.positions('REPLAY')[0]!.exitReason).toBe('KILL');
-    expect(await rig.broker.openOrders()).toEqual([]);
+    expect(await openOrders(rig.broker)).toEqual([]);
     await rig.playAll();
     expect(rig.db.journal({ mode: 'REPLAY' }).filter((r) => r.kind === 'SKIPPED').map((r) => r.code)).toEqual(['G1', 'G1']);
     await rig.engine.setKill(false, 'test');
@@ -89,7 +89,7 @@ describe('O6 ReplayBroker exits', () => {
     const rig = withNext(next);
     await rig.playAll();
     expect(rig.db.positions('REPLAY')[0]).toMatchObject({ state: 'CLOSED', exitReason: why, exitPaise: exit });
-    expect(await rig.broker.openOrders()).toEqual([]);
+    expect(await openOrders(rig.broker)).toEqual([]);
   });
 
   it('G3: a breach closes everything and blocks the rest of that day only', async () => {

@@ -1,5 +1,6 @@
 // The real server in PAPER, on a mock Kite and a hand-set clock. All prices are made-up.
 import { fromIst } from '../../core/time.ts';
+import type { ChargesFile } from '../../core/costs.ts';
 import type { Candle } from '../../core/types.ts';
 import type { Db } from '../../server/db.ts';
 import { fixtureRates, sampleCandles } from './load.ts';
@@ -16,7 +17,7 @@ export const niftyCandles = (): Candle[] => {
   return sampleCandles().map((c) => ({ ...c, open: Math.round(c.open * x), high: Math.round(c.high * x), low: Math.round(c.low * x), close: Math.round(c.close * x), volume: 0 }));
 };
 
-export async function paperServer(o: { at: string; day?: string; kite?: MockKite; db?: Db; watch?: { indices: string[]; stocks: string[] }; env?: Record<string, string>; holidays?: typeof HOLIDAYS } ) {
+export async function paperServer(o: { at: string; day?: string; kite?: MockKite; db?: Db; watch?: { indices: string[]; stocks: string[] }; env?: Record<string, string>; holidays?: typeof HOLIDAYS; charges?: ChargesFile } ) {
   const day = o.day ?? '2026-12-22';
   // Runs at normal speed from a chosen moment, because the engine waits in real time.
   let shift = fromIst(day, o.at) - Date.now();
@@ -25,15 +26,16 @@ export async function paperServer(o: { at: string; day?: string; kite?: MockKite
   kite.state.now = now;
   kite.state.candles.set(STOCK_TOKEN, sampleCandles());
   kite.state.candles.set(NIFTY_TOKEN, niftyCandles());
-  const server = await testServer({ env: { ...kite.env, ...o.env }, now, charges: fixtureRates, holidays: o.holidays ?? HOLIDAYS, ...(o.db ? { db: o.db } : {}) });
+  const server = await testServer({ env: { ...kite.env, ...o.env }, now, charges: o.charges ?? fixtureRates, holidays: o.holidays ?? HOLIDAYS, ...(o.db ? { db: o.db } : {}) });
   server.rt.changeSetting('watchlist', o.watch ?? { indices: [], stocks: ['MADEUP'] });
 
   // Prices stay at the open of the current candle.
   const openOf = (list: Candle[]) => (list.findLast((c) => c.ts <= now()) ?? list[0]!).open;
-  const live = { on: true };
+  /** price: a price in paise for MADEUP that a test sets by hand. */
+  const live = { on: true, price: null as number | null };
   const beat = setInterval(() => {
     if (!live.on) return;
-    const p = openOf(sampleCandles());
+    const p = live.price ?? openOf(sampleCandles());
     const options = [...Array(3).keys()].flatMap((i) => [600 + i, 700 + i]).map((token) => ({ token, ltp: 15000, bid: 14995, ask: 15000 }));
     kite.tick({ token: STOCK_TOKEN, ltp: p, bid: p - 5, ask: p }, { token: NIFTY_TOKEN, ltp: openOf(niftyCandles()) }, ...options);
   }, 15);

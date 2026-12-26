@@ -8,7 +8,7 @@ Newest questions first come from the owner; the rest are choices made while buil
 | D1 | G7 needs a quantity, but Risk Check runs before the Sizer | Risk Check calls the same sizing function to preview the quantity. Agent order and gate order stay as written. If the size is 0, G7 is marked "not checked" and the Sizer skips the trade with "size below one lot". |
 | D2 | Price of the 15:10 exit in REPLAY | Open of the 15:00 candle, the last price known for certain before 15:10. High and low of that candle are ignored. |
 | D3 | `sample-data/answer_key.json` was not supplied | Built without it. REPLAY uses made-up rates in `config/charges.replay-fixture.json`. The 5 sizing cases and the cost case are NOT VERIFIED. A test fails as soon as the file appears, so it cannot be forgotten. |
-| D4 | Run mode is GATED in the spec | The owner asked for P0 to P5 in one go. Work stops after P5. |
+| D4 | Run mode is GATED in the spec | The owner asked for P0 to P5 in one go, then for P6. Work stops after P6. |
 
 ## Choices made while building (owner can overrule)
 | # | Gap in the spec | Choice | Where |
@@ -22,22 +22,32 @@ Newest questions first come from the owner; the rest are choices made while buil
 | D11 | Which settings REPLAY uses | Always the shipped `config/strategy.json`, so the sample days always give the same result. | `server/runtime.ts` |
 | D12 | REPLAY price gaps | If a candle opens beyond the stop, the fill is the open, not the stop price. | `brokers/replay.ts` |
 | D13 | Time of a stop or target hit inside a REPLAY candle | Unknown, so it is stamped at the end of the candle. That makes the 30-minute cooldown stricter, not looser. | `engine/replay-driver.ts` |
-| D14 | Where PAPER gets its 15-minute candles | From Kite's historical API just after each candle closes, not rebuilt from ticks. Missed ticks can then never bend an indicator. A candle that is missing or late blocks signals on that instrument, with the reason shown. **How fast Kite publishes a closed candle is NOT VERIFIED.** | `server/paper-feed.ts` |
+| D14 | Where PAPER gets its 15-minute candles | From Kite's historical API just after each candle closes, not rebuilt from ticks. Missed ticks can then never bend an indicator. A candle that is missing or late blocks signals on that instrument, with the reason shown. **How fast Kite publishes a closed candle is NOT VERIFIED.** | `server/price-feed.ts` |
 | D15 | Rounding of charges | STT to the rupee, everything else summed exactly and rounded once to the paisa. | `core/costs.ts` |
 | D16 | G9 freshness | Measured from when this server received the tick. | `core/gates.ts` |
 | D17 | Kill switch button | Turning it on takes one tap. Turning it off asks for confirmation. | `web/src` |
 | D18 | AI model ID | No default in the code. The Settings screen lists the models the owner's key can use, read live from the API. AI stays off until one is picked. | `ai/explainer.ts` |
 | D19 | AI output | Dropped in favour of the plain-code reason if it has a number that is not in the journal row, is too long, or hints at future profit. | `ai/explainer.ts` |
 | D20 | Zerodha's redirect after login does not carry a SameSite=Strict cookie | The redirect lands on a public page that holds no data. That page then sends the `request_token` to the API from our own origin, where the cookie applies. A one-time `state` value (Kite's `redirect_params`) ties the redirect to a login the owner started. | `server/app.ts` |
-| D21 | Official `kiteconnect` client or our own | A small read-only client of our own. It has no order function at all, so PAPER cannot reach one. | `brokers/kite/` |
+| D21 | Official `kiteconnect` client or our own | A small client of our own. Reading is in `api.ts`. The order side is alone in `orders.ts`, which only `server/live.ts` may import, so PAPER cannot reach it. A test checks this. | `brokers/kite/` |
 | D22 | Product type for options orders | MIS, the same as stocks, so nothing can be carried overnight by mistake. | `engine/executor.ts` |
-| D23 | L5: how the server learns its outbound IP | It asks `https://checkip.amazonaws.com`, which answers with the caller's address and nothing else. No key or account detail is sent. It runs only when the owner presses the button (from P6 also as part of the live gate). | `server/runtime.ts` |
+| D23 | L5: how the server learns its outbound IP | It asks `https://checkip.amazonaws.com`, which answers with the caller's address and nothing else. No key or account detail is sent. It runs only when the owner presses the button. L5 needs a press each day. | `server/runtime.ts` |
 | D24 | Leaving PAPER, or logging out of Zerodha, with a PAPER trade open | Refused, because the trade needs live prices to close. The kill switch closes it first. | `server/runtime.ts` |
-| D25 | A gap in the candles | A missing candle today stops that instrument until the data is whole again. A gap on an earlier day cuts the warm-up there, so no indicator runs across a hole. | `server/paper-feed.ts` |
-| D26 | The app or the login starts after a candle has closed | That candle never raises a signal. The first one that counts is the next to close. | `server/paper-feed.ts` |
+| D25 | A gap in the candles | A missing candle today stops that instrument until the data is whole again. A gap on an earlier day cuts the warm-up there, so no indicator runs across a hole. | `server/price-feed.ts` |
+| D26 | The app or the login starts after a candle has closed | That candle never raises a signal. The first one that counts is the next to close. | `server/price-feed.ts` |
 | D27 | What the AI may see | Instrument, signal, indicators, the failed check, prices, charges and results of a trade. Never quantity, balance, capital, name, user ID or tokens. | `ai/explainer.ts` |
-| D28 | What counts towards the 60 calls | Every call, also a failed one, per IST day, in REPLAY and PAPER together. Counted before the call is made. The library's own retries are off. Loading the list of models is not counted: it writes no text. | `ai/explainer.ts` |
-| D29 | Daily summary | Written in plain code at 15:30 (PAPER) or at the end of the play (REPLAY), shown on the Journal screen. AI adds its own text above it and never replaces it. | `server/runtime.ts` |
+| D28 | What counts towards the 60 calls | Every call, also a failed one, per IST day, in all modes together. Counted before the call is made. The library's own retries are off. Loading the list of models is not counted: it writes no text. | `ai/explainer.ts` |
+| D29 | Daily summary | Written in plain code at 15:30 (PAPER and LIVE) or at the end of the play (REPLAY), shown on the Journal screen. AI adds its own text above it and never replaces it. | `server/runtime.ts` |
+| D30 | L4: what is a PAPER "session", and how the app knows you saw the results | A day with at least one closed trade. "Seen" is recorded when the PAPER figures are on screen, and counts only once there are 10 days and 30 trades. | `core/live-gate.ts`, `server/runtime.ts` |
+| D31 | A gate item stops being true while a LIVE trade is open | New trades stop at once. Orders that only close what the app opened still go out, because a failed check must never trap an open position. | `server/live.ts` |
+| D32 | Leaving LIVE | Refused while a LIVE trade is open. Leaving uses the phrase up. A restart on the same day stays in LIVE. After 06:00 the app is in PAPER, and a LIVE trade still open keeps being managed after the next login. | `server/runtime.ts` |
+| D33 | O5: the order book and the positions list can be a moment apart | Any difference blocks new trades at once. The red banner and the journal row come after 3 checks in a row, about 3 seconds. It clears by itself when both agree. No successful check for 3 minutes also blocks new trades. | `engine/engine.ts` |
+| D34 | Orders you place by hand in the same Zerodha account | Intraday (MIS) ones count as a mismatch, so new trades stop until they are gone. The app never cancels or closes them, not even with the kill switch. Other products, such as delivery, are ignored. **Please confirm.** | `engine/engine.ts` |
+| D35 | You, or Zerodha, close a LIVE trade outside the app | If a finished order explains the missing quantity exactly, it becomes part of the trade with its real price, and the stop-loss order shrinks or is cancelled. Otherwise it stays a mismatch. | `engine/engine.ts` |
+| D36 | A LIVE trade from an earlier day that Zerodha no longer holds | Marked "unresolved" and left out of the results, because its exit price is not known here. The journal says to look it up in Kite. | `engine/engine.ts` |
+| D37 | How much an exit may sell | Never more than the broker says is held, so an exit cannot open a new position. | `engine/executor.ts` |
+| D38 | What a postback or a WebSocket order update may do | Only make the app read the order book again. Its contents are never used, even with a valid checksum. The address `/kite/postback` is open to the internet, and the checksum is its only key. | `server/postback.ts` |
+| D39 | A Kite answer with status 5xx, 408 or none at all | Treated as "nobody knows": the order is looked up by its tag. A clear 4xx means it was not placed. | `brokers/kite/orders.ts` |
 
 ## Versions and docs read (U7), 26 Dec 2026
 | Library | Version | Read |
@@ -50,7 +60,7 @@ Newest questions first come from the owner; the rest are choices made while buil
 | lightweight-charts | 5.4.0 | v5 guide: `addSeries`, `createPriceLine`, `createSeriesMarkers`, time zone notes |
 | Vitest, Playwright | 5.1.2, 1.63.0 | Playwright is pinned to the browser build in the test container |
 | @anthropic-ai/sdk | 1.25.0 | TypeScript README, error classes |
-| Kite Connect v3 | docs as of today, read through Context7 because kite.trade is blocked from the build container | login flow, `redirect_params`, instruments CSV, historical candles, WebSocket modes and byte layout, error codes, rate limits. Byte layout also checked against `zerodha/kiteconnectjs` `lib/ticker.ts` |
+| Kite Connect v3 | docs as of today, read through Context7 because kite.trade is blocked from the build container | login flow, `redirect_params`, instruments CSV, historical candles, WebSocket modes and byte layout, error codes, rate limits. Byte layout also checked against `zerodha/kiteconnectjs` `lib/ticker.ts`. For P6: placing, changing and cancelling orders, order statuses, positions, margins, postbacks and order limits |
 
 `node:sqlite` is marked "release candidate" in the Node 26 docs, not yet stable. It was chosen because it needs no native build. All use of it is in `server/db.ts`.
 

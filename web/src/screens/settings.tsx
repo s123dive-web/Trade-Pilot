@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Mode } from '../../../core/types.ts';
-import type { AiInfo, IndexName, SettingErrors, Settings } from '../../../server/api-types.ts';
+import type { AiInfo, IndexName, LiveInfo, SettingErrors, Settings } from '../../../server/api-types.ts';
 import { api, ApiError, useApi } from '../api.ts';
 import { Banner, Card, Failed, Icon, Loading } from '../ui.tsx';
 
@@ -30,16 +30,6 @@ const SIGNAL: [keyof Settings['signal'], string][] = [
   ['entry_from', 'First entry (IST)'],
   ['entry_to', 'Last entry (IST)'],
 ];
-const LIVE_GATE = [
-  'Live trading allowed in the server settings',
-  'Charges file checked within 90 days',
-  'All LIVE limits entered by you',
-  '10 PAPER sessions and 30 closed PAPER trades, and the results seen',
-  'Server address matches your static IP today',
-  'Logged in to Zerodha today',
-  'Phrase typed today on this screen',
-];
-
 export function SettingsScreen({ mode }: { mode: Mode }) {
   const { data, error, loading, reload, set } = useApi<Settings>('/api/settings');
   return (
@@ -57,12 +47,7 @@ export function SettingsScreen({ mode }: { mode: Mode }) {
           </NumbersCard>
           <AiCard value={data.ai} onSaved={set} />
           <NumbersCard title="LIVE limits" note="No defaults: enter your own" section="live" fields={LIMITS} value={data.live} onSaved={set} />
-          <Card title="Live switch" note="Locked">
-            <p>LIVE is not built yet. Nothing in this version can place a real order. When it is built, all seven of these must be true first:</p>
-            <ol className="gates">
-              {LIVE_GATE.map((text, i) => <li key={text}><Icon name="cross" size={14} /><span>L{i + 1} {text}</span></li>)}
-            </ol>
-          </Card>
+          <LiveSwitch mode={mode} />
         </>
       )}
     </>
@@ -87,11 +72,71 @@ function ModeCard({ mode }: { mode: Mode }) {
       <div className="tabs" role="group" aria-label="Mode">
         <button aria-pressed={mode === 'REPLAY'} disabled={busy} onClick={() => mode !== 'REPLAY' && void pick('REPLAY')}>REPLAY</button>
         <button aria-pressed={mode === 'PAPER'} disabled={busy} onClick={() => mode !== 'PAPER' && void pick('PAPER')}>PAPER</button>
-        <button aria-pressed={mode === 'LIVE'} disabled>LIVE, locked</button>
+        <button aria-pressed={mode === 'LIVE'} disabled={busy} onClick={() => document.getElementById('live-switch')?.scrollIntoView()}>LIVE</button>
       </div>
-      <p className="caption">REPLAY plays made-up sample candles. PAPER uses live prices and virtual money.</p>
+      <p className="caption">REPLAY plays made-up sample candles. PAPER uses live prices and virtual money. LIVE uses real money and is switched on at the bottom of this screen.</p>
       {problem && <Banner tone="warn" title="The mode did not change">{problem}</Banner>}
     </Card>
+  );
+}
+
+const RECHECK_MS = 5000;
+
+/** O7: the server works out all seven checks. This card only shows them and sends what the owner typed. */
+function LiveSwitch({ mode }: { mode: Mode }) {
+  const { data, error, loading, reload } = useApi<LiveInfo>('/api/live');
+  const [phrase, setPhrase] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    reload();
+    const t = setInterval(reload, RECHECK_MS);
+    return () => clearInterval(t);
+  }, [mode, reload]);
+  const ask = async (body: { mode: Mode; phrase?: string }) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api('/api/mode', 'POST', body);
+      setPhrase('');
+    } catch (err) {
+      setProblem((err as Error).message);
+    }
+    reload();
+    setBusy(false);
+  };
+  const on = mode === 'LIVE';
+  return (
+    <div id="live-switch">
+      <Card title="Live switch" note={on ? 'On: real money' : data?.ready ? 'Ready' : 'Locked'}>
+        <p>In LIVE the app places real orders on your Zerodha account. You can lose real money. All seven must be true:</p>
+        {loading && <Loading what="the live checks" />}
+        {error && <Failed error={error} retry={reload} />}
+        <ol className="gates">
+          {data?.checks.map((c) => (
+            <li key={c.id}><Icon name={c.pass ? 'check' : 'cross'} size={14} /><span><strong>{c.id} {c.name}</strong><span className="sr"> {c.pass ? 'done' : 'not done'}.</span> {c.detail}</span></li>
+          ))}
+        </ol>
+        {!on && data?.ready && (
+          <form
+            className="fields"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void ask({ mode: 'LIVE', phrase });
+            }}
+          >
+            <label>
+              Type {data.phrase} to switch on
+              <input value={phrase} autoComplete="off" autoCapitalize="characters" spellCheck={false} onChange={(e) => setPhrase(e.target.value)} />
+            </label>
+            <button className="danger" disabled={busy || phrase !== data.phrase}>Switch to LIVE</button>
+          </form>
+        )}
+        {on && <button disabled={busy} onClick={() => void ask({ mode: 'PAPER' })}>Go back to PAPER</button>}
+        {problem && <Banner tone="warn" title="The mode did not change">{problem}</Banner>}
+        <p className="caption">LIVE ends by itself at 06:00 IST every day.</p>
+      </Card>
+    </div>
   );
 }
 
@@ -200,7 +245,7 @@ function Watchlist({ value, onSaved }: { value: Settings['watchlist']; onSaved: 
   const [stocks, setStocks] = useState(value.stocks.join(', '));
   const s = useSave('watchlist', onSaved);
   return (
-    <Card title="Watchlist" note="Used by PAPER">
+    <Card title="Watchlist" note="Used by PAPER and LIVE">
       <fieldset>
         <legend>Indices (options are only ever bought)</legend>
         {(['NIFTY', 'BANKNIFTY', 'SENSEX'] as const).map((i) => (
