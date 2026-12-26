@@ -1,0 +1,157 @@
+// O4: the ten gates, checked in order. The first failure skips the signal.
+import type { GateConfig, Mode, Quote, TradeKind } from './types.ts';
+import { MINUTE, inEntryWindow, isSquareOffTime, type DayStatus } from './time.ts';
+
+export type GateId = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'G7' | 'G8' | 'G9' | 'G10';
+
+export const GATE_NAMES: Record<GateId, string> = {
+  G1: 'Kill switch is off',
+  G2: 'Session is valid and today is a trading day',
+  G3: 'Daily loss limit',
+  G4: 'Trade and position counts',
+  G5: 'No clash on this instrument',
+  G6: 'Liquidity',
+  G7: 'Worth it after costs',
+  G8: 'Time window',
+  G9: 'Fresh prices',
+  G10: 'Broker margin',
+};
+
+export interface GateInput {
+  mode: Mode;
+  now: number;
+  kind: TradeKind;
+  killOn: boolean;
+  /** REPLAY needs no login and its days come from the sample file. */
+  sessionValid: boolean;
+  dayStatus: DayStatus;
+  /** Realised plus open, net of charges, in paise. */
+  dayPnl: number;
+  capitalPaise: number;
+  maxDailyLossPct: number;
+  /** Stays true for the rest of the day once the limit is reached. */
+  dayLossBreached: boolean;
+  tradesToday: number;
+  maxTradesPerDay: number;
+  openPositions: number;
+  maxOpenPositions: number;
+  busyOnUnderlying: boolean;
+  lastExitOnUnderlying: number | null;
+  quote: Quote | null;
+  /** From the same sizing function the Sizer uses (DECISIONS D1). */
+  qty: number;
+  targetProfit: number;
+  estimatedCharges: number;
+  signalCloseTs: number;
+  entryFrom: string;
+  entryTo: string;
+  squareOff: string;
+  /** null outside LIVE. */
+  marginAvailable: number | null;
+  orderValue: number;
+}
+
+export interface GateResult {
+  id: GateId;
+  pass: boolean;
+  detail: string;
+}
+
+type Check = (i: GateInput, c: GateConfig) => [boolean, string];
+
+const CHECKS: [GateId, Check][] = [
+  ['G1', (i) => [!i.killOn, i.killOn ? 'the kill switch is on' : 'the kill switch is off']],
+  [
+    'G2',
+    (i) => {
+      if (i.mode !== 'REPLAY' && !i.sessionValid) return [false, 'there is no valid Zerodha login for today'];
+      if (i.dayStatus.kind === 'CLOSED') return [false, `the market is closed today (${i.dayStatus.why})`];
+      if (i.dayStatus.kind === 'UNKNOWN') return [false, `it is not known whether today is a trading day (${i.dayStatus.why})`];
+      return [true, i.mode === 'REPLAY' ? 'sample day' : 'logged in, trading day'];
+    },
+  ],
+  [
+    'G3',
+    (i) => {
+      const ok = !i.dayLossBreached && i.dayPnl > dayLossFloor(i.capitalPaise, i.maxDailyLossPct);
+      return [ok, ok ? 'the daily loss limit is not reached' : `the daily loss limit of ${i.maxDailyLossPct}% was reached, so no new trades until the next trading day`];
+    },
+  ],
+  [
+    'G4',
+    (i) => {
+      if (i.tradesToday >= i.maxTradesPerDay) return [false, `${i.tradesToday} trades were already taken today, and the limit is ${i.maxTradesPerDay}`];
+      if (i.openPositions >= i.maxOpenPositions) return [false, `${i.openPositions} positions are already open, and the limit is ${i.maxOpenPositions}`];
+      return [true, `${i.tradesToday} trades today, ${i.openPositions} open`];
+    },
+  ],
+  [
+    'G5',
+    (i, c) => {
+      if (i.busyOnUnderlying) return [false, 'a position or order on this instrument is already open'];
+      if (i.lastExitOnUnderlying !== null && i.now - i.lastExitOnUnderlying < c.cooldown_minutes * MINUTE) {
+        return [false, `the last exit on this instrument was under ${c.cooldown_minutes} minutes ago`];
+      }
+      return [true, 'no open position or recent exit on this instrument'];
+    },
+  ],
+  [
+    'G6',
+    (i, c) => {
+      const q = i.quote;
+      if (!q || !q.bid || !q.ask) return [false, 'the best bid or best ask is missing'];
+      if (i.kind === 'OPTION' && q.ltp < c.min_option_price_rupees * 100) return [false, `the option price is below ₹${c.min_option_price_rupees}`];
+      const max = i.kind === 'OPTION' ? c.max_spread_pct_options : c.max_spread_pct_stocks;
+      const spread = ((q.ask - q.bid) / q.ltp) * 100;
+      const text = `the gap between bid and ask is ${spread.toFixed(2)}%, and the limit is ${max}%`;
+      // Integer comparison, so a spread of exactly the limit passes.
+      return [q.ask >= q.bid && (q.ask - q.bid) * 100_000 <= Math.round(max * 1000) * q.ltp, text];
+    },
+  ],
+  [
+    'G7',
+    (i, c) => {
+      if (i.qty === 0) return [true, 'not checked, because the size is 0 and the Sizer will skip this'];
+      const ok = i.targetProfit >= c.min_target_to_charges * i.estimatedCharges;
+      return [ok, `the profit at target is ${ok ? 'at least' : 'under'} ${c.min_target_to_charges} times the round-trip charges`];
+    },
+  ],
+  [
+    'G8',
+    (i) => {
+      const ok = inEntryWindow(i.signalCloseTs, i.entryFrom, i.entryTo) && !isSquareOffTime(i.now, i.squareOff);
+      return [ok, ok ? 'inside the entry window' : `outside the entry window of ${i.entryFrom} to ${i.entryTo}`];
+    },
+  ],
+  [
+    'G9',
+    (i, c) => {
+      const ok = i.quote !== null && i.now - i.quote.ts < c.max_tick_age_seconds * 1000;
+      return [ok, ok ? 'the price is fresh' : `the last price is ${c.max_tick_age_seconds} seconds old or more`];
+    },
+  ],
+  [
+    'G10',
+    (i) => {
+      if (i.mode !== 'LIVE') return [true, 'only checked in LIVE'];
+      const ok = i.marginAvailable !== null && i.marginAvailable >= i.orderValue;
+      return [ok, ok ? 'the broker margin covers the order' : 'the broker margin does not cover the order, or is unknown'];
+    },
+  ],
+];
+
+export function dayLossFloor(capitalPaise: number, maxDailyLossPct: number): number {
+  return -Math.round((capitalPaise * maxDailyLossPct) / 100);
+}
+
+/** Runs the gates in order and stops at the first failure. */
+export function runGates(input: GateInput, cfg: GateConfig): { results: GateResult[]; failed: GateResult | null } {
+  const results: GateResult[] = [];
+  for (const [id, check] of CHECKS) {
+    const [pass, detail] = check(input, cfg);
+    const result = { id, pass, detail };
+    results.push(result);
+    if (!pass) return { results, failed: result };
+  }
+  return { results, failed: null };
+}
