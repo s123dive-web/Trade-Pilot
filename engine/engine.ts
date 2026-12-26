@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { computeCharges } from '../core/costs.ts';
 import { pickOption } from '../core/contracts.ts';
 import { dayLossFloor, runGates, type GateInput } from '../core/gates.ts';
-import { toPaise } from '../core/money.ts';
+import { formatRupees, toPaise } from '../core/money.ts';
 import { exitedText, signalText, skippedText, takenText } from '../core/reasons.ts';
 import { scan, type ScanRow } from '../core/signals.ts';
 import { entrySide, exitLevels, opposite, sizePosition, stopPct, targetPct } from '../core/sizing.ts';
@@ -236,12 +236,11 @@ export class Engine {
 
   private onPosition(p: Position, what: 'FILLED' | 'NOT_FILLED' | 'CLOSED' | 'EXITING' | 'NOTE', text?: string): void {
     const s = p.instrument.symbol;
-    const rupees = (v: number) => (v / 100).toFixed(2);
     switch (what) {
       case 'FILLED': {
         const row = this.d.store.journalForPosition(p.id, 'TAKEN');
         if (row) this.d.store.updateJournal(row.id, { entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise, qty: p.filledQty });
-        return this.say('EXECUTOR', 'ok', `${p.side === 'BUY' ? 'Bought' : 'Sold'} ${p.filledQty} ${s} at ₹${rupees(p.entryPaise)}. Stop ₹${rupees(p.stopPaise)}, target ₹${rupees(p.targetPaise)}`);
+        return this.say('EXECUTOR', 'ok', `${p.side === 'BUY' ? 'Bought' : 'Sold'} ${p.filledQty} ${s} at ${formatRupees(p.entryPaise)}. Stop ${formatRupees(p.stopPaise)}, target ${formatRupees(p.targetPaise)}`);
       }
       case 'NOT_FILLED':
         this.say('EXECUTOR', 'blocked', `${s} entry was not filled`);
@@ -253,8 +252,8 @@ export class Engine {
       case 'CLOSED': {
         const { gross, charges, net } = pnlOf(p, fillsOf(this.d.store.ordersFor(p.id)), 0, this.d.cfg().charges);
         this.d.store.savePosition({ ...p, gross, charges, net });
-        this.say('EXECUTOR', 'ok', `Closed ${s} at ₹${rupees(p.exitPaise!)}`);
-        this.say('EQUITY', 'ok', `${s} result: net ${net < 0 ? '−' : ''}₹${rupees(Math.abs(net))} after ₹${rupees(charges)} charges`);
+        this.say('EXECUTOR', 'ok', `Closed ${s} at ${formatRupees(p.exitPaise!)}`);
+        this.say('EQUITY', 'ok', `${s} result: net ${formatRupees(net)} after ${formatRupees(charges)} charges`);
         return this.journal({
           kind: 'EXITED', underlying: p.underlying, symbol: s, signal: p.direction, code: p.exitReason, qty: p.filledQty, entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise,
           exit: p.exitPaise, gross, charges, net, positionId: p.id,

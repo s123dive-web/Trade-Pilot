@@ -1,0 +1,89 @@
+import type { ReactNode } from 'react';
+import type { Tone } from '../../server/api-types.ts';
+import { formatRupees } from '../../core/money.ts';
+
+const ICONS = {
+  today: 'M4 19V10M10 19V5M16 19v-7M22 19H2',
+  journal: 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h3',
+  results: 'M3 17l6-6 4 4 8-9M15 6h6v6',
+  connect: 'M9 15l6-6M8 11l-2 2a4 4 0 006 6l2-2M16 13l2-2a4 4 0 00-6-6l-2 2',
+  settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
+  warn: 'M12 4l9 16H3zM12 10v4M12 17v.5',
+  info: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v5M12 8v.5',
+  stop: 'M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 8v5M12 16v.5',
+  check: 'M5 12l5 5 9-10',
+  cross: 'M6 6l12 12M18 6L6 18',
+  up: 'M12 19V5M6 11l6-6 6 6',
+  down: 'M12 5v14M6 13l6 6 6-6',
+  dash: 'M6 12h12',
+} as const;
+export type IconName = keyof typeof ICONS;
+export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+/** Profit or loss: arrow, sign and colour together, so colour is never the only signal. */
+export function Money({ paise, signed = false }: { paise: number; signed?: boolean }) {
+  if (!signed) return <span className="num">{formatRupees(paise)}</span>;
+  const tone = paise > 0 ? 'good' : paise < 0 ? 'bad' : 'flat';
+  return (
+    <span className={`num money ${tone}`}>
+      <Icon name={paise > 0 ? 'up' : paise < 0 ? 'down' : 'dash'} size={14} />
+      {paise > 0 ? '+' : ''}
+      {formatRupees(paise)}
+    </span>
+  );
+}
+
+export function Banner({ tone, title, children, action }: { tone: Tone; title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className={`banner ${tone}`} role={tone === 'bad' ? 'alert' : 'status'}>
+      <Icon name={tone === 'info' ? 'info' : tone === 'warn' ? 'warn' : 'stop'} />
+      <div>
+        <strong>{title}</strong>
+        {children && <p>{children}</p>}
+        {action}
+      </div>
+    </div>
+  );
+}
+
+export function Loading({ what }: { what: string }) {
+  return (
+    <div className="loading" role="status" aria-label={`Loading ${what}`}>
+      <span /> <span /> <span />
+    </div>
+  );
+}
+export function Failed({ error, retry }: { error: string; retry: () => void }) {
+  return (
+    <Banner tone="bad" title="This page did not load" action={<button onClick={retry}>Try again</button>}>
+      {error}
+    </Banner>
+  );
+}
+export function Empty({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="empty">
+      <strong>{title}</strong>
+      <p>{children}</p>
+    </div>
+  );
+}
+export function Card({ title, note, children, id }: { title?: string; note?: ReactNode; children: ReactNode; id?: string }) {
+  return (
+    <section className="card" id={id}>
+      {title && (
+        <header>
+          <h2>{title}</h2>
+          {note && <span className="note">{note}</span>}
+        </header>
+      )}
+      {children}
+    </section>
+  );
+}

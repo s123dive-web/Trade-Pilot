@@ -1,0 +1,156 @@
+// P3: every screen and every state at 360 x 800, on the real server with made-up sample data.
+import { expect, test } from '@playwright/test';
+import type { AppState, Condition } from '../../server/api-types.ts';
+import { testServer } from '../fixtures/server.ts';
+import { logIn, noSideScroll, patchState, shot } from './helpers.ts';
+
+let server: Awaited<ReturnType<typeof testServer>>;
+let url: string;
+test.beforeEach(async () => {
+  server = await testServer({ env: { REPLAY_STEP_MS: '40' } });
+  url = await server.listen();
+});
+test.afterEach(() => server.close());
+
+const playAll = async (page: import('@playwright/test').Page) => {
+  await page.getByRole('button', { name: 'Play the 3 sample days' }).click();
+  await expect(page.getByText('75 of 75 candles')).toBeVisible({ timeout: 20_000 });
+};
+
+test('login: a wrong password says so, the right one opens Today', async ({ page }) => {
+  await page.goto(url);
+  await page.getByLabel('TradePilot password').fill('wrong');
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Wrong password.');
+  await shot(page, 'login');
+  await logIn(page, url);
+  await expect(page.getByText('No candles yet')).toBeVisible();
+  await shot(page, 'today-empty');
+});
+
+test('O1.3: the three sample days play end to end, and every journal row has a reason', async ({ page }) => {
+  await logIn(page, url);
+  await page.getByRole('button', { name: 'Play the 3 sample days' }).click();
+  await expect(page.locator('.trades li.open')).toBeVisible({ timeout: 20_000 });
+  await shot(page, 'today-in-trade');
+  await expect(page.getByText('75 of 75 candles')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.trades li')).toHaveCount(3);
+  await expect(page.locator('.agents li')).toHaveCount(7);
+  await expect(page.getByText('Made-up sample data').first()).toBeVisible();
+  await shot(page, 'today-replay-done', true);
+
+  await page.getByRole('link', { name: 'Journal' }).click();
+  const rows = page.locator('.journal > li');
+  await expect(rows.first()).toBeVisible();
+  const reasons = await rows.locator('> p:first-of-type').allTextContents();
+  expect(reasons).toHaveLength(await rows.count());
+  for (const r of reasons) expect(r.length).toBeGreaterThan(20);
+  await rows.last().getByText('Numbers and gates').click();
+  await shot(page, 'journal', true);
+  await page.getByLabel('Day').selectOption('2026-12-22');
+  await expect(rows).toHaveCount(2);
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download CSV' }).click()]);
+  expect(csv.suggestedFilename()).toBe('tradepilot-journal-replay.csv');
+
+  await page.getByRole('link', { name: 'Results' }).click();
+  await expect(page.getByText('Longest losing run')).toBeVisible();
+  await expect(page.getByText('Made-up sample data').last()).toBeVisible();
+  await shot(page, 'results-replay', true);
+  await page.getByRole('button', { name: 'PAPER' }).click();
+  await expect(page.getByText('Paper results, not real')).toBeVisible();
+  await shot(page, 'results-paper-empty');
+});
+
+test('kill switch: visible on every screen, one tap on, asks before off', async ({ page }) => {
+  await logIn(page, url);
+  for (const tab of ['Journal', 'Results', 'Connect', 'Settings', 'Today']) {
+    await page.getByRole('link', { name: tab }).click();
+    await expect(page.getByRole('button', { name: 'Kill switch' })).toBeInViewport();
+    await expect(page.locator('.badge')).toBeInViewport();
+    await noSideScroll(page);
+  }
+  await page.getByRole('button', { name: 'Kill switch' }).click();
+  await expect(page.getByRole('alert')).toContainText('Kill switch on');
+  await shot(page, 'state-kill-switch-on');
+  await page.getByRole('button', { name: 'Kill switch is ON' }).click();
+  await page.getByRole('button', { name: 'Keep it on' }).click();
+  expect(server.rt.state().kill.on).toBe(true);
+  await page.getByRole('button', { name: 'Kill switch is ON' }).click();
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await expect(page.getByRole('button', { name: 'Kill switch', exact: true })).toBeVisible();
+  expect(server.rt.state().kill.on).toBe(false);
+});
+
+test('Settings: a bad value is explained next to its field, a good one is saved, PAPER and LIVE stay off', async ({ page }) => {
+  await logIn(page, url);
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await shot(page, 'settings', true);
+  const paper = page.locator('.card', { hasText: 'PAPER limits' });
+  await paper.getByText('Show and change').click();
+  await paper.getByLabel('Risk per trade').fill('500');
+  await paper.getByRole('button', { name: 'Save' }).click();
+  await expect(paper.getByText('Enter 100 or less')).toBeVisible();
+  await paper.getByLabel('Risk per trade').scrollIntoViewIfNeeded();
+  await shot(page, 'settings-error');
+  await paper.getByLabel('Risk per trade').fill('1');
+  await paper.getByRole('button', { name: 'Save' }).click();
+  await expect(paper.getByText('Saved', { exact: true })).toBeVisible();
+  expect(server.rt.getSettings().paper.risk_per_trade_pct).toBe(1);
+  await expect(page.getByRole('button', { name: 'LIVE, locked' })).toBeDisabled();
+  await page.getByRole('button', { name: 'PAPER', exact: true }).click();
+  await expect(page.getByText('config/charges.json is not filled in')).toBeVisible();
+  await expect(page.locator('.badge')).toHaveText('REPLAY');
+});
+
+test('Connect shows what is missing', async ({ page }) => {
+  await logIn(page, url);
+  await page.getByRole('link', { name: 'Connect' }).click();
+  await expect(page.getByText('Fill config/charges.json')).toBeVisible();
+  await shot(page, 'connect-not-ready', true);
+});
+
+test('loading, error and lost connection states', async ({ page }) => {
+  await logIn(page, url);
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/api/journal?*', async (route) => {
+    await gate.promise;
+    await route.abort();
+  });
+  await page.getByRole('link', { name: 'Journal' }).click();
+  await expect(page.getByLabel('Loading the journal')).toBeVisible();
+  await shot(page, 'state-loading');
+  gate.resolve();
+  await expect(page.getByRole('alert')).toContainText('The server did not answer');
+  await shot(page, 'state-error');
+  await page.unrouteAll();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('No rows yet')).toBeVisible();
+  await shot(page, 'journal-empty');
+
+  await server.app.close();
+  await expect(page.getByText('Connection to the server lost')).toBeVisible();
+  await shot(page, 'state-connection-lost');
+});
+
+const banner = (c: Condition) => (s: AppState): AppState => ({ ...s, mode: 'PAPER', label: 'Paper results, not real', period: 'Today', replay: null, conditions: [c] });
+const STATES: [string, Condition][] = [
+  ['state-needs-login', { id: 'NEEDS_LOGIN', tone: 'warn', title: 'Log in to Zerodha to start today', next: 'The session ends at 06:00 every day.', goTo: 'connect' }],
+  ['state-market-closed', { id: 'MARKET_CLOSED', tone: 'info', title: 'The market is closed', next: 'Trading hours are 09:15 to 15:30 IST on trading days.' }],
+  ['state-data-stale', { id: 'DATA_STALE', tone: 'warn', title: 'Prices have stopped', next: 'No new trade starts until they return.' }],
+];
+for (const [name, condition] of STATES) {
+  test(`${name}: says what happened and what to do next`, async ({ page }) => {
+    await patchState(page, banner(condition));
+    await logIn(page, url);
+    await expect(page.getByText(condition.title)).toBeVisible();
+    await expect(page.getByText(condition.next)).toBeVisible();
+    await shot(page, name);
+  });
+}
+
+test('playing again starts from zero', async ({ page }) => {
+  await logIn(page, url);
+  await playAll(page);
+  await page.getByRole('button', { name: 'Play the sample days again' }).click();
+  await expect(page.locator('.trades li')).toHaveCount(0);
+});

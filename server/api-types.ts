@@ -1,0 +1,124 @@
+// The shapes the browser receives. No secrets, tokens or account IDs (S2).
+import type { GateId } from '../core/gates.ts';
+import type { Results } from '../core/results.ts';
+import type { Direction, Limits, Mode, Side, SignalConfig } from '../core/types.ts';
+import type { Agent, AgentState, JournalRow, PositionState } from '../engine/types.ts';
+
+export type { Agent, AgentState, GateId, JournalRow, Results };
+
+export type IndexName = 'NIFTY' | 'BANKNIFTY' | 'SENSEX';
+export interface Settings {
+  watchlist: { indices: IndexName[]; stocks: string[] };
+  paper: Limits;
+  /** No defaults with real money: null until the owner enters it (O3). */
+  live: { [K in keyof Limits]: number | null };
+  /** The square-off time is fixed, so it is not here. */
+  signal: Omit<SignalConfig, 'square_off'>;
+  ai: { enabled: boolean; model: string };
+  server: { static_ip: string };
+}
+/** Field name to what is wrong with it. */
+export type SettingErrors = Record<string, string>;
+
+export type Tone = 'info' | 'warn' | 'bad';
+export interface Condition {
+  id: 'KILL_ON' | 'DAY_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED';
+  tone: Tone;
+  title: string;
+  /** What to do next. */
+  next: string;
+  goTo?: 'connect' | 'settings';
+}
+
+export interface AgentView {
+  id: Agent;
+  name: string;
+  job: string;
+  state: AgentState;
+  text: string;
+  ts: number | null;
+}
+
+export interface OpenPosition {
+  id: string;
+  symbol: string;
+  direction: Direction;
+  side: Side;
+  state: PositionState;
+  qty: number;
+  entry: number;
+  stop: number;
+  target: number;
+  last: number | null;
+  gross: number;
+  charges: number;
+  net: number;
+}
+export interface ClosedPosition {
+  id: string;
+  symbol: string;
+  direction: Direction;
+  side: Side;
+  qty: number;
+  entry: number;
+  exit: number;
+  why: string;
+  net: number;
+  openedAt: number;
+  closedAt: number;
+}
+
+export interface ChartData {
+  symbol: string;
+  candles: { ts: number; open: number; high: number; low: number; close: number }[];
+  levels: { entry: number; stop: number; target: number } | null;
+  marks: { ts: number; side: Side; exit: boolean }[];
+}
+
+export interface AppState {
+  mode: Mode;
+  /** S8 label for the mode. */
+  label: string;
+  now: number;
+  /** "This replay" or "Today". Says what the four numbers cover. */
+  period: string;
+  numbers: { balance: number; trades: number; wins: number; losses: number };
+  kill: { on: boolean; why: string; ts: number };
+  conditions: Condition[];
+  agents: AgentView[];
+  open: OpenPosition[];
+  closed: ClosedPosition[];
+  feed: { id: number; ts: number; agent: Agent; text: string }[];
+  chart: ChartData | null;
+  replay: { index: number; total: number; running: boolean; day: string | null } | null;
+}
+
+export interface JournalPage {
+  mode: Mode;
+  label: string;
+  rows: JournalRow[];
+  days: string[];
+  underlyings: string[];
+}
+export interface ResultsPage {
+  paper: Results;
+  live: Results;
+  replay: Results;
+}
+
+export interface FileStatus {
+  ok: boolean;
+  text: string;
+  missing: string[];
+}
+export interface ConnectState {
+  kite: { configured: boolean; loggedIn: boolean; userMasked: string | null; expiresAt: number | null; text: string };
+  staticIp: { recorded: string; text: string };
+  charges: FileStatus;
+  holidays: FileStatus;
+  feed: { connected: boolean; text: string };
+}
+export interface ModeAnswer {
+  ok: boolean;
+  why?: string;
+}
