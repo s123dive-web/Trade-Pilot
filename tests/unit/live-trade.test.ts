@@ -27,7 +27,7 @@ describe('a LIVE trade', () => {
     expect(conditions(s)).not.toContain('MISMATCH');
     expect(s.rt.results()).toMatchObject({ live: { trades: 1 }, paper: { trades: 30 } });
     // Make it log something, then look for secrets in the log and in everything the owner can read.
-    s.kite.state.bookDown = true;
+    s.kite.state.bookTrouble = { status: 502, error_type: 'NetworkException' };
     await nextCheck(s);
     await vi.waitFor(() => expect(lines.join('')).toContain('engine LIVE timer: step failed'), WAIT);
     spy.mockRestore();

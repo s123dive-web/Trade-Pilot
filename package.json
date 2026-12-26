@@ -1,6 +1,6 @@
 {
   "name": "trade-pilot",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Personal rules-based trading app for one owner. The strategy is unproven. Not investment advice.",

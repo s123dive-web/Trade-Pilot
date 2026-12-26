@@ -15,6 +15,8 @@ import type { EngineConfig, ExitReason, OrderRecord, Position, Purpose, Store } 
 const LOOKUP_GRACE_MS = 10_000;
 const CANCEL_RETRY_MS = 5_000;
 const EXIT_RETRY_MS = 5_000;
+/** Wait after a 429 on a stop-loss order, so that a long spell of them does not use up the day's requests. */
+const STOP_RETRY_MS = 1_000;
 const MAX_STOP_FAILURES = 2;
 const MARKET_EXITS: ExitReason[] = ['KILL', 'TIME'];
 
@@ -48,6 +50,8 @@ export function limitThrough(side: Side, q: Quote, offsetPct: number, tick: numb
 
 export class Executor {
   private readonly d: ExecutorDeps;
+  /** Position ID to the time before which its stop-loss order is not asked for again. */
+  private readonly stopWait = new Map<string, number>();
 
   constructor(d: ExecutorDeps) {
     this.d = d;
@@ -191,26 +195,32 @@ export class Executor {
 
     if (stop && isOpenOrder(stop)) {
       if (stop.sendState === 'INTENT' || stop.qty - stop.filled === openQty) return null;
+      if (this.d.now() < (this.stopWait.get(p.id) ?? 0)) return null;
       await this.d.guard.before('MODIFY');
       const change = { qty: openQty + stop.filled, triggerPaise: p.stopPaise, limitPaise };
       try {
         await this.d.broker.modifyOrder(stop.orderId!, change);
       } catch (err) {
         this.d.onUpdate(p, 'NOTE', `Changing the stop-loss order failed: ${(err as Error).message}`);
-        // Refused for good: replace the order. No clear answer: the next sync reads the truth.
-        return err instanceof OrderRejected ? this.cancel(p, stop) : null;
+        // Refused for good: replace the order. Not now, or no clear answer: keep the standing order and look again at the next step.
+        if (err instanceof OrderRejected && !err.passing) return this.cancel(p, stop);
+        this.stopWait.set(p.id, this.d.now() + STOP_RETRY_MS);
+        return null;
       }
       this.d.store.saveOrder({ ...stop, ...change });
       return p;
     }
-    const failures = orders.filter((o) => o.purpose === 'STOP' && (o.sendState === 'FAILED' || o.status === 'REJECTED')).length;
+    const failures = orders.filter((o) => o.purpose === 'STOP' && !o.passing && (o.sendState === 'FAILED' || o.status === 'REJECTED')).length;
     if (failures >= MAX_STOP_FAILURES) {
       if (p.exitReason !== null) return null;
       this.d.trip('a stop-loss order could not be placed');
       return this.requestExit(p, 'NO_STOP_ORDER');
     }
+    if (this.d.now() < (this.stopWait.get(p.id) ?? 0)) return null;
     await this.submit(p, 'STOP', { side, qty: openQty, type: 'SL', triggerPaise: p.stopPaise, limitPaise });
-    return p;
+    if (!this.d.store.ordersFor(p.id).at(-1)?.passing) return p;
+    this.stopWait.set(p.id, this.d.now() + STOP_RETRY_MS);
+    return null;
   }
 
   private close(p: Position, orders: OrderRecord[]): Position {
@@ -245,8 +255,8 @@ export class Executor {
       limitPaise: spec.limitPaise ?? null, triggerPaise: spec.triggerPaise ?? null, status: null, filled: 0, avgPaise: 0,
       createdAt: this.d.now(), triggeredAt: null, cancelAskedAt: null,
     };
-    const fail = (why: string): boolean => {
-      this.d.store.saveOrder({ ...record, sendState: 'FAILED' });
+    const fail = (why: string, passing = false): boolean => {
+      this.d.store.saveOrder({ ...record, sendState: 'FAILED', ...(passing ? { passing } : {}) });
       this.d.onUpdate(p, 'NOTE', `The ${WORDS[purpose]} order was not placed: ${why}`);
       return false;
     };
@@ -271,7 +281,7 @@ export class Executor {
       const { orderId } = await this.d.broker.placeOrder(req);
       this.d.store.saveOrder({ ...record, sendState: 'SENT', orderId });
     } catch (err) {
-      if (err instanceof OrderRejected) return fail(err.message);
+      if (err instanceof OrderRejected) return fail(err.message, err.passing);
       // Timeout or unknown error: it stays INTENT, and sync() looks it up by tag. Never resend blindly.
       this.d.store.saveOrder({ ...record, unsureAt: this.d.now() });
       this.d.onUpdate(p, 'NOTE', 'No clear answer from the broker. Looking the order up by its tag.');

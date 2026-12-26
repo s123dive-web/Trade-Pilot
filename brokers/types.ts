@@ -43,7 +43,14 @@ export interface OrderChange {
 }
 
 /** The broker clearly said no. Any other error means "unknown", so look the order up by tag. */
-export class OrderRejected extends Error {}
+export class OrderRejected extends Error {
+  /** The order itself is fine, but not now: too many requests, or no login. */
+  readonly passing: boolean;
+  constructor(message: string, passing = false) {
+    super(message);
+    this.passing = passing;
+  }
+}
 
 export interface Broker {
   readonly mode: Mode;

@@ -15,7 +15,7 @@ describe('O5 reconciliation', () => {
     await vi.waitFor(() => expect(s.rt.state().closed).toMatchObject([{ why: 'TIME', qty: 32 }]), WAIT);
     expect(conditions(s)).toContain('MISMATCH');
     s.kite.state.extraPositions = [];
-    s.advance(10_000);
+    await nextCheck(s);
     await vi.waitFor(() => expect(conditions(s)).not.toContain('MISMATCH'), WAIT);
     expect(codes(s)).toEqual(['TAKEN', 'MISMATCH', 'TIME', 'MISMATCH']);
   }, 40_000);

@@ -166,7 +166,7 @@ export class KiteBroker implements Broker {
     } catch (err) {
       if (err instanceof KiteError && ['REFUSED', 'RATE', 'TOKEN'].includes(err.kind)) {
         if (err.kind === 'TOKEN') this.d.onRefused();
-        throw new OrderRejected(err.message);
+        throw new OrderRejected(err.message, err.kind !== 'REFUSED');
       }
       throw err;
     } finally {

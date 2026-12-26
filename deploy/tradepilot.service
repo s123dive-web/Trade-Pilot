@@ -1,0 +1,40 @@
+[Unit]
+Description=TradePilot
+Wants=network-online.target
+After=network-online.target time-sync.target
+
+[Service]
+User=tradepilot
+Group=tradepilot
+WorkingDirectory=/opt/tradepilot
+ExecStart=/usr/local/bin/node --dns-result-order=ipv4first --env-file=/opt/tradepilot/.env server/main.ts
+Environment=NODE_ENV=production DATA_DIR=/var/lib/tradepilot
+StateDirectory=tradepilot
+StateDirectoryMode=0700
+
+# After a crash the app rebuilds itself from the database and from Zerodha, so start it again at once.
+Restart=always
+RestartSec=3
+# Lets a request that is on its way to Zerodha finish.
+TimeoutStopSec=60
+
+# The app may write only to its data folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+UMask=0077
+# No crash dumps: they could hold the Zerodha token.
+LimitCORE=0
+# No IPv6 on purpose. Zerodha knows the server by one IPv4 address, and an order sent over IPv6 would be refused.
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

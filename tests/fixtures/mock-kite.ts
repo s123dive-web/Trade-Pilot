@@ -83,8 +83,10 @@ export async function mockKite() {
     now: () => Date.now(),
     orders: [] as MockOrder[],
     margin: 1_000_000,
-    /** Answer every read of the order book with a server error. */
-    bookDown: false,
+    /** Answer every read of the order book with this trouble. */
+    bookTrouble: null as null | { status: number; error_type: string },
+    /** The line stays open but nothing comes through, not even a heartbeat. */
+    mute: false,
     /** false: LIMIT and MARKET orders wait until a test calls fillOrder(). */
     autoFill: true,
     /** Added to what the orders say, to make the two lists disagree. */
@@ -99,6 +101,7 @@ export async function mockKite() {
   const stamp = () => `${istDate(state.now())} ${istTime(state.now())}:${String(Math.floor(state.now() / 1000) % 60).padStart(2, '0')}`;
 
   const said = (o: MockOrder) => {
+    if (state.mute) return;
     for (const ws of sockets) ws.send(JSON.stringify({ type: 'order', data: { ...o, user_id: userId } }));
   };
   const fillOrder = (o: MockOrder, qty: number, paise: number) => {
@@ -219,7 +222,7 @@ export async function mockKite() {
       if (!authorised(req)) return no(res, 403, 'TokenException', 'Incorrect api_key or access_token');
       const order = /^\/orders\/regular(?:\/(\d+))?$/.exec(url.pathname);
       if (order && req.method !== 'GET') return onOrderRequest(req, res, order[1]);
-      if (url.pathname === '/orders' && state.bookDown) return no(res, 502, 'NetworkException', 'Made-up trouble');
+      if (url.pathname === '/orders' && state.bookTrouble) return no(res, state.bookTrouble.status, state.bookTrouble.error_type, 'Made-up trouble');
       if (url.pathname === '/orders') return send(res, 200, { status: 'success', data: state.orders });
       if (url.pathname === '/portfolio/positions') return send(res, 200, { status: 'success', data: { net: positions(), day: [] } });
       if (url.pathname === '/user/margins') return send(res, 200, { status: 'success', data: { equity: { enabled: true, net: state.margin }, commodity: { enabled: false, net: 0 } } });
@@ -244,7 +247,7 @@ export async function mockKite() {
     if (q.get('api_key') !== apiKey || !accessTokens.has(q.get('access_token') ?? '')) return socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
     wss.handleUpgrade(req, socket, head, (ws) => {
       sockets.add(ws);
-      const beat = setInterval(() => ws.send(Buffer.alloc(1)), 1000);
+      const beat = setInterval(() => !state.mute && ws.send(Buffer.alloc(1)), 1000);
       ws.on('message', (m) => {
         const { a, v } = JSON.parse(String(m)) as { a: string; v: never };
         if (a === 'subscribe') for (const t of v as number[]) subscribed.set(t, 'quote');
@@ -270,7 +273,7 @@ export async function mockKite() {
       for (const t of ticks) if (t.bid && t.ask) prices.set(names.get(t.token)!, { ltp: t.ltp, bid: t.bid, ask: t.ask });
       match();
       const asked = ticks.filter((t) => subscribed.get(t.token) === 'full');
-      if (asked.length > 0) for (const ws of sockets) ws.send(frame(asked.map(packet)));
+      if (asked.length > 0 && !state.mute) for (const ws of sockets) ws.send(frame(asked.map(packet)));
     },
     drop: () => {
       for (const ws of sockets) ws.terminate();

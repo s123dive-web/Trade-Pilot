@@ -153,7 +153,7 @@ describe('O8 Explainer', () => {
     expect(withAi.days.map((d) => d.ai)).toEqual(['A short summary of the day.', 'A short summary of the day.']);
     expect(f.calls).toHaveLength(8);
     expect(without.rows.every((r) => r.aiText === null && r.reason.length > 20)).toBe(true);
-    expect(without.days).toMatchObject([{ day: '2026-12-23', ai: null }, { day: '2026-12-22', ai: null, plain: '1 signal: 1 traded, 0 skipped. 1 trade closed: 0 won, 1 lost. Net −₹334.45 after ₹34.61 charges.' }]);
+    expect(without.days).toMatchObject([{ day: '2026-12-23', ai: null }, { day: '2026-12-22', ai: null, plain: '1 signal: 1 traded, 0 skipped. 1 trade closed: 0 won, 1 lost. Net −₹453.99 after ₹154.15 charges.' }]);
     expect(withAi.state.numbers).toEqual(without.state.numbers);
     expect(without.state.agents.find((a) => a.id === 'EXPLAINER')!.state).toBe('off');
   }, 30_000);

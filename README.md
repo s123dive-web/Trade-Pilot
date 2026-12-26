@@ -30,6 +30,7 @@ Kite Connect pricing: check on developers.kite.trade.
 `npm run verify` runs typecheck, lint, unit tests, end-to-end tests at 360×800 and a secret scan. On a new machine, run `npx playwright install chromium` once first.
 
 ## Read more
+- `docs/DEPLOYMENT.md`: how to run it on a small server, back it up and what to do when something breaks
 - `docs/SPEC.md`: the full specification and every requirement ID
 - `docs/DECISIONS.md`: gaps in the spec and how they were settled
 - `docs/reports/`: what was built and proved in each phase

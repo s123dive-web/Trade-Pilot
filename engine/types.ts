@@ -64,6 +64,8 @@ export interface OrderRecord {
   filled: number;
   avgPaise: number;
   createdAt: number;
+  /** FAILED for a passing reason (429, no login), so it says nothing about the order itself. */
+  passing?: boolean;
   /** When a request ended without a clear answer. The tag lookup waits from here. */
   unsureAt?: number;
   triggeredAt: number | null;

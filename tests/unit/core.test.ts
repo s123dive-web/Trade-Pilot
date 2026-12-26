@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Instrument } from '../../core/types.ts';
-import { computeCharges, grossPnl, missingCharges } from '../../core/costs.ts';
+import { computeCharges, grossPnl, missingCharges, type ChargesFile } from '../../core/costs.ts';
 import { pickOption } from '../../core/contracts.ts';
 import { rsi } from '../../core/indicators.ts';
 import { formatRupees, roundToTick, toPaise } from '../../core/money.ts';
@@ -132,6 +132,16 @@ describe('O3 sizer', () => {
   });
 });
 
+/** Made-up rates with percentage brokerage for stocks, worked out by hand below. The owner's flat fixture rates are in answer-key.test.ts. */
+const seg = { brokerage_cap_rupees: 10, stt_sell_pct: 0.02, sebi_pct: 0.0001, stamp_buy_pct: 0.002, gst_pct: 10 };
+const LOWER_OF: ChargesFile = {
+  verified_on: '2026-12-26',
+  segments: {
+    stock_intraday: { ...seg, brokerage_type: 'lower_of', brokerage_pct: 0.02, transaction_pct: { NSE: 0.002 } },
+    index_options: { ...seg, brokerage_type: 'flat', brokerage_pct: null, transaction_pct: { NFO: 0.002, BFO: 0.002 } },
+  },
+};
+
 describe('O5 cost formula (made-up rates, worked by hand)', () => {
   const orders = [
     { side: 'BUY' as const, qty: 100, pricePaise: toPaise(1000) },
@@ -139,18 +149,18 @@ describe('O5 cost formula (made-up rates, worked by hand)', () => {
   ];
   it('stocks: every component', () => {
     // Buy 1,00,000 and sell 1,01,000. Brokerage: 0.02% is over ₹20, so the ₹10 cap applies twice.
-    expect(computeCharges(orders, 'STOCK', 'NSE', fixtureRates)).toEqual({
+    expect(computeCharges(orders, 'STOCK', 'NSE', LOWER_OF)).toEqual({
       brokerage: 2000, stt: 2000, transaction: 402, sebi: 20, stamp: 200, gst: 242, total: 4864,
     });
   });
   it('brokerage takes the percentage when it is below the cap', () => {
     const small = [{ side: 'BUY' as const, qty: 1, pricePaise: toPaise(1000) }];
-    expect(computeCharges(small, 'STOCK', 'NSE', fixtureRates).brokerage).toBe(20);
-    expect(computeCharges(small, 'OPTION', 'NFO', fixtureRates).brokerage).toBe(1000);
+    expect(computeCharges(small, 'STOCK', 'NSE', LOWER_OF).brokerage).toBe(20);
+    expect(computeCharges(small, 'OPTION', 'NFO', LOWER_OF).brokerage).toBe(1000);
   });
   it('STT is on the sell side only and rounds to the rupee', () => {
-    expect(computeCharges([orders[0]!], 'STOCK', 'NSE', fixtureRates).stt).toBe(0);
-    expect(computeCharges([{ side: 'SELL', qty: 1, pricePaise: toPaise(7400) }], 'STOCK', 'NSE', fixtureRates).stt).toBe(100);
+    expect(computeCharges([orders[0]!], 'STOCK', 'NSE', LOWER_OF).stt).toBe(0);
+    expect(computeCharges([{ side: 'SELL', qty: 1, pricePaise: toPaise(7400) }], 'STOCK', 'NSE', LOWER_OF).stt).toBe(100);
   });
   it('gross P&L works for long and short', () => {
     expect(grossPnl(orders)).toBe(toPaise(1000));

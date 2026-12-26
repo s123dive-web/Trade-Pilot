@@ -7,8 +7,8 @@ Newest questions first come from the owner; the rest are choices made while buil
 |---|---|---|
 | D1 | G7 needs a quantity, but Risk Check runs before the Sizer | Risk Check calls the same sizing function to preview the quantity. Agent order and gate order stay as written. If the size is 0, G7 is marked "not checked" and the Sizer skips the trade with "size below one lot". |
 | D2 | Price of the 15:10 exit in REPLAY | Open of the 15:00 candle, the last price known for certain before 15:10. High and low of that candle are ignored. |
-| D3 | `sample-data/answer_key.json` was not supplied | Built without it. REPLAY uses made-up rates in `config/charges.replay-fixture.json`. The 5 sizing cases and the cost case are NOT VERIFIED. A test fails as soon as the file appears, so it cannot be forgotten. |
-| D4 | Run mode is GATED in the spec | The owner asked for P0 to P5 in one go, then for P6. Work stops after P6. |
+| D3 | `sample-data/answer_key.json` was not supplied at first | The owner supplied it during P7. All 5 sizing cases, the cost case and the 3 signals match without any change to `core/`. REPLAY now uses its fixture rates, so REPLAY charges are higher than in the P2 to P6 screenshots. The key gives one flat brokerage, so it is used for stocks and options alike. |
+| D4 | Run mode is GATED in the spec | The owner asked for P0 to P5 in one go, then P6, then P7. P7 is the last phase of version 1. |
 
 ## Choices made while building (owner can overrule)
 | # | Gap in the spec | Choice | Where |
@@ -48,6 +48,9 @@ Newest questions first come from the owner; the rest are choices made while buil
 | D37 | How much an exit may sell | Never more than the broker says is held, so an exit cannot open a new position. | `engine/executor.ts` |
 | D38 | What a postback or a WebSocket order update may do | Only make the app read the order book again. Its contents are never used, even with a valid checksum. The address `/kite/postback` is open to the internet, and the checksum is its only key. | `server/postback.ts` |
 | D39 | A Kite answer with status 5xx, 408 or none at all | Treated as "nobody knows": the order is looked up by its tag. A clear 4xx means it was not placed. | `brokers/kite/orders.ts` |
+| D40 | A refusal that is only about the moment: 429, or the login has just ended | It says nothing about the order itself. A stop-loss order is tried again after 1 second, a standing stop-loss order is kept, and neither counts towards the two refusals that trip the kill switch. An entry is never tried again. The 100 requests a day still apply. | `engine/executor.ts` |
+| D41 | A stop-loss request that got no answer and is not in the order book | The app looks for it for 10 seconds before it sends a new one, because two stop-loss orders could open a new position. **For those 10 seconds the trade has no stop-loss order.** | `engine/executor.ts` |
+| D42 | Server setup | systemd and Caddy on Ubuntu, IPv4 only, data in `/var/lib/tradepilot`, code owned by root. | `docs/DEPLOYMENT.md`, `deploy/` |
 
 ## Versions and docs read (U7), 26 Dec 2026
 | Library | Version | Read |
@@ -60,6 +63,7 @@ Newest questions first come from the owner; the rest are choices made while buil
 | lightweight-charts | 5.4.0 | v5 guide: `addSeries`, `createPriceLine`, `createSeriesMarkers`, time zone notes |
 | Vitest, Playwright | 5.1.2, 1.63.0 | Playwright is pinned to the browser build in the test container |
 | @anthropic-ai/sdk | 1.25.0 | TypeScript README, error classes |
+| Caddy | 2.11.9 | caddyserver.com docs: automatic HTTPS, `reverse_proxy`, `request_body`, install on Ubuntu |
 | Kite Connect v3 | docs as of today, read through Context7 because kite.trade is blocked from the build container | login flow, `redirect_params`, instruments CSV, historical candles, WebSocket modes and byte layout, error codes, rate limits. Byte layout also checked against `zerodha/kiteconnectjs` `lib/ticker.ts`. For P6: placing, changing and cancelling orders, order statuses, positions, margins, postbacks and order limits |
 
 `node:sqlite` is marked "release candidate" in the Node 26 docs, not yet stable. It was chosen because it needs no native build. All use of it is in `server/db.ts`.

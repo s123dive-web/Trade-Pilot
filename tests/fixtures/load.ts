@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import type { Candle, ExecutionConfig, GateConfig, Limits, SignalConfig } from '../../core/types.ts';
 import type { ChargesFile } from '../../core/costs.ts';
 import { toPaise } from '../../core/money.ts';
@@ -12,8 +12,12 @@ export const strategy = JSON.parse(readFileSync('config/strategy.json', 'utf8'))
 };
 export const fixtureRates = JSON.parse(readFileSync('config/charges.replay-fixture.json', 'utf8')) as ChargesFile;
 export const emptyRates = JSON.parse(readFileSync('config/charges.json', 'utf8')) as ChargesFile;
-export const ANSWER_KEY = 'sample-data/answer_key.json';
-export const hasAnswerKey = existsSync(ANSWER_KEY);
+export const answerKey = JSON.parse(readFileSync('sample-data/answer_key.json', 'utf8')) as {
+  signals: { candle_start: string; signal: string; close: number }[];
+  sizing_cases: { name: string; capital: number; risk_pct: number; entry: number; sl_pct: number; lot: number; max_pos_pct: number; expected_qty: number }[];
+  cost_fixture_rates: Record<'brokerage_flat' | 'stt_sell_pct' | 'txn_pct' | 'sebi_pct' | 'stamp_buy_pct' | 'gst_pct', number>;
+  cost_case: { buy_value: number; sell_value: number; expected: Record<string, number>; gross_pnl: number; net_pnl: number };
+};
 
 const rows = (file: string): string[][] =>
   readFileSync(file, 'utf8')

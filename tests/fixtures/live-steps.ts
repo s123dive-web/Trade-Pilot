@@ -39,3 +39,16 @@ export const nextCheck = async (s: Live) => {
 export const orders = (s: Live) => s.kite.state.orders.map((o) => `${o.order_type} ${o.transaction_type} ${o.quantity} ${o.status}`);
 export const conditions = (s: Live) => s.rt.state().conditions.map((c) => c.id);
 export const codes = (s: Live) => s.db.journal({ mode: 'LIVE' }).map((r) => r.code ?? r.kind).reverse();
+
+// ---- faults ----
+
+export const TOO_FAST = { status: 429, error_type: 'NetworkException' };
+export const NO_LOGIN = { status: 403, error_type: 'TokenException' };
+/** Trouble for the first `times` requests that match, then none. */
+export const trouble = (s: Live, times: number, what: ReturnType<Live['kite']['state']['orderTrouble']>, match: (method: string, type: string | undefined) => boolean) => {
+  let left = times;
+  s.kite.state.orderTrouble = (m, o) => (match(m, o['order_type']) && left-- > 0 ? what : null);
+};
+export const isStop = (m: string, t: string | undefined) => m === 'POST' && t === 'SL';
+export const PROTECTED = ['LIMIT BUY 32 COMPLETE', 'SL SELL 32 TRIGGER PENDING'];
+export const FLAT = ['LIMIT BUY 32 COMPLETE', 'SL SELL 32 CANCELLED', 'MARKET SELL 32 COMPLETE'];
