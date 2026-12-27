@@ -11,7 +11,7 @@ test('turn AI on in Settings, then the Journal marks AI-written text and keeps t
     },
   });
   await logIn(page, await s.listen());
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   const card = page.locator('.card', { hasText: 'AI explainer' });
   await card.getByLabel('Use AI for explanations').check();
   await card.getByRole('button', { name: 'Save' }).click();
@@ -21,10 +21,10 @@ test('turn AI on in Settings, then the Journal marks AI-written text and keeps t
   await expect(card.getByText('Saved', { exact: true })).toBeVisible();
   await card.getByRole('button', { name: 'Save' }).scrollIntoViewIfNeeded();
   await shot(page, 'settings-ai');
-  await page.getByRole('link', { name: 'Today' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
   await page.getByRole('button', { name: 'Play the 3 sample days' }).click();
   await expect(page.getByText('75 of 75 candles')).toBeVisible({ timeout: 20_000 });
-  await page.getByRole('link', { name: 'Journal' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Journal' }).click();
   await expect(page.getByText('AI-written')).toHaveCount(7);
   await expect(page.locator('.journal .plain')).toHaveCount(6);
   await shot(page, 'journal-ai', true);

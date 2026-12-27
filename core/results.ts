@@ -18,6 +18,11 @@ export interface Results {
   winRatePct: number | null;
   largestLoss: number | null;
   longestLosingRun: number;
+  /** null when there is no such trade. */
+  averageWin: number | null;
+  averageLoss: number | null;
+  /** The largest drop of the running total below its highest point so far, starting from 0. null when it never fell. */
+  deepestFall: number | null;
   curve: { ts: number; net: number }[];
 }
 
@@ -29,11 +34,16 @@ export function summarise(trades: ClosedTrade[]): Results {
   let run = 0;
   let longest = 0;
   let total = 0;
+  let peak = 0;
+  let fall = 0;
+  const mean = (nets: number[]) => (nets.length === 0 ? null : Math.round(nets.reduce((n, v) => n + v, 0) / nets.length));
   const curve: Results['curve'] = [];
   for (const t of list) {
     run = t.net < 0 ? run + 1 : 0;
     longest = Math.max(longest, run);
     total += t.net;
+    peak = Math.max(peak, total);
+    fall = Math.min(fall, total - peak);
     curve.push({ ts: t.closedAt, net: total });
   }
   return {
@@ -47,6 +57,9 @@ export function summarise(trades: ClosedTrade[]): Results {
     winRatePct: list.length === 0 ? null : (wins / list.length) * 100,
     largestLoss: worst < 0 ? worst : null,
     longestLosingRun: longest,
+    averageWin: mean(list.filter((t) => t.net > 0).map((t) => t.net)),
+    averageLoss: mean(list.filter((t) => t.net < 0).map((t) => t.net)),
+    deepestFall: fall < 0 ? fall : null,
     curve,
   };
 }

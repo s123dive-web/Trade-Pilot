@@ -23,7 +23,7 @@ export type SettingErrors = Record<string, string>;
 
 export type Tone = 'info' | 'warn' | 'bad';
 export interface Condition {
-  id: 'KILL_ON' | 'DAY_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN';
+  id: 'KILL_ON' | 'DAY_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN' | 'FEED_PROBLEM' | 'NOT_COMPARED';
   tone: Tone;
   title: string;
   /** What to do next. */
@@ -76,6 +76,16 @@ export interface ChartData {
   marks: { ts: number; side: Side; exit: boolean }[];
 }
 
+/** One watched instrument after its last finished candle. Display only. */
+export interface Watching {
+  name: string;
+  /** Start of that candle, or null before the first one. */
+  ts: number | null;
+  close: number | null;
+  lean: Direction | null;
+  text: string;
+}
+
 export interface AppState {
   mode: Mode;
   /** S8 label for the mode. */
@@ -84,6 +94,11 @@ export interface AppState {
   /** "This replay" or "Today". Says what the four numbers cover. */
   period: string;
   numbers: { balance: number; trades: number; wins: number; losses: number };
+  /** Today against the daily limits. net is realised plus open, after charges. */
+  limits: { net: number; floor: number; trades: number; maxTrades: number };
+  watching: Watching[];
+  /** Names in the owner's watchlist. */
+  watchlist: number;
   kill: { on: boolean; why: string; ts: number };
   conditions: Condition[];
   agents: AgentView[];

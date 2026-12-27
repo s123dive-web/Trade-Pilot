@@ -38,6 +38,9 @@ export const targetPct = (l: Limits, kind: TradeKind): number => (kind === 'OPTI
 export const entrySide = (kind: TradeKind, direction: Direction): Side => (kind === 'OPTION' || direction === 'LONG' ? 'BUY' : 'SELL');
 export const opposite = (side: Side): Side => (side === 'BUY' ? 'SELL' : 'BUY');
 
+/** False when a level is not a real price, or rounds to the entry price itself. Such a trade could not be protected. */
+export const usableLevels = (entryPaise: number, l: { stop: number; target: number }): boolean => l.stop > 0 && l.target > 0 && l.stop !== entryPaise && l.target !== entryPaise;
+
 export function exitLevels(entryPaise: number, side: Side, stopLossPct: number, target: number, tickPaise: number): { stop: number; target: number } {
   const sign = side === 'BUY' ? 1 : -1;
   return {

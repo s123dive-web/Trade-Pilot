@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { GATE_NAMES } from '../../../core/gates.ts';
-import { istDateTime } from '../../../core/time.ts';
+import { dayWords, shortTime } from '../../../core/time.ts';
 import type { JournalPage, JournalRow } from '../../../server/api-types.ts';
 import { useApi } from '../api.ts';
 import { Card, Empty, Failed, Icon, Loading, Money, type IconName } from '../ui.tsx';
@@ -13,10 +13,17 @@ const KINDS: Record<JournalRow['kind'], [string, IconName]> = {
   SYSTEM: ['System', 'info'],
 };
 
+const SHOW = [['', 'All'], ['trades', 'Trades'], ['skipped', 'Skipped']] as const;
+/** Enough for a busy day. Older rows are one tap away. */
+const PAGE = 40;
+
 export function Journal({ version, mode }: { version: number; mode: string }) {
   const [day, setDay] = useState('');
   const [instrument, setInstrument] = useState('');
-  const query = new URLSearchParams({ ...(day && { day }), ...(instrument && { instrument }) }).toString();
+  const [show, setShow] = useState<(typeof SHOW)[number][0]>('');
+  const [count, setCount] = useState(PAGE);
+  const filtered = day !== '' || instrument !== '' || show !== '';
+  const query = new URLSearchParams({ ...(show && { show }), ...(day && { day }), ...(instrument && { instrument }) }).toString();
   const { data, error, loading, reload } = useApi<JournalPage>(`/api/journal?${query}`);
   useEffect(() => {
     reload();
@@ -26,12 +33,15 @@ export function Journal({ version, mode }: { version: number; mode: string }) {
     <>
       <h1>Journal</h1>
       <p className="caption">Every decision, taken or skipped, with its reason. {data?.label}.</p>
+      <div className="tabs" role="group" aria-label="Show">
+        {SHOW.map(([id, word]) => <button key={word} aria-pressed={id === show} onClick={() => setShow(id)}>{word}</button>)}
+      </div>
       <div className="filters">
         <label>
           Day
           <select value={day} onChange={(e) => setDay(e.target.value)}>
             <option value="">All days</option>
-            {data?.days.map((d) => <option key={d}>{d}</option>)}
+            {data?.days.map((d) => <option key={d} value={d}>{dayWords(d)}</option>)}
           </select>
         </label>
         <label>
@@ -42,23 +52,24 @@ export function Journal({ version, mode }: { version: number; mode: string }) {
           </select>
         </label>
       </div>
-      <a className="button main" href={`/api/journal.csv?${query}`} download>Download CSV</a>
       {error && <Failed error={error} retry={reload} />}
       {loading && <Loading what="the journal" />}
       {data?.rows.length === 0 && (
         <Card>
-          <Empty title={day || instrument ? 'No rows for this filter' : 'No rows yet'}>{day || instrument ? 'Choose another day or instrument.' : 'The first signal, taken or skipped, writes the first row.'}</Empty>
+          <Empty title={filtered ? 'No rows for this filter' : 'No rows yet'} action={filtered ? <button onClick={() => { setDay(''); setInstrument(''); setShow(''); }}>Show all rows</button> : <a className="button" href="#today">Open Today</a>}>{filtered ? 'Nothing in the journal matches.' : 'The first signal, taken or skipped, writes the first row.'}</Empty>
         </Card>
       )}
       {data?.summaries[0] && !instrument && (
-        <Card title={`${data.summaries[0].day} in short`} note={data.summaries[0].ai ? <span className="ai">AI-written</span> : null}>
+        <Card title={`${dayWords(data.summaries[0].day)} in short`} note={data.summaries[0].ai ? <span className="ai">AI-written</span> : null}>
           {data.summaries[0].ai && <p>{data.summaries[0].ai}</p>}
           <p className={data.summaries[0].ai ? 'plain' : ''}>{data.summaries[0].plain}</p>
         </Card>
       )}
       <ul className="journal">
-        {data?.rows.map((r) => <Row key={r.id} r={r} />)}
+        {data?.rows.slice(0, count).map((r) => <Row key={r.id} r={r} />)}
       </ul>
+      {data && data.rows.length > count && <button onClick={() => setCount(count + PAGE)}>Show {Math.min(PAGE, data.rows.length - count)} older rows</button>}
+      {data && data.rows.length > 0 && <a className="button" href={`/api/journal.csv?${query}`} download>Download these {data.rows.length} rows as CSV</a>}
     </>
   );
 }
@@ -72,7 +83,7 @@ function Row({ r }: { r: JournalRow }) {
     <li className={`card ${r.kind.toLowerCase()}`}>
       <div className="line">
         <strong><Icon name={icon} size={16} />{word}{r.symbol || r.underlying ? ` · ${r.symbol ?? r.underlying}` : ''}</strong>
-        <time>{istDateTime(r.ts)}</time>
+        <time>{shortTime(r.ts)}</time>
       </div>
       {r.aiText && <p>{r.aiText} <span className="ai">AI-written</span></p>}
       <p className={r.aiText ? 'plain' : ''}>{r.reason}</p>

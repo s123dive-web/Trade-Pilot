@@ -126,11 +126,15 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
     return { ok: true };
   });
 
+  const SHOW: Record<string, string[]> = { trades: ['TAKEN', 'EXITED', 'NOT_FILLED'], skipped: ['SKIPPED'] };
   const journalPage = (query: unknown): JournalPage => {
     const { mode, label } = rt.currentMode();
     const day = str(field(query, 'day'));
     const facets = rt.db.journalFacets(mode);
-    return { mode, label, rows: rt.db.journal({ mode, day, underlying: str(field(query, 'instrument')) }), ...facets, summaries: rt.summaries(mode, facets.days.filter((d) => !day || d === day)) };
+    const show = str(field(query, 'show')) ?? '';
+    const kinds = Object.hasOwn(SHOW, show) ? SHOW[show]! : null;
+    const rows = rt.db.journal({ mode, day, underlying: str(field(query, 'instrument')) }).filter((r) => !kinds || kinds.includes(r.kind));
+    return { mode, label, rows, ...facets, summaries: rt.summaries(mode, facets.days.filter((d) => !day || d === day)) };
   };
   app.get('/api/journal', async (req) => journalPage(req.query));
   app.get('/api/journal.csv', async (req, reply) => {

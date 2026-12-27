@@ -14,7 +14,7 @@ Newest questions first come from the owner; the rest are choices made while buil
 | # | Gap in the spec | Choice | Where |
 |---|---|---|---|
 | D5 | The SL (stop-loss limit) order needs a limit price; the spec gives only the trigger | Limit sits beyond the trigger by 5% for options, 0.5% for stocks. Too tight and a fast move skips the stop; too wide and the fill can be worse. Confirmed by the owner. | `config/strategy.json` |
-| D6 | A stop-loss that triggers but does not fill | After 30 seconds the app cancels it, confirms, then exits with a LIMIT order at the current price, repeated every 30 seconds until flat. | `engine/executor.ts` |
+| D6 | A stop-loss that triggers but does not fill | After 30 seconds the app cancels it, confirms, then exits with a LIMIT order at the current price. That order is replaced every 30 seconds until flat, sooner if the price leaves it behind (D45). | `engine/executor.ts` |
 | D7 | Order type for target, opposite-signal and daily-loss exits | LIMIT, priced like an entry (0.1% through the best price). O6 allows MARKET only for the kill switch and 15:10. | `engine/executor.ts` |
 | D8 | O6: crossing 100 order requests a day trips the kill switch, but the kill switch must still exit | Cancels, stop-losses and exits are always allowed. Only new entries are refused past the cap. | `engine/order-guard.ts` |
 | D9 | "At most 1 order request per second" | The app waits its turn, so it never crosses the limit by itself. A request that would still cross it trips the kill switch. | `engine/order-guard.ts` |
@@ -52,6 +52,13 @@ Newest questions first come from the owner; the rest are choices made while buil
 | D41 | A stop-loss request that got no answer and is not in the order book | The app looks for it for 10 seconds before it sends a new one, because two stop-loss orders could open a new position. **For those 10 seconds the trade has no stop-loss order.** | `engine/executor.ts` |
 | D42 | Server setup | systemd and Caddy on Ubuntu, IPv4 only, data in `/var/lib/tradepilot`, code owned by root. | `docs/DEPLOYMENT.md`, `deploy/` |
 | D43 | `config/charges.json` and `config/holidays.json` | Filled in at the owner's request on 26 Dec 2026 from zerodha.com/charges, NSE circulars CMTR/78111 and FAOP/78112, and BSE notice 20261222-8. The three holiday lists agree. Left out: the NSE investor protection fee, ₹0.01 a crore, which is far below a paisa per trade. The last days of 2026 stay unknown, because only the 2027 lists were compared. Tests use empty copies in `tests/fixtures/empty/`. | `config/` |
+| D44 | An exit is due, but the last price is older than the G9 limit | The stop-loss order stays until a fresh price arrives. Before, it was cancelled for a LIMIT exit at an old price, which could leave the trade with neither. Exits at market (kill switch, 15:10, day loss) do not wait. | `engine/executor.ts` |
+| D45 | An exit LIMIT order that the best price has moved past | Replaced after 5 seconds instead of 30, because the stop-loss is already cancelled by then. A price that keeps running can use up the 100 requests a day; that trips the kill switch, which exits at market. | `engine/executor.ts` |
+| D46 | A stop-loss or target that rounds to zero or to the entry price | No trade, with the reason. Settings accept at most 90% for a stop-loss and for a stock target. | `core/sizing.ts`, `server/settings.ts` |
+| D47 | Which strike for an index | Needs a fresh index price, checked like G9. An old one could pick the wrong strike. | `engine/engine.ts` |
+| D48 | A fault in one trade | It is logged, and the other trades and the later timer steps still run. Before, one fault could stop the kill switch or 15:10 from closing the rest. | `engine/engine.ts` |
+| D49 | Prices that never started, and a LIVE comparison with Zerodha that is overdue | Each is a banner on every screen. | `server/runtime.ts` |
+| D50 | Screens | Today starts with what is happening now and the next step. "Watching" says which rule is not met. It shows the rules and is not a forecast. Connect leads from login to starting PAPER. Settings accept `2,00,000`, and text that is not a number is refused instead of emptying the field. A saved setting can be undone. Two columns from 700 px, screens at the left edge from 1024 px. | `web/src/` |
 
 ## Versions and docs read (U7), 26 Dec 2026
 | Library | Version | Read |

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { formatRupees } from '../../../core/money.ts';
 import type { Mode } from '../../../core/types.ts';
 import type { AiInfo, IndexName, LiveInfo, SettingErrors, Settings } from '../../../server/api-types.ts';
 import { api, ApiError, useApi } from '../api.ts';
@@ -30,7 +31,15 @@ const SIGNAL: [keyof Settings['signal'], string][] = [
   ['entry_from', 'First entry (IST)'],
   ['entry_to', 'Last entry (IST)'],
 ];
-export function SettingsScreen({ mode }: { mode: Mode }) {
+/** What the limits mean in rupees, so a percentage is never a surprise. */
+function limitsInShort(v: Settings['live']): string | null {
+  const { capital_rupees: capital, risk_per_trade_pct: risk, max_daily_loss_pct: day, max_position_pct: size } = v;
+  if (capital === null || risk === null || day === null || size === null) return null;
+  const of = (pct: number) => formatRupees(capital * pct, 0);
+  return `With ${formatRupees(capital * 100, 0)}: each trade risks about ${of(risk)}, one position is ${of(size)} at most, and everything closes when the day is down ${of(day)}. A price that jumps past the stop-loss can lose more.`;
+}
+
+export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () => void }) {
   const { data, error, loading, reload, set } = useApi<Settings>('/api/settings');
   return (
     <>
@@ -41,15 +50,16 @@ export function SettingsScreen({ mode }: { mode: Mode }) {
         <>
           <ModeCard mode={mode} />
           <Watchlist value={data.watchlist} onSaved={set} />
-          <NumbersCard title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} />
+          <NumbersCard title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={limitsInShort(data.paper)} />
           <NumbersCard title="Strategy values" note="Unproven. REPLAY ignores changes here" section="signal" fields={SIGNAL} value={data.signal} onSaved={set}>
             <p className="caption">Every position closes at 15:10 IST. That time cannot be changed.</p>
           </NumbersCard>
           <AiCard value={data.ai} onSaved={set} />
-          <NumbersCard title="LIVE limits" note="No defaults: enter your own" section="live" fields={LIMITS} value={data.live} onSaved={set} />
+          <NumbersCard title="LIVE limits" note="No defaults: enter your own" section="live" fields={LIMITS} value={data.live} onSaved={set} short={limitsInShort(data.live) ?? 'Not filled in yet. LIVE stays locked until every field has a value.'} />
           <LiveSwitch mode={mode} />
         </>
       )}
+      <LogOut onDone={onLogOut} />
     </>
   );
 }
@@ -76,6 +86,17 @@ function ModeCard({ mode }: { mode: Mode }) {
       </div>
       <p className="caption">REPLAY plays made-up sample candles. PAPER uses live prices and virtual money. LIVE uses real money and is switched on at the bottom of this screen.</p>
       {problem && <Banner tone="warn" title="The mode did not change">{problem}</Banner>}
+    </Card>
+  );
+}
+
+function LogOut({ onDone }: { onDone: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <Card title="This device">
+      <p className="caption">Logging out here does not stop trading. The kill switch does.</p>
+      <button onClick={() => void api('/api/logout', 'POST').then(onDone, (err: Error) => setProblem(err.message))}>Log out of TradePilot</button>
+      {problem && <p className="problem" role="alert">{problem}</p>}
     </Card>
   );
 }
@@ -142,18 +163,23 @@ function LiveSwitch({ mode }: { mode: Mode }) {
 
 type Saved = (s: Settings) => void;
 
-function useSave(section: keyof Settings, onSaved: Saved) {
+/** before: the saved values, for Undo. show: puts values back into the form. */
+function useSave(section: keyof Settings, onSaved: Saved, before: unknown, show: (values: never) => void) {
+  const [undoTo, setUndoTo] = useState<{ values: unknown } | null>(null);
   const [errors, setErrors] = useState<SettingErrors>({});
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const save = async (values: unknown) => {
+  const save = async (values: unknown, undoing = false) => {
     setBusy(true);
     setNote(null);
+    setUndoTo(null);
     setErrors({});
     try {
       const r = await api<{ settings: Settings }>('/api/settings', 'PUT', { section, values });
       onSaved(r.settings);
-      setNote('Saved');
+      setNote(undoing ? 'Put back' : 'Saved');
+      if (undoing) show(values as never);
+      else setUndoTo({ values: before });
     } catch (err) {
       const said = err instanceof ApiError ? (err.body as { errors?: SettingErrors } | null)?.errors : undefined;
       setErrors(said ?? {});
@@ -161,27 +187,40 @@ function useSave(section: keyof Settings, onSaved: Saved) {
     }
     setBusy(false);
   };
-  return { errors, note, busy, save, touched: () => setNote(null) };
+  const touched = () => {
+    setNote(null);
+    setUndoTo(null);
+  };
+  return { errors, note, busy, save, touched, undo: undoTo && (() => void save(undoTo.values, true)) };
 }
 
-function SaveBar({ s, onSave }: { s: ReturnType<typeof useSave>; onSave: () => void }) {
+function SaveBar({ s, what, onSave }: { s: ReturnType<typeof useSave>; what: string; onSave: () => void }) {
   return (
     <div className="save">
-      <button disabled={s.busy} onClick={onSave}>{s.busy ? 'Saving…' : 'Save'}</button>
+      <button disabled={s.busy} onClick={onSave}>{s.busy ? 'Saving…' : `Save ${what}`}</button>
       {s.note && <span role="status">{s.note}</span>}
+      {s.undo && <button className="plain-button" onClick={s.undo}>Undo</button>}
     </div>
   );
 }
 
+/** "2,00,000", "₹500" and "2%" are numbers too. Text that is not a number goes to the server as it is, which refuses it. As null it would empty a LIVE limit. */
+function readNumber(text: string): number | string | null {
+  const clean = text.replace(/[₹%,\s]/g, '');
+  if (clean === '') return text.trim() === '' ? null : text;
+  return Number.isNaN(Number(clean)) ? text : Number(clean);
+}
+
 function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
-  title: string; note: string; section: S; fields: [keyof Settings[S] & string, string][]; value: Settings[S]; onSaved: Saved; children?: ReactNode;
+  title: string; note: string; section: S; fields: [keyof Settings[S] & string, string][]; value: Settings[S]; onSaved: Saved; short?: string | null; children?: ReactNode;
 }) {
-  const asText = () => Object.fromEntries(p.fields.map(([k]) => [k, p.value[k] === null ? '' : String(p.value[k])]));
-  const [form, setForm] = useState<Record<string, string>>(asText);
-  const s = useSave(p.section, p.onSaved);
-  const values = () => Object.fromEntries(p.fields.map(([k]) => [k, k.startsWith('entry_') ? form[k] : form[k]!.trim() === '' ? null : Number(form[k])]));
+  const asText = (v: Settings[S]): Record<string, string> => Object.fromEntries(p.fields.map(([k]) => [k, v[k] === null ? '' : String(v[k])]));
+  const [form, setForm] = useState(() => asText(p.value));
+  const s = useSave(p.section, p.onSaved, p.value, (v: Settings[S]) => setForm(asText(v)));
+  const values = () => Object.fromEntries(p.fields.map(([k]) => [k, k.startsWith('entry_') ? form[k] : readNumber(form[k]!)]));
   return (
     <Card title={p.title} note={p.note}>
+      {p.short && <p className="caption">{p.short}</p>}
       <details>
         <summary>Show and change</summary>
         <div className="fields">
@@ -200,7 +239,7 @@ function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
           ))}
         </div>
         {p.children}
-        <SaveBar s={s} onSave={() => void s.save(values())} />
+        <SaveBar s={s} what={p.title} onSave={() => void s.save(values())} />
       </details>
     </Card>
   );
@@ -209,7 +248,7 @@ function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
 function AiCard({ value, onSaved }: { value: Settings['ai']; onSaved: Saved }) {
   const [form, setForm] = useState(value);
   const info = useApi<AiInfo>('/api/ai');
-  const s = useSave('ai', onSaved);
+  const s = useSave('ai', onSaved, value, (v: Settings['ai']) => setForm(v));
   const models = info.data?.models ?? [];
   // A saved model stays in the list even when the list did not load.
   const list = form.model && !models.some((m) => m.id === form.model) ? [{ id: form.model, name: form.model }, ...models] : models;
@@ -233,7 +272,7 @@ function AiCard({ value, onSaved }: { value: Settings['ai']; onSaved: Saved }) {
             {s.errors['model'] && <span className="problem">{s.errors['model']}</span>}
           </label>
           <p className="caption">{info.data.used} of {info.data.ceiling} AI calls used today. At the ceiling it stops until tomorrow. Your AI provider charges for each call.</p>
-          <SaveBar s={s} onSave={() => void s.save(form)} />
+          <SaveBar s={s} what="AI choice" onSave={() => void s.save(form)} />
         </>
       )}
     </Card>
@@ -243,7 +282,10 @@ function AiCard({ value, onSaved }: { value: Settings['ai']; onSaved: Saved }) {
 function Watchlist({ value, onSaved }: { value: Settings['watchlist']; onSaved: Saved }) {
   const [indices, setIndices] = useState<IndexName[]>(value.indices);
   const [stocks, setStocks] = useState(value.stocks.join(', '));
-  const s = useSave('watchlist', onSaved);
+  const s = useSave('watchlist', onSaved, value, (v: Settings['watchlist']) => {
+    setIndices(v.indices);
+    setStocks(v.stocks.join(', '));
+  });
   return (
     <Card title="Watchlist" note="Used by PAPER and LIVE">
       <fieldset>
@@ -261,7 +303,7 @@ function Watchlist({ value, onSaved }: { value: Settings['watchlist']; onSaved: 
         <textarea rows={2} value={stocks} aria-invalid={'stocks' in s.errors} onChange={(e) => setStocks(e.target.value)} />
         {s.errors['stocks'] && <span className="problem">{s.errors['stocks']}</span>}
       </label>
-      <SaveBar s={s} onSave={() => void s.save({ indices, stocks: stocks.toUpperCase().split(/[\s,]+/).filter(Boolean) })} />
+      <SaveBar s={s} what="watchlist" onSave={() => void s.save({ indices, stocks: stocks.toUpperCase().split(/[\s,]+/).filter(Boolean) })} />
     </Card>
   );
 }

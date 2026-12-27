@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatRupees } from '../../core/money.ts';
-import { istDateTime } from '../../core/time.ts';
+import { shortTime } from '../../core/time.ts';
 import type { Results } from '../../server/api-types.ts';
 
 const W = 320;
@@ -24,7 +24,7 @@ export function Curve({ points }: { points: Results['curve'] }) {
   return (
     <figure className="curve">
       <figcaption>
-        {seen ? (at === 0 ? 'Start: ₹0.00' : `Trade ${at}, ${istDateTime(seen.ts)}: ${formatRupees(seen.net)}`) : `Net result after each trade, from ${formatRupees(lo, 0)} to ${formatRupees(hi, 0)}`}
+        {seen ? (at === 0 ? 'Start: ₹0.00' : `Trade ${at}, ${shortTime(seen.ts)}: ${formatRupees(seen.net)}`) : `Net result after each trade, from ${formatRupees(lo, 0)} to ${formatRupees(hi, 0)}`}
       </figcaption>
       <svg
         viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Net result after each closed trade. The table below has the same numbers."
@@ -47,7 +47,7 @@ export function Curve({ points }: { points: Results['curve'] }) {
           </thead>
           <tbody>
             {points.map((p, i) => (
-              <tr key={i}><td>{i + 1}</td><td>{istDateTime(p.ts)}</td><td className="num">{formatRupees(p.net)}</td></tr>
+              <tr key={i}><td>{i + 1}</td><td>{shortTime(p.ts)}</td><td className="num">{formatRupees(p.net)}</td></tr>
             ))}
           </tbody>
         </table>

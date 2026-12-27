@@ -115,8 +115,8 @@ export class Executor {
       case 'OPEN': {
         if (fills.open <= 0) return this.close(p, orders);
         if (p.exitReason !== null) {
-          // Without a price a LIMIT exit cannot be placed, so keep the stop-loss order until there is one.
-          if (!MARKET_EXITS.includes(p.exitReason) && this.exitLimit(p) === null) return this.protect(p, stop, fills.open, orders);
+          // A LIMIT exit needs a price of right now. Without one, keep the stop-loss order until there is (D44).
+          if (!MARKET_EXITS.includes(p.exitReason) && (!this.fresh(p) || this.exitLimit(p) === null)) return this.protect(p, stop, fills.open, orders);
           const next = this.save(moveTo(p, 'EXITING'));
           this.d.onUpdate(next, 'EXITING');
           return next;
@@ -133,7 +133,9 @@ export class Executor {
         const market = MARKET_EXITS.includes(p.exitReason!);
         const exit = orders.filter((o) => o.purpose === 'EXIT').at(-1);
         if (exit && isOpenOrder(exit)) {
-          const late = this.d.now() - exit.createdAt >= this.timeoutMs();
+          const age = this.d.now() - exit.createdAt;
+          // Nothing protects the position while an exit order waits, so do not leave it far from the price (D45).
+          const late = age >= this.timeoutMs() || (age >= EXIT_RETRY_MS && this.leftBehind(p, exit));
           return late || (market && exit.type !== 'MARKET') ? this.cancel(p, exit) : null;
         }
         const refused = exit && (exit.sendState === 'FAILED' || exit.status === 'REJECTED');
@@ -156,6 +158,17 @@ export class Executor {
 
   private timeoutMs(): number {
     return this.d.cfg().execution.entry_timeout_seconds * 1000;
+  }
+  private fresh(p: Position): boolean {
+    const q = this.d.quote(p.instrument.id);
+    return q !== null && this.d.now() - q.ts < this.d.cfg().gates.max_tick_age_seconds * 1000;
+  }
+  /** True when the best price has moved past the limit of this exit order, so it cannot fill where it is. */
+  private leftBehind(p: Position, exit: OrderRecord): boolean {
+    const q = this.d.quote(p.instrument.id);
+    const best = exit.side === 'SELL' ? q?.bid : q?.ask;
+    if (!best || exit.limitPaise === null || !this.fresh(p)) return false;
+    return exit.side === 'SELL' ? best < exit.limitPaise : best > exit.limitPaise;
   }
   private exitLimit(p: Position): number | null {
     const q = this.d.quote(p.instrument.id);

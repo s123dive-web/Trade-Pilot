@@ -6,7 +6,7 @@ import { dayLossFloor, runGates, type GateInput } from '../core/gates.ts';
 import { formatRupees, toPaise } from '../core/money.ts';
 import { exitedText, signalText, skippedText, takenText } from '../core/reasons.ts';
 import { scan, type ScanRow } from '../core/signals.ts';
-import { entrySide, exitLevels, opposite, sizePosition, stopPct, targetPct } from '../core/sizing.ts';
+import { entrySide, exitLevels, opposite, sizePosition, stopPct, targetPct, usableLevels } from '../core/sizing.ts';
 import { candleClose, istDate, istTime, isSquareOffTime } from '../core/time.ts';
 import type { Candle, Direction, Mode, Quote, TradeKind } from '../core/types.ts';
 import { isTerminal, type Broker } from '../brokers/types.ts';
@@ -29,9 +29,18 @@ const MISMATCH_RECHECK_MS = 10_000;
 /** Kite's lists can be a moment apart, so the banner waits for the same answer this many times. Entries are blocked from the first. */
 const CONFIRM = 3;
 const RECONCILE_STALE_MS = 3 * RECONCILE_MS;
+/** A longer pause than this between timer calls means the comparison was not running, so it starts waiting afresh. */
+const TIMER_GAP_MS = 10_000;
 const OUR_TAG = /^TP[0-9a-f]{18}$/;
 
 const signedOpen = (p: Position): number => (p.side === 'BUY' ? 1 : -1) * (p.filledQty - p.exitedQty);
+
+/** Runs every job in order, also after one has failed, and then reports the first failure. */
+async function all(jobs: (() => Promise<unknown>)[]): Promise<void> {
+  const failed: unknown[] = [];
+  for (const job of jobs) await job().catch((err: unknown) => failed.push(err));
+  if (failed.length > 0) throw failed[0];
+}
 
 export interface EngineDeps {
   mode: Mode;
@@ -58,7 +67,7 @@ export class Engine {
   private readonly agents = Object.fromEntries(AGENTS.map((a) => [a, { state: 'idle', text: 'Waiting', ts: null }])) as Record<Agent, AgentStatus>;
   /** Latest mark price per instrument, for open P&L. */
   private readonly marks = new Map<string, number>();
-  private readonly check = { next: 0, lastOk: null as number | null, count: 0, diffs: [] as Mismatch[] };
+  private readonly check = { next: 0, lastOk: null as number | null, count: 0, diffs: [] as Mismatch[], timer: -Infinity, since: 0 };
   /** Instruments with a tick job in the queue, and whether a timer or nudge job is. LIVE only: a slow broker must not build up a pile of jobs. */
   private readonly ticking = new Set<string>();
   private readonly pending = { timer: false, nudge: false };
@@ -84,7 +93,7 @@ export class Engine {
     if (!this.canReachBroker()) return Promise.resolve();
     return this.run('recover', async () => {
       const live = this.live();
-      for (const p of live) await this.advance(p);
+      await this.advanceAll(live);
       if (live.length > 0) this.say('EXECUTOR', 'ok', `Restarted. Checked ${live.length} open position${live.length === 1 ? '' : 's'} and the stop-loss orders.`);
       if (this.kill().on) await this.flatten('KILL');
       if (this.mode === 'LIVE') await this.reconcile();
@@ -112,6 +121,9 @@ export class Engine {
   }
 
   onTimer(): Promise<void> {
+    const now = this.d.now();
+    if (now - this.check.timer > TIMER_GAP_MS || !this.canReachBroker()) this.check.since = now;
+    this.check.timer = now;
     const due = this.mode === 'LIVE' && this.d.now() >= this.check.next;
     if ((!due && this.live().length === 0) || !this.canReachBroker()) return Promise.resolve();
     if (this.mode === 'LIVE') {
@@ -120,11 +132,13 @@ export class Engine {
     }
     return this.run('timer', async () => {
       this.pending.timer = false;
-      if (this.kill().on) await this.flatten('KILL');
-      if (isSquareOffTime(this.d.now(), this.d.cfg().signal.square_off)) await this.flatten('TIME');
-      for (const p of this.live()) await this.advance(p);
-      await this.checkDayLoss();
-      if (due) await this.reconcile();
+      await all([
+        async () => (this.kill().on ? this.flatten('KILL') : undefined),
+        async () => (isSquareOffTime(this.d.now(), this.d.cfg().signal.square_off) ? this.flatten('TIME') : undefined),
+        () => this.advanceAll(this.live()),
+        () => this.checkDayLoss(),
+        async () => (due ? this.reconcile() : undefined),
+      ]);
     });
   }
 
@@ -135,7 +149,7 @@ export class Engine {
     return this.run('nudge', async () => {
       this.pending.nudge = false;
       this.check.next = 0; // it may be an order the app did not place, so compare everything at the next second
-      for (const p of this.live()) await this.advance(p);
+      await this.advanceAll(this.live());
     });
   }
 
@@ -190,6 +204,10 @@ export class Engine {
   mismatches(): Mismatch[] {
     return this.check.count >= CONFIRM ? structuredClone(this.check.diffs) : [];
   }
+  /** LIVE: no comparison with the broker has worked for 3 minutes, so no new trade starts. */
+  notCompared(): boolean {
+    return this.mode === 'LIVE' && this.canReachBroker() && this.d.now() - Math.max(this.check.lastOk ?? 0, this.check.since) >= RECONCILE_STALE_MS;
+  }
   agentStatus(): Record<Agent, AgentStatus> {
     return structuredClone(this.agents);
   }
@@ -224,13 +242,17 @@ export class Engine {
 
     let instrument = watch.instrument;
     if (watch.kind === 'INDEX') {
-      const spot = this.d.market.quote(watch.instrument.id)?.ltp;
-      const pick = spot ? pickOption(this.d.market.options(), watch.underlying, direction, spot, istDate(this.d.now())) : { ok: false as const, reason: `No live price for ${watch.underlying}` };
+      // An old index price could pick the wrong strike, so it must be as fresh as G9 asks.
+      const q = await this.d.market.ensureQuote(watch.instrument);
+      const spot = q && this.d.now() - q.ts < gates.max_tick_age_seconds * 1000 ? q.ltp : null;
+      const pick = spot ? pickOption(this.d.market.options(), watch.underlying, direction, spot, istDate(this.d.now())) : { ok: false as const, reason: `No fresh price for ${watch.underlying}` };
       if (!pick.ok) return this.skip({ ...base, code: 'CONTRACT', reason: skippedText(why, 'contract choice', pick.reason) }, 'RISK', pick.reason);
       instrument = pick.contract;
     }
     const kind: TradeKind = instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK';
     const side = entrySide(kind, direction);
+    // Asked first, because the broker can take seconds to answer and the price must be fresh after that.
+    const marginAvailable = this.mode === 'LIVE' ? await this.d.broker.availableMargin().catch(() => null) : null;
     const quote = await this.d.market.ensureQuote(instrument);
     const price = quote ? (side === 'BUY' ? quote.ask : quote.bid) : null;
     const slPct = stopPct(limits, kind);
@@ -256,11 +278,15 @@ export class Engine {
       targetProfit: levels && price ? Math.abs(levels.target - price) * qty : 0,
       estimatedCharges: levels && price && qty > 0 ? computeCharges([{ side, qty, pricePaise: price }, { side: opposite(side), qty, pricePaise: levels.target }], kind, instrument.exchange, charges).total : 0,
       signalCloseTs: candleClose(row.ts), entryFrom: s.entry_from, entryTo: s.entry_to, squareOff: s.square_off,
-      marginAvailable: this.mode === 'LIVE' ? await this.d.broker.availableMargin().catch(() => null) : null, orderValue: (price ?? 0) * qty,
+      marginAvailable, orderValue: (price ?? 0) * qty,
     };
     const { results, failed } = runGates(input, gates);
     const detail = { ...base, symbol: instrument.symbol, gates: results };
     if (failed) return this.skip({ ...detail, code: failed.id, reason: skippedText(why, `gate ${failed.id}`, failed.detail) }, 'RISK', `${failed.id}: ${failed.detail}`);
+    if (levels && price && !usableLevels(price, levels)) {
+      const text = 'the stop-loss or target percentage gives no usable price for this instrument. Change it in Settings';
+      return this.skip({ ...detail, code: 'LEVELS', reason: skippedText(why, 'the price levels', text) }, 'RISK', text);
+    }
     this.say('RISK', 'ok', `${instrument.symbol}: all gates passed`);
     if (qty === 0) return this.skip({ ...detail, code: 'SIZE', reason: skippedText(why, 'the Sizer', 'size below one lot') }, 'SIZER', 'size below one lot');
     this.say('SIZER', 'ok', `${instrument.symbol}: ${qty} (limited by ${size!.limitedBy === 'RISK' ? 'risk per trade' : 'position cap'})`);
@@ -316,7 +342,11 @@ export class Engine {
   }
 
   private async flatten(reason: ExitReason): Promise<void> {
-    for (const p of this.live()) await this.advance(this.executor.requestExit(p, reason));
+    // Every position is marked first, so a fault on one can never hide the others.
+    await this.advanceAll(this.live().map((p) => this.executor.requestExit(p, reason)));
+  }
+  private advanceAll(list: Position[]): Promise<void> {
+    return all(list.map((p) => () => this.advance(p)));
   }
 
   // ---- LIVE: the broker is the source of truth (O5) ----
@@ -353,7 +383,7 @@ export class Engine {
   private async reconcile(): Promise<void> {
     this.check.next = this.d.now() + MISMATCH_RECHECK_MS; // also the wait after a failed read
     await this.findLateOrders();
-    for (const p of this.live()) await this.advance(p);
+    await this.advanceAll(this.live());
     await this.adoptOutsideFills();
     await this.cancelStrays(this.kill().on);
     const diffs = await this.compare();

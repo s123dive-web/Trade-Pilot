@@ -1,5 +1,5 @@
 // O7: the seven things that must all be true before a real order can open a trade.
-import { DAY, istDate, istDateTime, nextSixAm } from './time.ts';
+import { DAY, dayWords, istDate, istDateTime, nextSixAm } from './time.ts';
 import type { Limits } from './types.ts';
 
 export type LiveCheckId = 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6' | 'L7';
@@ -41,7 +41,7 @@ export function liveChecks(i: LiveGateInput): LiveCheck[] {
     { id: 'L1', name: 'Live trading allowed on the server', pass: i.enabled, detail: i.enabled ? 'LIVE_TRADING_ENABLED is true.' : 'LIVE_TRADING_ENABLED is not set to true on the server.' },
     {
       id: 'L2', name: `Charges checked within ${CHARGES_MAX_AGE_DAYS} days`, pass: age >= 0 && age <= CHARGES_MAX_AGE_DAYS,
-      detail: missing.length > 0 ? 'config/charges.json is not filled in.' : age < 0 ? `verified_on is ${verifiedOn}, which is in the future.` : `Checked on ${verifiedOn}, ${age} days ago.`,
+      detail: missing.length > 0 ? 'config/charges.json is not filled in.' : age < 0 ? `verified_on is ${dayWords(verifiedOn!)}, which is in the future.` : `Checked on ${dayWords(verifiedOn!)}, ${age} days ago.`,
     },
     { id: 'L3', name: 'All LIVE limits entered', pass: empty === 0, detail: empty === 0 ? 'You entered every limit.' : `${empty} of ${Object.keys(i.limits).length} are empty. Fill in LIVE limits above.` },
     {

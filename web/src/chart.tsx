@@ -2,7 +2,7 @@ import {
   CandlestickSeries, createChart, createSeriesMarkers, LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
 import { useEffect, useRef } from 'react';
-import { istDate, istDateTime, istTime } from '../../core/time.ts';
+import { istTime, shortTime } from '../../core/time.ts';
 import type { ChartData } from '../../server/api-types.ts';
 
 const seconds = (ms: number) => (ms / 1000) as UTCTimestamp;
@@ -19,8 +19,8 @@ export function CandleChart({ data }: { data: ChartData }) {
       layout: { background: { color: '#172030' }, textColor: '#a9b4c6', fontFamily: 'Inter Variable, sans-serif', fontSize: 11 },
       grid: { vertLines: { visible: false }, horzLines: { color: '#243044' } },
       rightPriceScale: { borderVisible: false },
-      timeScale: { borderVisible: false, timeVisible: true, tickMarkFormatter: (t: Time, kind: number) => (kind <= 2 ? istDate(Number(t) * 1000).slice(5) : istTime(Number(t) * 1000)) },
-      localization: { locale: 'en-IN', timeFormatter: (t: Time) => `${istDateTime(Number(t) * 1000)} IST` },
+      timeScale: { borderVisible: false, timeVisible: true, rightOffsetPixels: 48, tickMarkFormatter: (t: Time, kind: number) => (kind <= 2 ? shortTime(Number(t) * 1000).split(',')[0]! : istTime(Number(t) * 1000)) },
+      localization: { locale: 'en-IN', timeFormatter: (t: Time) => `${shortTime(Number(t) * 1000)} IST` },
       handleScroll: { vertTouchDrag: false },
     });
     // Hollow up candles and filled down candles, so the two differ without colour.
@@ -32,9 +32,14 @@ export function CandleChart({ data }: { data: ChartData }) {
     };
   }, []);
 
+  // State arrives up to 4 times a second. Drawing only on a real change keeps the owner's own zoom and scroll.
+  const shape = JSON.stringify(data);
+  const view = `${data.symbol} ${data.candles[0]?.ts} ${data.candles.length}`;
+  const shown = useRef<{ chart: IChartApi; view: string } | null>(null);
   useEffect(() => {
     const m = made.current;
     if (!m) return;
+    const data = JSON.parse(shape) as ChartData;
     m.series.setData(data.candles.map((c) => ({ time: seconds(c.ts), open: c.open / 100, high: c.high / 100, low: c.low / 100, close: c.close / 100 })));
     m.marks.setMarkers(
       data.marks.map((x) => ({ time: seconds(x.ts), position: x.side === 'BUY' ? 'belowBar' : 'aboveBar', shape: x.exit ? 'circle' : x.side === 'BUY' ? 'arrowUp' : 'arrowDown', color: '#f2b340', text: x.exit ? '' : x.side === 'BUY' ? 'Buy' : 'Sell' })),
@@ -50,6 +55,9 @@ export function CandleChart({ data }: { data: ChartData }) {
       : [];
     // Lines do not count towards the price range by themselves, so widen it to keep all three in view.
     m.series.applyOptions({
+      // In a trade the last price is in the card above, and its label here would cover the entry label.
+      lastValueVisible: l === null,
+      priceLineVisible: l === null,
       autoscaleInfoProvider: (base: () => { priceRange: { minValue: number; maxValue: number } | null } | null) => {
         const info = base();
         if (!info?.priceRange || !l) return info;
@@ -57,8 +65,9 @@ export function CandleChart({ data }: { data: ChartData }) {
         return { ...info, priceRange: { minValue: Math.min(info.priceRange.minValue, ...at), maxValue: Math.max(info.priceRange.maxValue, ...at) } };
       },
     });
-    m.chart.timeScale().fitContent();
-  }, [data]);
+    if (shown.current?.chart !== m.chart || shown.current.view !== view) m.chart.timeScale().fitContent();
+    shown.current = { chart: m.chart, view };
+  }, [shape, view]);
 
   return (
     <>

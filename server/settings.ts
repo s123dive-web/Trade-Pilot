@@ -37,6 +37,8 @@ function checkLimits(v: Record<string, unknown>, allowNull: boolean): SettingErr
     if (n === null && allowNull) continue;
     if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) errors[k] = 'Enter a number above 0';
     else if (k === 'capital_rupees' && n > 1e9) errors[k] = 'Enter ₹100 crore or less';
+    // At 100% the stop-loss, or the target of a SHORT, would sit at a price of zero (D46).
+    else if ((k.startsWith('stop_loss') || k === 'target_pct_stocks') && n > 90) errors[k] = 'Enter 90 or less';
     else if (k.includes('_pct') && !k.startsWith('target') && n > 100) errors[k] = 'Enter 100 or less';
     else if (k.startsWith('target') && n > 1000) errors[k] = 'Enter 1000 or less';
     else if (WHOLE.includes(k) && (!Number.isInteger(n) || n > 100)) errors[k] = 'Enter a whole number up to 100';

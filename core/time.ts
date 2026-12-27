@@ -18,6 +18,16 @@ export function istTime(ts: number): string {
 export function istDateTime(ts: number): string {
   return `${istDate(ts)} ${istTime(ts)}`;
 }
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** '2026-12-05' to '5 Dec 2026'. */
+export function dayWords(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return `${d} ${MONTHS[m! - 1]} ${y}`;
+}
+/** '5 Dec, 09:15' in IST. */
+export function shortTime(ts: number): string {
+  return `${dayWords(istDate(ts)).slice(0, -5)}, ${istTime(ts)}`;
+}
 /** Milliseconds since IST midnight. */
 export function istMsOfDay(ts: number): number {
   return (((ts + IST_OFFSET) % DAY) + DAY) % DAY;

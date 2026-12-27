@@ -15,7 +15,7 @@ Things only you can do. Nothing here has been tried on a real Zerodha account.
 ## First PAPER day (manual, on your real Zerodha account)
 The build was tested only against a mock Kite server written from the docs. Tick each item on a trading day and write down anything that differs.
 
-1. [ ] Before 09:15, open Connect. Charges and Holidays both say "Ready".
+1. [ ] Before 09:15, open Connect. "Charges file" and "Holidays file" both say "ready".
 2. [ ] In Settings, switch the mode to PAPER. The badge says PAPER and "Paper results, not real".
 3. [ ] Press "Log in to Zerodha". You land on Zerodha's own page (`kite.zerodha.com`). Check the address before you type anything.
 4. [ ] After login you come back to Connect. It shows the last 2 characters of your user ID and an end time of 06:00 tomorrow. The address bar no longer holds a `request_token`.

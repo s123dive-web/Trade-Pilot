@@ -1,23 +1,25 @@
 import { useEffect, useState } from 'react';
+import type { Mode } from '../../../core/types.ts';
 import type { Results, ResultsPage } from '../../../server/api-types.ts';
 import { api, useApi } from '../api.ts';
 import { Curve } from '../curve.tsx';
 import { Card, Empty, Failed, Loading, Money } from '../ui.tsx';
 
 const VIEWS = [
+  ['replay', 'REPLAY', 'Made-up sample data'],
   ['paper', 'PAPER', 'Paper results, not real'],
   ['live', 'LIVE', 'Real money'],
-  ['replay', 'REPLAY', 'Made-up sample data'],
 ] as const;
 
-export function ResultsScreen({ version }: { version: number }) {
+export function ResultsScreen({ version, mode }: { version: number; mode: Mode }) {
   const { data, error, loading, reload } = useApi<ResultsPage>('/api/results');
   const [picked, setPicked] = useState<(typeof VIEWS)[number][0] | null>(null);
   useEffect(() => {
     reload();
   }, [version, reload]);
-  // With nothing in PAPER or LIVE yet, start on the sample run.
-  const view = picked ?? (data && data.paper.trades + data.live.trades === 0 ? 'replay' : 'paper');
+  // Start on the mode that is on. If it has nothing to show, start on the first one that has.
+  const own = mode.toLowerCase() as 'replay' | 'paper' | 'live';
+  const view = picked ?? (data && data[own].trades === 0 ? ((['live', 'paper', 'replay'] as const).find((v) => data[v].trades > 0) ?? own) : own);
   // L4: the live gate asks that the owner has looked at the PAPER figures.
   const paperShown = view === 'paper' && data !== null && data.paper.trades > 0;
   useEffect(() => {
@@ -42,7 +44,7 @@ function Figures({ r, name, label }: { r: Results; name: string; label: string }
   if (r.trades === 0) {
     return (
       <Card title={name} note={label}>
-        <Empty title="No closed trades">{name === 'LIVE' ? 'Results appear after the first LIVE trade closes.' : name === 'PAPER' ? 'Results appear after the first PAPER trade closes.' : 'Play the sample days from the Today screen.'}</Empty>
+        <Empty title="No closed trades" action={name !== 'LIVE' && <a className="button" href={name === 'PAPER' ? '#connect' : '#today'}>{name === 'PAPER' ? 'Open Connect' : 'Open Today'}</a>}>{name === 'LIVE' ? 'Results appear after the first LIVE trade closes.' : name === 'PAPER' ? 'Results appear after the first PAPER trade closes.' : 'Play the sample days from the Today screen.'}</Empty>
       </Card>
     );
   }
@@ -52,8 +54,11 @@ function Figures({ r, name, label }: { r: Results; name: string; label: string }
       <Curve points={r.curve} />
       <dl className="figures">
         <div><dt>Win rate</dt><dd>{r.winRatePct?.toFixed(0)}% <small>{r.wins} won, {r.losses} lost</small></dd></div>
+        <div><dt>Average win</dt><dd>{r.averageWin === null ? 'None' : <Money paise={r.averageWin} signed />}</dd></div>
+        <div><dt>Average loss</dt><dd>{r.averageLoss === null ? 'None' : <Money paise={r.averageLoss} signed />}</dd></div>
         <div><dt>Largest loss</dt><dd>{r.largestLoss === null ? 'None' : <Money paise={r.largestLoss} signed />}</dd></div>
         <div><dt>Longest losing run</dt><dd>{r.longestLosingRun} trade{r.longestLosingRun === 1 ? '' : 's'}</dd></div>
+        <div><dt>Deepest fall from a high point</dt><dd>{r.deepestFall === null ? 'None' : <Money paise={r.deepestFall} signed />}</dd></div>
         <div><dt>Charges paid</dt><dd><Money paise={r.charges} /></dd></div>
         <div><dt>Gross, before charges</dt><dd><Money paise={r.gross} signed /></dd></div>
       </dl>

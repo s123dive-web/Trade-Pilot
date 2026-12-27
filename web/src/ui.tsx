@@ -66,11 +66,12 @@ export function Failed({ error, retry }: { error: string; retry: () => void }) {
     </Banner>
   );
 }
-export function Empty({ title, children }: { title: string; children: ReactNode }) {
+export function Empty({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
     <div className="empty">
       <strong>{title}</strong>
       <p>{children}</p>
+      {action}
     </div>
   );
 }

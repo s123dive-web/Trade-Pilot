@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AppState } from '../../server/api-types.ts';
 import { api, session, useLiveState } from './api.ts';
+import { KiteLoginButton } from './kite-login.tsx';
 import { Connect } from './screens/connect.tsx';
 import { Journal } from './screens/journal.tsx';
 import { KiteReturn } from './screens/kite-return.tsx';
@@ -38,6 +39,11 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  const mode = state?.mode;
+  useEffect(() => {
+    document.title = loggedIn && mode ? `${mode}: ${tab[0]!.toUpperCase()}${tab.slice(1)} | TradePilot` : 'TradePilot';
+  }, [loggedIn, mode, tab]);
+
   if (!loggedIn) return <Login onDone={() => setLoggedIn(true)} />;
   if (kiteReturn) return <KiteReturn onDone={backFromKite} />;
   return (
@@ -49,17 +55,18 @@ export function App() {
             These are the last numbers received. Trying again by itself. Stop-loss orders do not depend on this page.
           </Banner>
         )}
-        {state?.conditions.map((c) => (
-          <Banner key={c.id} tone={c.tone} title={c.title} action={c.goTo && c.goTo !== tab && <button onClick={() => go(c.goTo!)}>Open {c.goTo === 'connect' ? 'Connect' : 'Settings'}</button>}>
+        {/* Connect itself opens with the login, so the banner would only repeat it there. */}
+        {state?.conditions.filter((c) => !(c.id === 'NEEDS_LOGIN' && tab === 'connect')).map((c) => (
+          <Banner key={c.id} tone={c.tone} title={c.title} action={c.id === 'NEEDS_LOGIN' ? <KiteLoginButton /> : c.goTo && c.goTo !== tab && <button onClick={() => go(c.goTo!)}>Open {c.goTo === 'connect' ? 'Connect' : 'Settings'}</button>}>
             {c.next}
           </Banner>
         ))}
         {!state ? error ? <Failed error={error} retry={() => location.reload()} /> : <Loading what="the dashboard" /> : null}
         {state && tab === 'today' && <Today state={state} />}
         {state && tab === 'journal' && <Journal version={state.feed[0]?.id ?? 0} mode={state.mode} />}
-        {state && tab === 'results' && <ResultsScreen version={state.closed.length} />}
-        {state && tab === 'connect' && <Connect version={`${state.mode} ${state.feed[0]?.id} ${state.conditions.map((c) => c.id).join()}`} />}
-        {state && tab === 'settings' && <SettingsScreen mode={state.mode} />}
+        {state && tab === 'results' && <ResultsScreen version={state.closed.length} mode={state.mode} />}
+        {state && tab === 'connect' && <Connect mode={state.mode} version={`${state.mode} ${state.feed[0]?.id} ${state.conditions.map((c) => c.id).join()}`} />}
+        {state && tab === 'settings' && <SettingsScreen mode={state.mode} onLogOut={() => setLoggedIn(false)} />}
       </main>
       <nav aria-label="Screens">
         {TABS.map((t) => (

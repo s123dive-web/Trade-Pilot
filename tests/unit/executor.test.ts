@@ -47,6 +47,7 @@ describe('O6 PaperBroker', () => {
     await rig.tick(STOCK.id, 148000, 5);
     expect(only(rig).state).toBe('OPEN');
     await rig.wait(31_000);
+    await rig.tick(STOCK.id, 148000, 5); // a fresh price first (D44)
     await rig.tick(STOCK.id, 147950, 5);
     expect(only(rig)).toMatchObject({ state: 'CLOSED', exitReason: 'STOP', exitPaise: 147945 });
   });

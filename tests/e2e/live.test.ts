@@ -13,7 +13,7 @@ test.afterEach(() => p.close());
 
 test('O7: seven checks, then the phrase, then a LIVE trade, a mismatch banner, and back to PAPER', async ({ page }) => {
   await logIn(page, url);
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   const card = page.locator('#live-switch');
   await expect(card.getByText('LIVE limits above')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Switch to LIVE' })).toHaveCount(0);
@@ -26,11 +26,11 @@ test('O7: seven checks, then the phrase, then a LIVE trade, a mismatch banner, a
   await p.rt.checkIp();
   await p.zerodhaLogin();
   expect(p.rt.liveInfo().checks.filter((c) => !c.pass).map((c) => c.id)).toEqual(['L4', 'L7']);
-  await page.getByRole('link', { name: 'Results' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Results' }).click();
   await expect(page.getByText('Longest losing run')).toBeVisible();
   await expect.poll(() => p.rt.liveInfo().ready).toBe(true);
 
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   const go = card.getByRole('button', { name: 'Switch to LIVE' });
   await expect(go).toBeDisabled();
   await card.getByLabel('Type TRADE REAL MONEY').fill('trade real money');
@@ -43,7 +43,7 @@ test('O7: seven checks, then the phrase, then a LIVE trade, a mismatch banner, a
   await expect(page.locator('.badge')).toHaveText('LIVE');
   await expect(card.getByRole('button', { name: 'Go back to PAPER' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Today' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
   await expect.poll(() => p.kite.subscribed.get(111)).toBe('full');
   p.setTime('13:45');
   p.advance(4000);
@@ -61,7 +61,7 @@ test('O7: seven checks, then the phrase, then a LIVE trade, a mismatch banner, a
   await page.getByRole('button', { name: 'Kill switch', exact: true }).click();
   await expect.poll(() => p.kite.state.orders.map((o) => o.status), { timeout: 10_000 }).toEqual(['COMPLETE', 'CANCELLED', 'COMPLETE']);
 
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   await card.getByRole('button', { name: 'Go back to PAPER' }).click();
   await expect(page.locator('.badge')).toHaveText('PAPER');
 });

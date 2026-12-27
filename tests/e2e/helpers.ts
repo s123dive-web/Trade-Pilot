@@ -9,18 +9,19 @@ export async function logIn(page: Page, url: string): Promise<void> {
   await expect(page.getByRole('navigation')).toBeVisible();
 }
 
-/** Nothing may stick out sideways on a 360-pixel phone. */
+/** Nothing may stick out sideways, at any width. */
 export async function noSideScroll(page: Page): Promise<void> {
-  expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(360);
+  expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 export async function shot(page: Page, name: string, fullPage = false): Promise<void> {
   await noSideScroll(page);
   await page.evaluate('document.fonts.ready.then(() => true)');
   // A taller window instead of a stitched page, so the fixed bars stay at the edges.
-  if (fullPage) await page.setViewportSize({ width: 360, height: Math.max(800, await page.evaluate<number>('document.documentElement.scrollHeight')) });
+  const size = page.viewportSize()!;
+  if (fullPage) await page.setViewportSize({ width: size.width, height: Math.max(size.height, await page.evaluate<number>('document.documentElement.scrollHeight')) });
   await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
   await page.screenshot({ path: `docs/screens/${name}.png`, animations: 'disabled' });
-  if (fullPage) await page.setViewportSize({ width: 360, height: 800 });
+  if (fullPage) await page.setViewportSize(size);
 }
 
 /** Changes what the page receives from the server, to show a state that REPLAY cannot reach. */

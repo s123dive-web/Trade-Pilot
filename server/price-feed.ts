@@ -128,6 +128,10 @@ export class PriceFeed implements MarketData {
     const now = this.d.now();
     return this.ticker !== null && isSessionOpen(now) && now - Math.max(this.lastTick, this.startedAt) > 10_000;
   }
+  /** Why prices could not start, or null. */
+  trouble(): string | null {
+    return this.problem;
+  }
   statusText(): string {
     if (this.problem) return this.problem;
     if (!this.d.accessToken()) return 'Waiting for the Zerodha login';
@@ -144,6 +148,10 @@ export class PriceFeed implements MarketData {
     if (this.ticker && this.tickerToken !== token) this.stop();
     if (this.busy) return;
     this.busy = this.work(token)
+      .then(() => {
+        // Between tries work() returns early, so only a loaded day counts as working again.
+        if (this.loadedDay === istDate(this.d.now())) this.problem = null;
+      })
       .catch((err: unknown) => {
         if (err instanceof KiteError && err.kind === 'TOKEN') return this.d.onRefused();
         throw err;

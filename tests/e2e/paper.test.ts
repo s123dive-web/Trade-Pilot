@@ -14,14 +14,15 @@ test.afterEach(() => p.close());
 
 test('log in to Zerodha from Connect, then a PAPER trade shows on Today', async ({ page }) => {
   await logIn(page, url);
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'PAPER', exact: true }).click();
   await expect(page.locator('.badge')).toHaveText('PAPER');
   await expect(page.getByText('Log in to Zerodha to start today')).toBeVisible();
-  await page.getByRole('link', { name: 'Today' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
   await shot(page, 'paper-needs-login');
 
-  await page.getByRole('button', { name: 'Open Connect' }).click();
+  await expect(page.getByRole('button', { name: 'Log in to Zerodha' })).toBeInViewport();
+  await page.getByRole('navigation').getByRole('link', { name: 'Connect' }).click();
   await shot(page, 'connect-ready-to-log-in', true);
   await page.getByRole('button', { name: 'Log in to Zerodha' }).click();
   await expect(page.getByText(/Logged in as \*{4}76/)).toBeVisible();
@@ -32,9 +33,14 @@ test('log in to Zerodha from Connect, then a PAPER trade shows on Today', async 
   await expect(page.getByText('The server used 203.0.113.7')).toBeVisible();
   await shot(page, 'connect-logged-in', true);
 
+  await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
+  await expect(page.getByText('No trade is open')).toBeVisible();
+  await shot(page, 'paper-watching', true);
+  await page.getByRole('navigation').getByRole('link', { name: 'Connect' }).click();
+
   p.setTime('13:45');
   p.advance(4000);
-  await page.getByRole('link', { name: 'Today' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
   await expect(page.locator('.trades li.open')).toContainText('Bought 32', { timeout: 10_000 });
   await expect(page.getByText('Paper results, not real')).toBeVisible();
   await expect(page.locator('.chart canvas').first()).toBeVisible();
@@ -49,4 +55,16 @@ test('a login that was not started here ends with a way back', async ({ page }) 
   await shot(page, 'connect-login-failed');
   await page.getByRole('button', { name: 'Back to Connect' }).click();
   await expect(page.getByRole('heading', { name: 'Connect' })).toBeVisible();
+});
+
+test('Connect leads all the way to PAPER: log in, start, Today', async ({ page }) => {
+  await logIn(page, url);
+  await page.getByRole('navigation').getByRole('link', { name: 'Connect' }).click();
+  await page.getByRole('button', { name: 'Log in to Zerodha' }).click();
+  await expect(page.getByRole('button', { name: 'Start PAPER' })).toBeVisible();
+  await shot(page, 'connect-start-paper');
+  await page.getByRole('button', { name: 'Start PAPER' }).click();
+  await expect(page.locator('.badge')).toHaveText('PAPER');
+  await expect(page).toHaveURL(/#today$/);
+  expect(p.kite.writes()).toEqual([]);
 });
