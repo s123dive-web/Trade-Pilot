@@ -33,6 +33,19 @@ Other users or sign-up; option selling; futures; overnight or delivery positions
 - When you change a rule, edit it in place and search the repo for leftovers of the old one.
 - Never edit `sample-data/` to make a test pass.
 
+## UI/UX rules (with O9)
+Safety comes first: the typed LIVE phrase (L7) and the question before the kill switch goes off stay, whatever the rules below say.
+- One main message and one main action per screen. The next step is at the top, visible without scrolling.
+- As few taps as possible: one tap per decision, answered in place, no needless confirmation.
+- Buttons say what happens ("Start PAPER"), not "Continue".
+- After each action say what happened and what is next, offer Undo where it can be undone, and move on by itself.
+- Empty, waiting, failed and finished states each have a next step. No dead ends.
+- Nothing on the page jumps when answering.
+- An example is labelled as an example above its content (S8).
+- Phones first (360 px). Every screen also fits small phones, foldables, tablets, laptops and large monitors.
+- When one screen is criticised, check every screen for the same problem.
+- Look at pictures of every state before saying it is done, then check the live site if there is one. Say plainly what was not verified.
+
 ## Layout (N5)
 - `core/` pure functions: no I/O, no clock, no network. Time is passed in. ESLint enforces this.
 - `engine/` pipeline and position state machine. `brokers/` one interface, several brokers. `ai/` explainer. `server/` API, scheduler, SQLite. `web/` React app. `config/`, `sample-data/`, `tests/`, `docs/`.
