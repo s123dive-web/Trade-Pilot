@@ -8,7 +8,9 @@ import { LIVE_PHRASE, liveChecks, MIN_PAPER_SESSIONS, MIN_PAPER_TRADES, phraseHo
 import { lossFloor } from '../core/gates.ts';
 import { dayText } from '../core/reasons.ts';
 import { scan, waitingFor } from '../core/signals.ts';
-import { changes, LIMITS, listChanges, LIVE_LIMITS, SIGNAL } from '../core/setting-names.ts';
+import { changes, LIMITS, listChanges, LIVE_LIMITS, SIGNAL, TESTS } from '../core/setting-names.ts';
+import { howSure } from '../core/how-sure.ts';
+import { limitsInRupees } from '../core/limits-in-rupees.ts';
 import { splits, summarise, type SplitTrade } from '../core/results.ts';
 import { stopPct, targetPct } from '../core/sizing.ts';
 import { CANDLE_MS, dayStatus, dayWords, SESSION_CLOSE, isSessionOpen, istDate, istMsOfDay, istTime, shortTime, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
@@ -21,7 +23,7 @@ import { ReplayBroker } from '../brokers/replay.ts';
 import { capitalSinceKey, Engine, KILL_KEY, type KillState, type LossId } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
 import type { Agent, EngineConfig, JournalRow, Position, Watch } from '../engine/types.ts';
-import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, LiveInfo, ModeAnswer, ResultsPage, SettingErrors, Settings, StrategySets, StrategyValues, Watching } from './api-types.ts';
+import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, LiveInfo, ModeAnswer, ModeResults, ResultsPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
 import { Backup } from './backup.ts';
 import { loadCharges, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
@@ -32,11 +34,11 @@ import { log } from './log.ts';
 import { PriceFeed } from './price-feed.ts';
 import { Records } from './records.ts';
 import { validPostback } from './postback.ts';
-import { loadSettings, looserLimits, saveSection, saveStrategyValues, strategySets } from './settings.ts';
+import { loadSettings, looserLimits, saveSection, saveStrategyValues, strategySets, testIsOn, testsTurnedOn } from './settings.ts';
 
 const AGENT_INFO: [Agent, string, string][] = [
   ['SCANNER', 'Scanner', 'Reads finished 15-minute candles and raises signals'],
-  ['RISK', 'Risk Check', 'Blocks a signal that fails any of the ten gates'],
+  ['RISK', 'Risk Check', 'Blocks a signal that fails any of the eleven gates'],
   ['SIZER', 'Sizer', 'Works out the quantity'],
   ['EXECUTOR', 'Executor', 'Places entry, stop-loss and exit orders'],
   ['LOGGER', 'Logger', 'Writes every decision with its reason'],
@@ -61,7 +63,7 @@ const FAULT_SHOWN_MS = MINUTE;
 
 const closedTrade = (p: Position): SplitTrade => ({
   closedAt: p.closedAt!, day: p.day, net: p.net!, gross: p.gross!, charges: p.charges!,
-  underlying: p.underlying, kind: p.instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK', reason: p.exitReason!,
+  underlying: p.underlying, kind: p.instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK', reason: p.exitReason!, test: p.test,
 });
 
 /** What the owner changed, with the old and the new value. The server's address is not written down. */
@@ -71,7 +73,8 @@ function changedText(before: Settings, after: Settings): string {
     ...changes(LIMITS, before.paper, after.paper).map((t) => `PAPER: ${t}`),
     ...changes(LIVE_LIMITS, before.live, after.live).map((t) => `LIVE: ${t}`),
     ...changes(SIGNAL, before.signal, after.signal),
-    ...changes([['enabled', 'AI on'], ['model', 'AI model']], before.ai, after.ai),
+    ...changes(TESTS, before.tests, after.tests).map((t) => `PAPER test: ${t}`),
+    ...changes([['enabled', 'AI'], ['model', 'AI model']], before.ai, after.ai),
     ...(before.server.static_ip === after.server.static_ip ? [] : ['Static IP address']),
   ];
   return parts.length === 0 ? 'Nothing is different' : parts.join('. ');
@@ -277,9 +280,11 @@ export class Runtime {
         quote: (id: string) => this.feed?.quote(id) ?? null,
         ensureQuote: async (i: Instrument) => (await this.feed?.ensureQuote(i)) ?? null,
         options: () => this.feed?.options() ?? [],
+        circuit: async (i: Instrument) => (await this.feed?.circuit(i)) ?? null,
       },
       cfg: (): EngineConfig => ({
         signal: this.signalConfig(mode === 'LIVE' ? this.saved : this.settings), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges,
+        ...(mode === 'PAPER' ? { tests: this.saved.tests } : {}),
       }),
       onChange: this.changed, onJournal: (row: JournalRow) => this.onJournal(row), onError: (where: string, err: unknown) => {
         if ((err as { code?: string }).code === 'ERR_SQLITE_ERROR') this.faultAt = this.now();
@@ -488,10 +493,10 @@ export class Runtime {
     const closed = this.db.positions('PAPER').filter((p) => p.state === 'CLOSED');
     const same = closed.filter((p) => {
       const kind = p.instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK';
-      return p.rules === rules && p.stopPct === stopPct(limits, kind) && p.targetPct === targetPct(limits, kind);
+      return p.test === undefined && p.rules === rules && p.stopPct === stopPct(limits, kind) && p.targetPct === targetPct(limits, kind);
     });
     const { sessions, trades, net } = summarise(same.map(closedTrade));
-    return { sessions, trades, net, others: closed.length - same.length, switching: this.saved.strategy.switchDaily, seen: this.db.getKv(PAPER_SEEN_KEY) === this.liveRules() };
+    return { sessions, trades, net, others: closed.length - same.length, switching: this.saved.strategy.switchDaily, testing: testIsOn(this.saved.tests), seen: this.db.getKv(PAPER_SEEN_KEY) === this.liveRules() };
   }
   /** Everything LIVE would trade by, as one text. */
   private liveRules(): string {
@@ -567,6 +572,13 @@ export class Runtime {
   getSettings(): Settings {
     return this.settings;
   }
+  /** O11: for the screen. Nothing else uses these amounts. */
+  settingsPage(): SettingsPage {
+    const s = this.settings;
+    const watched = { indices: s.watchlist.indices.length, stocks: s.watchlist.stocks.length };
+    const of = (limits: Limits) => limitsInRupees(limits, watched, this.strategy.gates.max_same_way_index_trades, this.charges);
+    return { ...s, inRupees: { paper: of(s.paper), live: Object.values(s.live).includes(null) ? null : of(s.live as Limits) } };
+  }
   /** The settings in use right now. With the daily switch on, the entry rules and PAPER option limits come from the set for this moment (D59). */
   private get settings(): Settings {
     const part = this.partNow();
@@ -592,6 +604,8 @@ export class Runtime {
     if (Object.keys(looser).length > 0) return { settings: this.settings, errors: looser };
     const locked = this.setBySwitch(section, values);
     if (Object.keys(locked).length > 0) return { settings: this.settings, errors: locked };
+    const tests = section === 'tests' ? this.testsRefused(values) : {};
+    if (Object.keys(tests).length > 0) return { settings: this.settings, errors: tests };
     const before = this.settings;
     const r = saveSection(this.db, this.strategy, section, values);
     if (Object.keys(r.errors).length === 0) {
@@ -615,6 +629,13 @@ export class Runtime {
     const now = this.settings;
     return Object.fromEntries(other({ signal: now.signal, paper: { stop_loss_pct_options: now.paper.stop_loss_pct_options, target_pct_options: now.paper.target_pct_options } }).map((k) => [k, 'The daily switch sets this. To use your own value, first press "Use default values" or "Use tuned values".']));
   }
+  /** O13 item 3: when a PAPER test cannot be turned on. Turning one off always works. */
+  private testsRefused(values: unknown): SettingErrors {
+    const why = this.mode === 'LIVE' ? 'A PAPER test cannot be turned on while LIVE is on. Go back to PAPER first.'
+      : this.db.livePositions('LIVE').length > 0 ? 'A PAPER test cannot be turned on while a LIVE trade is open. Wait until it closes.'
+      : this.saved.strategy.switchDaily ? 'A PAPER test cannot be turned on while the daily switch is on. Under Strategy values, press "Use default values" or "Use tuned values" first.' : null;
+    return why ? Object.fromEntries(testsTurnedOn(this.saved.tests, values).map((k) => [k, why])) : {};
+  }
   /** Why LIVE limits can only get stricter now, or null (D57). */
   private liveInPlay(): string | null {
     if (this.mode === 'LIVE') return 'while LIVE is on';
@@ -628,6 +649,7 @@ export class Runtime {
     const tuned = use === 'tuned' || use === 'switch';
     if (tuned && (this.mode === 'LIVE' || this.db.livePositions('LIVE').length > 0)) return refuse('The tuned values are not proven, so they cannot be picked while LIVE is on or a LIVE trade is open. Go back to PAPER first.');
     if (tuned && !this.strategySets.tuned) return refuse('config/strategy-tuned.json is missing or has a wrong value. Nothing was changed.');
+    if (use === 'switch' && testIsOn(this.saved.tests)) return refuse('A PAPER test is on. Turn it off under PAPER tests first, so the results can be told apart.');
     const before = this.settings;
     const r = saveStrategyValues(this.db, this.strategy, use === 'own' ? values : this.strategySets[use === 'default' ? 'default' : 'tuned'], use === 'switch');
     if (Object.keys(r.errors).length === 0) {
@@ -868,12 +890,21 @@ export class Runtime {
     return { mode: this.mode, label: LABELS[this.mode] };
   }
 
-  private resultsOf(mode: Mode): ResultsPage['paper'] {
-    const trades = this.db.positions(mode).filter((p) => p.state === 'CLOSED').map(closedTrade);
+  private resultsOf(mode: Mode): ModeResults {
+    const trades = this.closedTrades(mode);
     return { ...summarise(trades), splits: splits(trades) };
   }
+  private closedTrades(mode: Mode): SplitTrade[] {
+    return this.db.positions(mode).filter((p) => p.state === 'CLOSED').map(closedTrade);
+  }
+  /** O12 */
+  private withSure(mode: 'PAPER' | 'LIVE'): ResultsPage['paper'] {
+    const trades = this.closedTrades(mode);
+    const of = (kind?: SplitTrade['kind']) => howSure(trades.filter((t) => !kind || t.kind === kind).map((t) => t.net));
+    return { ...this.resultsOf(mode), sure: { all: of(), options: of('OPTION'), stocks: of('STOCK') } };
+  }
   results(): ResultsPage {
-    return { paper: this.resultsOf('PAPER'), live: this.resultsOf('LIVE'), replay: this.resultsOf('REPLAY') };
+    return { paper: this.withSure('PAPER'), live: this.withSure('LIVE'), replay: this.resultsOf('REPLAY') };
   }
 
   private chargesStatus(): FileStatus {

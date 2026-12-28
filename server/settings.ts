@@ -23,7 +23,7 @@ const LOOSER_WHEN_HIGHER = LIVE_KEYS.filter((k) => !k.startsWith('stop_loss') &&
 export function defaultSettings(s: StrategyFile): Settings {
   const { square_off: _fixed, ...signal } = s.signal;
   const live = Object.fromEntries(LIVE_KEYS.map((k) => [k, k.startsWith('stop_loss') || k.startsWith('target') ? s.paper_limits[k] : null])) as Settings['live'];
-  return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, strategy: { switchDaily: false }, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
+  return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, strategy: { switchDaily: false }, tests: { ...s.paper_tests }, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
 }
 
 export function loadSettings(db: Db, s: StrategyFile): Settings {
@@ -129,6 +129,28 @@ export function saveStrategyValues(db: Db, strategy: StrategyFile, raw: unknown,
   return { settings, errors: {} };
 }
 
+const TEST_SWITCHES = ['pause_on', 'vwap_exit_on'] as const;
+/** The switches that `values` turns on and that are off now. */
+export const testsTurnedOn = (now: Settings['tests'], values: unknown): string[] => TEST_SWITCHES.filter((k) => isObject(values) && values[k] === true && !now[k]);
+export const testIsOn = (t: Settings['tests']): boolean => TEST_SWITCHES.some((k) => t[k]);
+
+function checkTests(v: Record<string, unknown>, now: Settings['tests']): SettingErrors {
+  const errors: SettingErrors = {};
+  for (const k of TEST_SWITCHES) if (typeof v[k] !== 'boolean') errors[k] = 'Choose on or off';
+  for (const k of ['pause_from', 'pause_to'] as const) {
+    if (v[k] === '' && v['pause_on'] !== true) continue;
+    try {
+      parseHhmm(String(v[k]));
+    } catch {
+      errors[k] = 'Enter a time as HH:MM';
+    }
+  }
+  if (Object.keys(errors).length > 0) return errors;
+  if (v['pause_from'] !== '' && v['pause_to'] !== '' && parseHhmm(String(v['pause_from'])) >= parseHhmm(String(v['pause_to']))) errors['pause_from'] = 'The start must be before the end';
+  if (v['pause_on'] === true && v['vwap_exit_on'] === true) errors[testsTurnedOn(now, v)[0] ?? 'vwap_exit_on'] = 'Turn the other test off first, so the results can be told apart.';
+  return errors;
+}
+
 function checkWatchlist(v: Record<string, unknown>): SettingErrors {
   const errors: SettingErrors = {};
   const { indices, stocks } = v;
@@ -161,6 +183,9 @@ export function saveSection(db: Db, strategy: StrategyFile, section: string, val
       break;
     case 'strategy':
       errors['switchDaily'] = 'Use the buttons under Strategy values';
+      break;
+    case 'tests':
+      errors = checkTests(known, current.tests);
       break;
     case 'ai':
       if (typeof known['enabled'] !== 'boolean') errors['enabled'] = 'Choose on or off';

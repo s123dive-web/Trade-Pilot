@@ -73,6 +73,23 @@ export interface GateConfig {
   max_tick_age_seconds: number;
   /** NIFTY, BANKNIFTY and SENSEX move together, so trades on them in one direction are one bet (D60). */
   max_same_way_index_trades: number;
+  /** G11: how far a stock's price must stay from its circuit limit. */
+  min_circuit_room_pct: number;
+}
+
+/** A stock's highest and lowest price allowed today, in paise, and when it was read. */
+export interface CircuitLimits {
+  upper: number;
+  lower: number;
+  ts: number;
+}
+
+/** O13: two unproven ideas, tried in PAPER only, one at a time. Times are HH:MM, or empty. */
+export interface PaperTests {
+  pause_on: boolean;
+  pause_from: string;
+  pause_to: string;
+  vwap_exit_on: boolean;
 }
 
 export interface ExecutionConfig {

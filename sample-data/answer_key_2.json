@@ -1,0 +1,54 @@
+{
+ "note": "Fixtures for change request 1 (O11 to O14). Made-up numbers. The rates are a copy of config/charges.json as it stood on 26 Dec 2026: tests use this copy, never the file.",
+ "rates": {"verified_on": "2026-12-26", "segments": {"stock_intraday": {"brokerage_type": "lower_of", "brokerage_pct": 0.03, "brokerage_cap_rupees": 20, "stt_sell_pct": 0.025, "transaction_pct": {"NSE": 0.00307}, "sebi_pct": 0.0001, "stamp_buy_pct": 0.003, "gst_pct": 18}, "index_options": {"brokerage_type": "flat", "brokerage_pct": null, "brokerage_cap_rupees": 20, "stt_sell_pct": 0.15, "transaction_pct": {"NFO": 0.03553, "BFO": 0.0325}, "sebi_pct": 0.0001, "stamp_buy_pct": 0.003, "gst_pct": 18}}},
+ "limits_cases": [
+  {"name": "A owner values seen on 28 Dec 2026",
+   "in": {"capital_rupees": 200000, "risk_per_trade_pct": 2, "max_position_pct": 25, "max_daily_loss_pct": 8, "max_open_positions": 6, "stop_loss_pct_options": 25, "target_pct_options": 50, "stop_loss_pct_stocks": 0.75, "target_pct_stocks": 1.5, "max_same_way_index_trades": 1, "indices_watched": 3, "stocks_watched": 20},
+   "expected": {"options": {"limited_by": "RISK", "risk_paise": 400000, "value_paise": 1600000, "charges_win_paise": 10050, "charges_loss_paise": 7745, "break_even_pct": 34.0441, "break_even_shown": 34}, "stocks": {"limited_by": "CAP", "risk_paise": 37500, "value_paise": 5000000, "charges_win_paise": 5393, "charges_loss_paise": 5249, "break_even_pct": 38.0478, "break_even_shown": 38}, "options_at_once": 2, "stocks_at_once": 4, "worst_at_once_paise": 950000, "daily_limit_paise": 1600000, "worst_above_daily_limit": false}},
+  {"name": "B shipped defaults, default watchlist",
+   "in": {"capital_rupees": 200000, "risk_per_trade_pct": 2, "max_position_pct": 25, "max_daily_loss_pct": 4, "max_open_positions": 2, "stop_loss_pct_options": 25, "target_pct_options": 50, "stop_loss_pct_stocks": 0.75, "target_pct_stocks": 1.5, "max_same_way_index_trades": 1, "indices_watched": 1, "stocks_watched": 0},
+   "expected": {"options": {"limited_by": "RISK", "risk_paise": 400000, "value_paise": 1600000, "charges_win_paise": 10050, "charges_loss_paise": 7745, "break_even_pct": 34.0441, "break_even_shown": 34}, "stocks": {"limited_by": "CAP", "risk_paise": 37500, "value_paise": 5000000, "charges_win_paise": 5393, "charges_loss_paise": 5249, "break_even_pct": 38.0478, "break_even_shown": 38}, "options_at_once": 1, "stocks_at_once": 0, "worst_at_once_paise": 400000, "daily_limit_paise": 800000, "worst_above_daily_limit": false}},
+  {"name": "C risk 5%: worst case above the daily limit",
+   "in": {"capital_rupees": 200000, "risk_per_trade_pct": 5, "max_position_pct": 25, "max_daily_loss_pct": 8, "max_open_positions": 6, "stop_loss_pct_options": 25, "target_pct_options": 50, "stop_loss_pct_stocks": 0.75, "target_pct_stocks": 1.5, "max_same_way_index_trades": 1, "indices_watched": 3, "stocks_watched": 20},
+   "expected": {"options": {"limited_by": "RISK", "risk_paise": 1000000, "value_paise": 4000000, "charges_win_paise": 18044, "charges_loss_paise": 12283, "break_even_pct": 33.8077, "break_even_shown": 34}, "stocks": {"limited_by": "CAP", "risk_paise": 37500, "value_paise": 5000000, "charges_win_paise": 5393, "charges_loss_paise": 5249, "break_even_pct": 38.0478, "break_even_shown": 38}, "options_at_once": 2, "stocks_at_once": 4, "worst_at_once_paise": 2150000, "daily_limit_paise": 1600000, "worst_above_daily_limit": true}},
+  {"name": "D tuned option stop and target (60/300)",
+   "in": {"capital_rupees": 200000, "risk_per_trade_pct": 2, "max_position_pct": 25, "max_daily_loss_pct": 8, "max_open_positions": 6, "stop_loss_pct_options": 60, "target_pct_options": 300, "stop_loss_pct_stocks": 0.75, "target_pct_stocks": 1.5, "max_same_way_index_trades": 1, "indices_watched": 3, "stocks_watched": 20},
+   "expected": {"options": {"limited_by": "RISK", "risk_paise": 400000, "value_paise": 666666, "charges_win_paise": 10141, "charges_loss_paise": 5532, "break_even_pct": 16.9297, "break_even_shown": 17}, "stocks": {"limited_by": "CAP", "risk_paise": 37500, "value_paise": 5000000, "charges_win_paise": 5393, "charges_loss_paise": 5249, "break_even_pct": 38.0478, "break_even_shown": 38}, "options_at_once": 2, "stocks_at_once": 4, "worst_at_once_paise": 950000, "daily_limit_paise": 1600000, "worst_above_daily_limit": false}},
+  {"name": "E stocks only, wide stop: risk-limited stock",
+   "in": {"capital_rupees": 200000, "risk_per_trade_pct": 2, "max_position_pct": 25, "max_daily_loss_pct": 8, "max_open_positions": 6, "stop_loss_pct_options": 25, "target_pct_options": 50, "stop_loss_pct_stocks": 10, "target_pct_stocks": 20, "max_same_way_index_trades": 1, "indices_watched": 0, "stocks_watched": 3},
+   "expected": {"options": {"limited_by": "RISK", "risk_paise": 400000, "value_paise": 1600000, "charges_win_paise": 10050, "charges_loss_paise": 7745, "break_even_pct": 34.0441, "break_even_shown": 34}, "stocks": {"limited_by": "RISK", "risk_paise": 400000, "value_paise": 4000000, "charges_win_paise": 4764, "charges_loss_paise": 3995, "break_even_pct": 33.6878, "break_even_shown": 34}, "options_at_once": 0, "stocks_at_once": 3, "worst_at_once_paise": 1200000, "daily_limit_paise": 1600000, "worst_above_daily_limit": false}}
+ ],
+ "phi_checks": [[0, 0.5], [1, 0.841345], [1.644854, 0.95], [-1.96, 0.024998]],
+ "confidence_cases": [
+  {"name": "K1 twelve trades, small positive average", "nets_paise": [69686, -42814, 69686, -42814, -42814, 69686, -42814, 15000, -42814, 69686, -20000, 69686], "expected": {"n": 12, "mean_paise": 10780.0, "chance": 0.756171, "trades_needed": 63}},
+  {"name": "K2 same twelve, three times over (36 trades)", "nets_paise": [69686, -42814, 69686, -42814, -42814, 69686, -42814, 15000, -42814, 69686, -20000, 69686, 69686, -42814, 69686, -42814, -42814, 69686, -42814, 15000, -42814, 69686, -20000, 69686, 69686, -42814, 69686, -42814, -42814, 69686, -42814, 15000, -42814, 69686, -20000, 69686], "expected": {"n": 36, "mean_paise": 10780.0, "chance": 0.892143, "trades_needed": 63}},
+  {"name": "K3 losing average", "nets_paise": [-42814, 69686, -42814, -42814, -42814, 69686, -42814, -10000], "expected": {"n": 8, "mean_paise": -10587.25, "chance": 0.298293, "trades_needed": null}},
+  {"name": "K4 one trade", "nets_paise": [69686], "expected": null},
+  {"name": "K5 all the same", "nets_paise": [500, 500, 500], "expected": null}
+ ],
+ "pause_cases": {"pause_from": "11:30", "pause_to": "13:00", "cases": [
+  {"candle_start": "11:00", "paused": false},
+  {"candle_start": "11:15", "paused": true},
+  {"candle_start": "12:30", "paused": true},
+  {"candle_start": "12:45", "paused": false}
+ ]},
+ "vwap_exit_cases": [
+  {"kind": "STOCK", "test": "vwap-exit", "direction": "LONG", "close": 1499.95, "vwap": 1500.0, "exit": true},
+  {"kind": "STOCK", "test": "vwap-exit", "direction": "LONG", "close": 1500.0, "vwap": 1500.0, "exit": false},
+  {"kind": "STOCK", "test": "vwap-exit", "direction": "SHORT", "close": 1500.05, "vwap": 1500.0, "exit": true},
+  {"kind": "STOCK", "test": "vwap-exit", "direction": "SHORT", "close": 1500.0, "vwap": 1500.0, "exit": false},
+  {"kind": "STOCK", "test": "vwap-exit", "direction": "LONG", "close": 1499.95, "vwap": null, "exit": false},
+  {"kind": "STOCK", "test": null, "direction": "LONG", "close": 1499.95, "vwap": 1500.0, "exit": false},
+  {"kind": "OPTION", "test": null, "direction": "LONG", "close": 149.95, "vwap": null, "exit": false}
+ ],
+ "circuit_cases": {"room_pct": 2, "upper": 1100.00, "lower": 900.00, "cases": [
+  {"mode": "PAPER", "kind": "STOCK", "direction": "SHORT", "ask": 1077.95, "pass": true},
+  {"mode": "PAPER", "kind": "STOCK", "direction": "SHORT", "ask": 1078.0, "pass": false},
+  {"mode": "LIVE", "kind": "STOCK", "direction": "SHORT", "ask": 1100.0, "pass": false},
+  {"mode": "PAPER", "kind": "STOCK", "direction": "LONG", "bid": 918.05, "pass": true},
+  {"mode": "LIVE", "kind": "STOCK", "direction": "LONG", "bid": 918.0, "pass": false},
+  {"mode": "PAPER", "kind": "STOCK", "direction": "SHORT", "ask": 1000.0, "upper": null, "pass": false},
+  {"mode": "PAPER", "kind": "OPTION", "direction": "LONG", "ask": 150.0, "pass": true},
+  {"mode": "REPLAY", "kind": "STOCK", "direction": "SHORT", "ask": 1099.0, "pass": true}
+ ]}
+}

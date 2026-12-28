@@ -20,6 +20,7 @@ export const EXIT_WORDS: Record<string, string> = {
   STOP: 'the stop-loss was hit',
   TARGET: 'the target was reached',
   OPPOSITE_SIGNAL: 'an opposite signal fired',
+  VWAP: 'a 15-minute candle closed on the other side of VWAP (PAPER test)',
   TIME: 'it was 15:10, when every position is closed',
   DAILY_LOSS: 'the daily loss limit was reached',
   LOSS_LIMIT: 'the weekly or total loss limit was reached',

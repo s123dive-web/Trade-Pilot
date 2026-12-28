@@ -4,7 +4,9 @@ export const toPaise = (rupees: number): number => Math.round(rupees * 100);
 export const toRupees = (paise: number): number => paise / 100;
 
 const PCT_SCALE = 1_000_000;
-const scaledPct = (pct: number): bigint => BigInt(Math.round(pct * PCT_SCALE));
+/** 100% on the scale of scaledPct. */
+export const PCT_ONE = BigInt(100 * PCT_SCALE);
+export const scaledPct = (pct: number): bigint => BigInt(Math.round(pct * PCT_SCALE));
 
 /** floor((amount × pctA) / (price × pctB)), computed exactly. */
 export function floorRatio(amount: number, pctA: number, price: number, pctB: number): number {

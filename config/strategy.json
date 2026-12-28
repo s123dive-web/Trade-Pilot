@@ -22,7 +22,8 @@
     "min_option_price_rupees": 20,
     "min_target_to_charges": 3,
     "max_tick_age_seconds": 5,
-    "max_same_way_index_trades": 1
+    "max_same_way_index_trades": 1,
+    "min_circuit_room_pct": 2
   },
   "execution": {
     "entry_limit_offset_pct": 0.1,
@@ -43,5 +44,11 @@
     "target_pct_stocks": 1.5,
     "max_open_positions": 2,
     "max_trades_per_day": 4
+  },
+  "paper_tests": {
+    "pause_on": false,
+    "pause_from": "",
+    "pause_to": "",
+    "vwap_exit_on": false
   }
 }

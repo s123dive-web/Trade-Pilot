@@ -12,13 +12,17 @@ export interface KiteLogin {
 /** One row as Kite sends it: time, open, high, low, close, volume. */
 export type RawCandle = [string, number, number, number, number, number];
 
-/** Kite allows 3 historical requests a second. */
+/** Kite allows 3 historical requests a second, and 1 quote request. */
 const HISTORY_GAP_MS = 350;
+const QUOTE_GAP_MS = 1_050;
+/** A signal waits for this answer, so not for long. */
+const QUOTE_TIMEOUT_MS = 5_000;
 
 export class KiteApi {
   readonly apiKey: string;
   private readonly http: KiteHttp;
   private historyTurn: Promise<unknown> = Promise.resolve();
+  private quoteTurn: Promise<unknown> = Promise.resolve();
 
   constructor(http: KiteHttp) {
     this.http = http;
@@ -57,5 +61,24 @@ export class KiteApi {
     const good = rows.every((r) => Array.isArray(r) && typeof r[0] === 'string' && !Number.isNaN(Date.parse(r[0])) && [1, 2, 3, 4, 5].every((i) => typeof r[i] === 'number' && Number.isFinite(r[i]) && r[i] >= 0));
     if (!good) throw new KiteError('DATA', 'A candle was not readable');
     return rows as RawCandle[];
+  }
+  /**
+   * G11: today's circuit limits in rupees, by "exchange:symbol", for up to 500 stocks in one request.
+   * A stock without two usable limits is left out, and so is one Kite has nothing about.
+   */
+  async circuitLimits(ids: string[], accessToken: string): Promise<Map<string, { upper: number; lower: number }>> {
+    const mine = this.quoteTurn;
+    this.quoteTurn = mine.then(() => new Promise((r) => setTimeout(r, QUOTE_GAP_MS)));
+    await mine;
+    const data = await this.http.json(await this.http.send(`/quote?${new URLSearchParams(ids.map((id) => ['i', id]))}`, { headers: this.http.auth(accessToken) }, QUOTE_TIMEOUT_MS));
+    if (!isObject(data)) throw new KiteError('DATA', 'The answer had no quotes');
+    const found = new Map<string, { upper: number; lower: number }>();
+    for (const id of ids) {
+      const row = data[id];
+      if (!isObject(row)) continue;
+      const { upper_circuit_limit: upper, lower_circuit_limit: lower } = row;
+      if (typeof upper === 'number' && typeof lower === 'number' && Number.isFinite(upper) && lower > 0 && upper > lower) found.set(id, { upper, lower });
+    }
+    return found;
   }
 }

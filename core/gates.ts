@@ -1,8 +1,9 @@
-// O4: the ten gates, checked in order. The first failure skips the signal.
-import type { GateConfig, Mode, Quote, TradeKind } from './types.ts';
+// O4: the eleven gates, checked in order. The first failure skips the signal.
+import { formatRupees, PCT_ONE, scaledPct } from './money.ts';
+import type { CircuitLimits, Direction, GateConfig, Mode, Quote, TradeKind } from './types.ts';
 import { MINUTE, inEntryWindow, isSquareOffTime, type DayStatus } from './time.ts';
 
-export type GateId = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'G7' | 'G8' | 'G9' | 'G10';
+export type GateId = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'G7' | 'G8' | 'G9' | 'G10' | 'G11';
 
 export const GATE_NAMES: Record<GateId, string> = {
   G1: 'Kill switch is off',
@@ -15,12 +16,17 @@ export const GATE_NAMES: Record<GateId, string> = {
   G8: 'Time window',
   G9: 'Fresh prices',
   G10: 'Broker margin',
+  G11: 'Room before the circuit limit',
 };
+
+/** G11: older limits than this are not used. */
+export const CIRCUIT_MAX_AGE_MS = 15 * MINUTE;
 
 export interface GateInput {
   mode: Mode;
   now: number;
   kind: TradeKind;
+  direction: Direction;
   killOn: boolean;
   /** REPLAY needs no login and its days come from the sample file. */
   sessionValid: boolean;
@@ -53,6 +59,10 @@ export interface GateInput {
   /** null outside LIVE. */
   marginAvailable: number | null;
   orderValue: number;
+  /** The name the owner watches. */
+  name: string;
+  /** null when they could not be read, and where they are not checked. */
+  circuit: CircuitLimits | null;
 }
 
 export interface GateResult {
@@ -142,6 +152,22 @@ const CHECKS: [GateId, Check][] = [
       if (i.mode !== 'LIVE') return [true, 'only checked in LIVE'];
       const ok = i.marginAvailable !== null && i.marginAvailable >= i.orderValue;
       return [ok, ok ? 'the broker margin covers the order' : 'the broker margin does not cover the order, or is unknown'];
+    },
+  ],
+  [
+    'G11',
+    (i, c) => {
+      if (i.kind === 'OPTION') return [true, 'not checked: only stocks are'];
+      if (i.mode === 'REPLAY') return [true, 'not checked in REPLAY'];
+      const price = i.direction === 'SHORT' ? i.quote?.ask : i.quote?.bid;
+      const known = i.circuit && i.circuit.upper > 0 && i.circuit.lower > 0 && i.now - i.circuit.ts <= CIRCUIT_MAX_AGE_MS;
+      if (!known || !price) return [false, `the circuit limits of ${i.name} are not known`];
+      const room = scaledPct(c.min_circuit_room_pct);
+      const [side, limit] = i.direction === 'SHORT' ? (['upper', i.circuit!.upper] as const) : (['lower', i.circuit!.lower] as const);
+      const at = BigInt(price) * PCT_ONE;
+      // At its circuit limit a stock has no sellers, or no buyers, so the trade could not be closed. Only the side that hurts it counts.
+      const ok = side === 'upper' ? at < BigInt(limit) * (PCT_ONE - room) : at > BigInt(limit) * (PCT_ONE + room);
+      return [ok, `the price of ${formatRupees(price)} is ${ok ? `more than ${c.min_circuit_room_pct}%` : `${c.min_circuit_room_pct}% or less`} from the ${side} circuit limit of ${formatRupees(limit)}`];
     },
   ],
 ];

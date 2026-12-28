@@ -1,7 +1,7 @@
 // Live prices and 15-minute candles for PAPER and LIVE. Reads only. second() runs once a second.
 import { candleClose, CANDLE_MS, fromIst, istDate, istMsOfDay, istTime, isSessionOpen, DAY, MINUTE, SESSION_CLOSE, SESSION_OPEN } from '../core/time.ts';
 import { toPaise } from '../core/money.ts';
-import type { Candle, Instrument, Quote } from '../core/types.ts';
+import type { Candle, CircuitLimits, Instrument, Quote } from '../core/types.ts';
 import { KiteError, type KiteApi, type RawCandle } from '../brokers/kite/api.ts';
 import { INDEX_ROWS, readInstruments } from '../brokers/kite/instruments.ts';
 import { KiteTicker, type Tick } from '../brokers/kite/ticker.ts';
@@ -16,6 +16,8 @@ const RETRY_MS = 5_000;
 const GIVE_UP_MS = 90_000;
 /** D51: how far this computer's clock may be from Kite's before no signal is taken. */
 const MAX_CLOCK_OFF_MS = 5_000;
+/** G11: signals of one check share one read of the circuit limits. */
+const CIRCUIT_REUSE_MS = 60_000;
 const QUOTE_WAIT_MS = 5_000;
 const CHART_RETRY_MS = 30_000;
 const PREPARE_RETRY_MS = 30_000;
@@ -92,6 +94,7 @@ export class PriceFeed implements MarketData {
   private readonly firstRead = new Map<string, string>();
   /** The candle each name last acted on, to notice when Kite changes it afterwards. */
   private readonly used = new Map<string, Candle>();
+  private readonly circuits = new Map<string, CircuitLimits>();
   private chain: Instrument[] = [];
   private loadedDay: string | null = null;
   private nextPrepare = 0;
@@ -111,6 +114,28 @@ export class PriceFeed implements MarketData {
   }
   options(): Instrument[] {
     return this.chain;
+  }
+  /** G11: read for all watched stocks at once. When that fails the last answer stands, and the gate looks at its age. */
+  async circuit(i: Instrument): Promise<CircuitLimits | null> {
+    const have = this.circuits.get(i.id);
+    const token = this.d.accessToken();
+    if (!token || (have && this.d.now() - have.ts < CIRCUIT_REUSE_MS)) return have ?? null;
+    const ids = [...new Set([i.id, ...this.watches.filter((w) => w.kind === 'STOCK').map((w) => w.instrument.id)])];
+    const ts = this.d.now();
+    try {
+      const found = await this.d.api.circuitLimits(ids, token);
+      for (const id of ids) {
+        const now = found.get(id);
+        // Kite answered without them, so an older pair is no longer known to hold.
+        if (now) this.circuits.set(id, { upper: toPaise(now.upper), lower: toPaise(now.lower), ts });
+        else this.circuits.delete(id);
+      }
+    } catch (err) {
+      if (!(err instanceof KiteError)) throw err;
+      if (err.kind === 'TOKEN') this.d.onRefused();
+      else this.d.say(`The circuit limits could not be read: ${err.message}`);
+    }
+    return this.circuits.get(i.id) ?? null;
   }
   async ensureQuote(i: Instrument): Promise<Quote | null> {
     this.subscribe([i]);
@@ -195,6 +220,7 @@ export class PriceFeed implements MarketData {
     this.tickerToken = null;
     this.byToken.clear();
     this.quotes.clear();
+    this.circuits.clear();
     this.reload();
     this.d.onChange();
   }
