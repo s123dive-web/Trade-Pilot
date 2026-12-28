@@ -912,15 +912,17 @@ export class Runtime {
   }
 
   private resultsOf(mode: Mode): ModeResults {
-    const trades = this.closedTrades(mode);
-    return { ...summarise(trades), splits: splits(trades) };
+    const closed = this.closedPositions(mode).sort((a, b) => a.closedAt! - b.closedAt!);
+    const trades = closed.map(closedTrade);
+    const list = closed.map((p, i) => ({ ts: trades[i]!.closedAt, symbol: p.instrument.symbol, reason: trades[i]!.reason, net: trades[i]!.net }));
+    return { ...summarise(trades), splits: splits(trades), list };
   }
-  private closedTrades(mode: Mode): SplitTrade[] {
-    return this.db.positions(mode).filter((p) => p.state === 'CLOSED').map(closedTrade);
+  private closedPositions(mode: Mode): Position[] {
+    return this.db.positions(mode).filter((p) => p.state === 'CLOSED');
   }
   /** O12 */
   private withSure(mode: 'PAPER' | 'LIVE'): ResultsPage['paper'] {
-    const trades = this.closedTrades(mode);
+    const trades = this.closedPositions(mode).map(closedTrade);
     const of = (kind?: SplitTrade['kind']) => howSure(trades.filter((t) => !kind || t.kind === kind).map((t) => t.net));
     return { ...this.resultsOf(mode), sure: { all: of(), options: of('OPTION'), stocks: of('STOCK') } };
   }

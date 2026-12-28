@@ -66,8 +66,10 @@ test('O1.3: the three sample days play end to end, and every journal row has a r
   await expect(page.getByText('Longest losing run')).toBeVisible();
   await expect(page.getByText('Made-up sample data').last()).toBeVisible();
   await shot(page, 'results-replay', true);
-  await page.getByRole('button', { name: 'PAPER' }).click();
+  // PAPER and LIVE have no trades yet. They say so on the same page, with what to do.
   await expect(page.getByText('Paper results, not real')).toBeVisible();
+  await expect(page.getByText('Results appear after the first LIVE trade closes.')).toBeVisible();
+  await page.getByRole('link', { name: 'Open Connect' }).scrollIntoViewIfNeeded();
   await shot(page, 'results-paper-empty');
 });
 

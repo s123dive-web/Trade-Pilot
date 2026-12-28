@@ -167,7 +167,6 @@ progress.loss::-moz-progress-bar { background: var(--bad); }
 summary { cursor: pointer; min-height: 44px; display: list-item; align-content: center; color: var(--accent); font-size: 14px; }
 
 .hero { font-size: 30px; display: grid; }
-.hero span:last-child { font: 14px 'Inter Variable', sans-serif; color: var(--muted); }
 .figures { display: grid; }
 .figures div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .figures dt { color: var(--muted); }
@@ -177,10 +176,13 @@ summary { cursor: pointer; min-height: 44px; display: list-item; align-content: 
 .used { display: grid; gap: 4px; }
 .figures small { font-weight: 400; }
 .curve figcaption { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.curve svg { width: 100%; display: block; touch-action: pan-y; }
+.curve svg { width: 100%; display: block; touch-action: pan-y; overflow: visible; }
 .curve polyline { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.curve circle { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.plot { margin-block: 10px; }
+.dot { position: absolute; inset: 0 64px 0 0; pointer-events: none; }
+.plot b { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--accent); border: 2px solid var(--card); }
 .curve .zero { stroke: var(--muted); stroke-dasharray: 3 3; opacity: 0.6; }
+.curve line { vector-effect: non-scaling-stroke; }
 .curve .cross { stroke: var(--muted); opacity: 0.6; }
 .plain-button { background: transparent; border-color: transparent; color: var(--accent); }
 .empty .button, .empty button { margin-top: 10px; }
@@ -238,6 +240,44 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
 .login .problem { color: var(--bad); }
 .inline { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
 
+/* Results: every mode one under the other, nothing to open. */
+.results, .mode, .column3 { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.results { gap: 20px; }
+.results > header { display: grid; gap: 4px; }
+.results > header .caption { margin: 0; }
+.mode > header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.mode > header h2 { font-size: 15px; }
+.mode > header .label { color: var(--accent); font-size: 13px; }
+.none { display: grid; gap: 12px; }
+.none .card { align-content: start; }
+.none .empty { padding: 0; }
+.sum { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.sum dt, .facts dt { color: var(--muted); font-size: 12px; }
+.sum dd, .facts dd { font-weight: 600; }
+.sum .money { font-size: 13px; }
+.plot { position: relative; padding-right: 64px; }
+.plot svg { height: 170px; }
+.plot > span { position: absolute; right: 0; transform: translateY(-50%); font-size: 11px; color: var(--muted); }
+.ends2 { display: flex; justify-content: space-between; gap: 8px; padding-right: 64px; font-size: 12px; color: var(--muted); }
+.share { display: flex; gap: 2px; height: 10px; }
+.share i { border-radius: 3px; background: var(--edge); min-width: 3px; }
+.share .won { background: var(--good); }
+.share .lost { background: var(--bad); }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.facts div { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.facts dd { font-size: 15px; }
+.splits { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.split { display: grid; gap: 8px; }
+.split li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: baseline; }
+.split .bar2 { grid-column: 1 / -1; position: relative; height: 6px; margin: 3px 0 2px; border-radius: 3px; background: linear-gradient(90deg, var(--raised) calc(50% - 1px), var(--edge) calc(50% - 1px) calc(50% + 1px), var(--raised) calc(50% + 1px)); }
+.bar2 i { position: absolute; inset-block: 0; border-radius: 3px; }
+.bar2 .won { left: calc(50% + 1px); background: var(--good); }
+.bar2 .lost { right: calc(50% + 1px); background: var(--bad); }
+.each { display: grid; gap: 8px; }
+.each li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.each li:first-child { border-top: 0; padding-top: 0; }
+.each small:last-child { text-align: right; }
+
 /* Narrow phones, and a closed foldable: the name and the kill switch share one line. */
 @media (max-width: 429px) {
   .logo { width: 28px; height: 28px; }
@@ -260,12 +300,17 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .fields { grid-template-columns: 1fr 1fr; }
   .scroll { max-height: 360px; }
   .card > button, .card > .button { max-width: 420px; }
-  main > :not(.today) { width: 100%; max-width: 760px; margin-inline: auto; }
+  main > :not(.today, .results) { width: 100%; max-width: 760px; margin-inline: auto; }
   .tiles { grid-template-columns: 2fr 1fr 1fr 1fr; align-items: end; }
   .tiles div:first-child { grid-column: auto; }
   .tiles div:first-child dd { font-size: 32px; }
   .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: stretch; }
   .column { display: flex; flex-direction: column; }
+  .mode { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .mode > header, .mode .column3:last-child { grid-column: 1 / -1; }
+  .splits { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 28px; }
+  .none { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .plot svg { height: 220px; }
   .session { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px 12px; }
   .session div { display: block; padding: 0; }
   .session dt { font-size: 13px; }
@@ -300,6 +345,9 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .today { grid-template-columns: 290px minmax(0, 1fr); }
   .today { align-content: stretch; }
   .session { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mode { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mode .column3:last-child { grid-column: auto; }
+  .splits { grid-template-columns: minmax(0, 1fr); }
   .agents { grid-template-columns: minmax(0, 1fr); }
   .agents li:nth-child(2) { border-top: 1px solid var(--line); padding-top: 10px; }
   .watching.scroll { max-height: 420px; }
