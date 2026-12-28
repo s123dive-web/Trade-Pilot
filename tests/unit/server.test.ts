@@ -5,13 +5,14 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dayStatus, fromIst } from '../../core/time.ts';
 import { csvCell } from '../../server/app.ts';
-import { checkHolidays, loadHolidays } from '../../server/config.ts';
+import { checkHolidays, loadHolidays, loadTuned } from '../../server/config.ts';
 import { Db } from '../../server/db.ts';
 import { readEnv } from '../../server/env.ts';
 import { hideInLogs, log, maskId, scrub } from '../../server/log.ts';
 import { TEST_PASSWORD, testEnv, testServer } from '../fixtures/server.ts';
 
 type Server = Awaited<ReturnType<typeof testServer>>;
+const tunedFile = loadTuned() as { about: string[]; signal: object; paper: object };
 const servers: Server[] = [];
 const start = async (...a: Parameters<typeof testServer>): Promise<Server> => {
   const s = await testServer(...a);
@@ -107,6 +108,63 @@ describe('S6 the client is never trusted', () => {
   });
 });
 
+describe('D55 two sets of strategy values', () => {
+  const open = async (...a: Parameters<typeof start>) => {
+    const s = await start(...a);
+    const headers = { cookie: await s.login() };
+    return {
+      ...s,
+      get: async (url: string) => (await s.app.inject({ url, headers })).json(),
+      use: (payload: object) => s.app.inject({ method: 'POST', url: '/api/settings/strategy', headers, payload }),
+      put: (section: string, values: unknown) => s.app.inject({ method: 'PUT', url: '/api/settings', headers, payload: { section, values } }),
+    };
+  };
+  it('both sets in config/ pass the checks, and the app starts on the default one', async () => {
+    const { get } = await open();
+    const [sets, now] = [await get('/api/settings/strategy'), await get('/api/settings')];
+    expect(sets.default.signal).toEqual(now.signal);
+    expect(now.paper).toMatchObject(sets.default.paper);
+    expect(sets.tuned.signal).toMatchObject({ ema_fast: 15, ema_slow: 40, entry_to: '11:00' });
+    expect(sets.tuned.paper).toEqual({ stop_loss_pct_options: 60, target_pct_options: 300 });
+  });
+  it('changes only the entry rules and the PAPER option limits, and Default brings its values back', async () => {
+    const { get, use, put, rt } = await open();
+    await put('paper', { ...rt.getSettings().paper, max_daily_loss_pct: 8, max_open_positions: 4 });
+    const before = structuredClone(rt.getSettings());
+    const sets = await get('/api/settings/strategy');
+    // S6: values sent along with a set's name are ignored.
+    expect((await use({ use: 'tuned', values: { signal: { ema_fast: 2 } } })).statusCode).toBe(200);
+    expect(rt.getSettings()).toEqual({ ...before, signal: sets.tuned.signal, paper: { ...before.paper, ...sets.tuned.paper } });
+    expect(await get('/api/settings')).toEqual(rt.getSettings());
+    expect(JSON.stringify(await get('/api/state'))).toContain('The owner switched to the tuned strategy values');
+    expect((await use({ use: 'default' })).statusCode).toBe(200);
+    expect(rt.getSettings()).toEqual(before);
+    expect((await get('/api/settings/strategy')).tuned).toEqual(sets.tuned);
+  });
+  it('Undo puts own values back in one step, and a wrong value changes nothing', async () => {
+    const { use, put, rt } = await open();
+    await put('signal', { ...rt.getSettings().signal, ema_fast: 7 });
+    const own = structuredClone(rt.getSettings());
+    await use({ use: 'default' });
+    expect(rt.getSettings().signal.ema_fast).toBe(9);
+    const bad = await use({ use: 'own', values: { signal: own.signal, paper: { stop_loss_pct_options: 95, target_pct_options: 50 } } });
+    expect([bad.statusCode, Object.keys(bad.json().errors)]).toEqual([400, ['stop_loss_pct_options']]);
+    expect(rt.getSettings().signal.ema_fast).toBe(9);
+    expect((await use({ use: 'own', values: { signal: own.signal, paper: own.paper } })).statusCode).toBe(200);
+    expect(rt.getSettings()).toEqual(own);
+    for (const payload of [{}, { use: 'best' }, { use: 'own' }, { use: '__proto__' }]) expect((await use(payload)).statusCode).toBe(400);
+    expect(rt.getSettings()).toEqual(own);
+  });
+  it('a broken tuned file is left out whole, and the default set still works', async () => {
+    for (const tuned of [null, 'text', {}, { ...tunedFile, about: [] }, { ...tunedFile, signal: { ...tunedFile.signal, entry_to: '15:30' } }, { ...tunedFile, paper: {} }]) {
+      const { get, use } = await open({ tuned });
+      expect((await get('/api/settings/strategy')).tuned).toBeNull();
+      expect((await use({ use: 'tuned' })).statusCode).toBe(400);
+      expect((await use({ use: 'default' })).statusCode).toBe(200);
+    }
+  });
+});
+
 describe('S2 and S8 answers', () => {
   it('no answer holds a secret, and REPLAY is labelled as made-up', async () => {
     const env = Object.fromEntries(['KITE_API_KEY', 'KITE_API_SECRET', 'ANTHROPIC_API_KEY'].map((name) => [name, randomBytes(12).toString('hex')]));
@@ -115,7 +173,7 @@ describe('S2 and S8 answers', () => {
     await s.app.inject({ method: 'POST', url: '/api/mode', headers, payload: { mode: 'REPLAY' } });
     await played(s);
     const secrets = [...Object.values(env), s.rt.env.passwordHash, s.rt.env.sessionSecret, s.rt.env.dataKey.toString('base64')];
-    for (const url of ['/api/state', '/api/journal', '/api/journal.csv', '/api/results', '/api/connect', '/api/settings']) {
+    for (const url of ['/api/state', '/api/journal', '/api/journal.csv', '/api/results', '/api/connect', '/api/settings', '/api/settings/strategy']) {
       const res = await s.app.inject({ url, headers });
       expect([url, res.statusCode]).toEqual([url, 200]);
       for (const v of secrets) expect(res.body).not.toContain(v);

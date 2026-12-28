@@ -163,6 +163,12 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
     return reply.code(Object.keys(r.errors).length > 0 ? 400 : 200).send(r);
   });
 
+  app.get('/api/settings/strategy', async () => rt.strategySets);
+  app.post('/api/settings/strategy', async (req, reply) => {
+    const r = rt.changeStrategy(field(req.body, 'use'), field(req.body, 'values'));
+    return reply.code(Object.keys(r.errors).length > 0 ? 400 : 200).send(r);
+  });
+
   // S9: outside /api because Kite has no session here. The checksum is the only key, and the body is read as raw text (Kite Connect v3 docs).
   await app.register(async (open) => {
     open.removeAllContentTypeParsers();

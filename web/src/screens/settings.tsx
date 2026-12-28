@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { formatRupees } from '../../../core/money.ts';
 import type { Mode } from '../../../core/types.ts';
-import type { AiInfo, IndexName, LiveInfo, SettingErrors, Settings } from '../../../server/api-types.ts';
+import type { AiInfo, IndexName, LiveInfo, SettingErrors, Settings, StrategySets, StrategyValues } from '../../../server/api-types.ts';
 import { api, ApiError, useApi } from '../api.ts';
 import { Banner, Card, Failed, Icon, Loading } from '../ui.tsx';
 
@@ -51,7 +51,7 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
           <ModeCard mode={mode} />
           <Watchlist value={data.watchlist} onSaved={set} />
           <NumbersCard title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={limitsInShort(data.paper)} />
-          <NumbersCard title="Strategy values" note="Unproven. REPLAY ignores changes here" section="signal" fields={SIGNAL} value={data.signal} onSaved={set}>
+          <NumbersCard title="Strategy values" note="Unproven. REPLAY ignores changes here" section="signal" fields={SIGNAL} value={data.signal} onSaved={set} top={<StrategyChoice now={data} onSaved={set} />}>
             <p className="caption">Every position closes at 15:10 IST. That time cannot be changed.</p>
           </NumbersCard>
           <AiCard value={data.ai} onSaved={set} />
@@ -212,15 +212,28 @@ function readNumber(text: string): number | string | null {
 }
 
 function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
-  title: string; note: string; section: S; fields: [keyof Settings[S] & string, string][]; value: Settings[S]; onSaved: Saved; short?: string | null; children?: ReactNode;
+  title: string; note: string; section: S; fields: [keyof Settings[S] & string, string][]; value: Settings[S]; onSaved: Saved; short?: string | null; top?: ReactNode; children?: ReactNode;
 }) {
   const asText = (v: Settings[S]): Record<string, string> => Object.fromEntries(p.fields.map(([k]) => [k, v[k] === null ? '' : String(v[k])]));
   const [form, setForm] = useState(() => asText(p.value));
   const s = useSave(p.section, p.onSaved, p.value, (v: Settings[S]) => setForm(asText(v)));
-  const values = () => Object.fromEntries(p.fields.map(([k]) => [k, k.startsWith('entry_') ? form[k] : readNumber(form[k]!)]));
+  const typed = (k: string) => (k.startsWith('entry_') ? form[k] : readNumber(form[k]!));
+  const values = () => Object.fromEntries(p.fields.map(([k]) => [k, typed(k)]));
+  // Another card can change these values (D55). Only the fields that changed are refreshed, so nothing half typed is lost.
+  const [seen, setSeen] = useState(p.value);
+  if (seen !== p.value) {
+    setSeen(p.value);
+    const changed = p.fields.map(([k]) => k).filter((k) => seen[k] !== p.value[k] && typed(k) !== p.value[k]);
+    if (changed.length > 0) {
+      const now = asText(p.value);
+      setForm({ ...form, ...Object.fromEntries(changed.map((k) => [k, now[k]!])) });
+      s.touched();
+    }
+  }
   return (
     <Card title={p.title} note={p.note}>
       {p.short && <p className="caption">{p.short}</p>}
+      {p.top}
       <details>
         <summary>Show and change</summary>
         <div className="fields">
@@ -242,6 +255,69 @@ function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
         <SaveBar s={s} what={p.title} onSave={() => void s.save(values())} />
       </details>
     </Card>
+  );
+}
+
+const OPTION_LIMITS: [keyof StrategyValues['paper'], string][] = [['stop_loss_pct_options', 'PAPER options: stop-loss (%)'], ['target_pct_options', 'PAPER options: target (%)']];
+const flat = (v: StrategyValues): Record<string, string> => Object.fromEntries([...SIGNAL.map(([k]) => [k, String(v.signal[k])]), ...OPTION_LIMITS.map(([k]) => [k, String(v.paper[k])])]);
+const same = (a: StrategyValues, b: StrategyValues): boolean => JSON.stringify(flat(a)) === JSON.stringify(flat(b));
+const NAMES = { default: 'Default values', tuned: 'Tuned values', own: 'Your own values' };
+
+/** D55: two ready sets, one tap each. The server fills in the values. */
+function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
+  const { data: sets, error, loading, reload } = useApi<StrategySets>('/api/settings/strategy');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [last, setLast] = useState<{ before: StrategyValues; after: StrategyValues; note: string; undo: boolean } | null>(null);
+  if (loading) return <Loading what="the two sets of values" />;
+  if (!sets) return <Failed error={error ?? 'The two sets of values did not load.'} retry={reload} />;
+  const inUse = same(now, sets.default) ? 'default' : sets.tuned && same(now, sets.tuned) ? 'tuned' : 'own';
+  const use = async (which: keyof typeof NAMES, values?: StrategyValues) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const { settings } = await api<{ settings: Settings }>('/api/settings/strategy', 'POST', { use: which, values });
+      onSaved(settings);
+      setLast({ before: now, after: settings, note: values ? 'Put back.' : 'Saved. New signals use these.', undo: !values });
+    } catch (err) {
+      setLast(null);
+      setProblem((err as Error).message);
+    }
+    setBusy(false);
+  };
+  // Values changed somewhere else since then: an old Undo would take those away.
+  const said = last && same(last.after, now) ? last : null;
+  const [d, t] = [flat(sets.default), sets.tuned && flat(sets.tuned)];
+  return (
+    <div className="choice">
+      <p>In use: <strong>{NAMES[inUse]}</strong></p>
+      <div className="tabs" role="group" aria-label="Strategy values in use">
+        <button aria-pressed={inUse === 'default'} disabled={busy} onClick={() => inUse !== 'default' && void use('default')}>Use default values</button>
+        {sets.tuned && <button aria-pressed={inUse === 'tuned'} disabled={busy} onClick={() => inUse !== 'tuned' && void use('tuned')}>Use tuned values</button>}
+      </div>
+      <div className="save" role="status">
+        {said ? said.note : 'Trades already open keep their stop-loss and target.'}
+        {said?.undo && <button className="plain-button" disabled={busy} onClick={() => void use('own', said.before)}>Undo</button>}
+      </div>
+      {problem && <Banner tone="warn" title="The values did not change">{problem}</Banner>}
+      {!sets.tuned && <Banner tone="info" title="The tuned values cannot be used">config/strategy-tuned.json is missing or has a wrong value. The default values still work.</Banner>}
+      {sets.tuned && t && (
+        <>
+          {sets.tuned.about.map((line) => <p key={line} className="caption">{line}</p>)}
+          <details>
+            <summary>Compare the two sets</summary>
+            <table>
+              <thead><tr><th>Value</th><th>Default</th><th>Tuned</th></tr></thead>
+              <tbody>
+                {[...SIGNAL, ...OPTION_LIMITS].filter(([k]) => d[k] !== t[k]).map(([k, label]) => <tr key={k}><td>{label}</td><td>{d[k]}</td><td>{t[k]}</td></tr>)}
+              </tbody>
+            </table>
+            <p className="caption">All other values are the same. These buttons never change LIVE limits, or your PAPER capital, risk and daily loss limit.</p>
+            <ul className="notes">{sets.tuned.limits.map((line) => <li key={line}>{line}</li>)}</ul>
+          </details>
+        </>
+      )}
+    </div>
   );
 }
 

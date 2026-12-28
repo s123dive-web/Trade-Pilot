@@ -1,0 +1,32 @@
+{
+  "_note": "A second set of strategy values, kept next to the default set in strategy.json (D55). Unproven. Nothing uses it until the owner presses \"Use tuned values\" in Settings. REPLAY never uses it.",
+  "tuned_on": "2026-12-28",
+  "about": [
+    "The tuned values are not proven and may be plain luck: the same search on shuffled results found something as good in 22 of 40 tries. Try them in PAPER only.",
+    "They are the best of about 11.7 lakh combinations tried on past NIFTY and SENSEX option prices, Nov 2021 to Nov 2026."
+  ],
+  "limits": [
+    "BANKNIFTY and stocks will use the new entry rules too. They were not tested with them.",
+    "The 60% stop-loss makes one lot riskier. With ₹2,00,000 and 2% risk, about 6 in 10 signals were skipped because one lot was too big.",
+    "The 300% target is rarely reached. Most trades in the test ran until 15:10.",
+    "Expiry days were left out of the test, and the prices were public data, not Zerodha's."
+  ],
+  "signal": {
+    "ema_fast": 15,
+    "ema_slow": 40,
+    "rsi_period": 14,
+    "adx_period": 14,
+    "long_rsi_min": 50,
+    "long_rsi_max": 80,
+    "short_rsi_min": 20,
+    "short_rsi_max": 50,
+    "adx_min": 0,
+    "entry_from": "09:45",
+    "entry_to": "11:00",
+    "warmup_trading_days": 5
+  },
+  "paper": {
+    "stop_loss_pct_options": 60,
+    "target_pct_options": 300
+  }
+}
