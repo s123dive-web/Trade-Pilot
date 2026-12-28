@@ -22,7 +22,6 @@ export function Today({ state }: { state: AppState }) {
   const phone = usePhone();
   const wide = useWide();
   const agents = <Agents state={state} jobs={wide} />;
-  const activity = <Activity state={state} />;
   const none = charts.length + stockCharts.length === 0 && (
     <Card title="Chart">
       <Empty title="No candles yet">{state.replay ? 'Play the sample days to fill the chart.' : 'The chart fills when a watched instrument has prices.'}</Empty>
@@ -34,39 +33,36 @@ export function Today({ state }: { state: AppState }) {
         <h1 className="hidden">Today</h1>
         <Numbers state={state} />
         <Now state={state} />
-        {none}
-        <PickedChart charts={[...charts, ...stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} what="Chart to show" memory="tradepilot-chart" />
+        <Session state={state} />
         <Flow state={state} />
         <TradeLog state={state} />
-        <Session state={state} />
-        {agents}
-        {activity}
+        {none}
+        <PickedChart charts={[...charts, ...stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} what="Chart to show" memory="tradepilot-chart" />
+        <Activity state={state} />
         <WatchList state={state} />
+        {agents}
       </div>
     );
   }
-  // One chart alone would leave the right column half empty, so Activity goes under it.
-  const oneChart = charts.length + Math.min(1, stockCharts.length) < 2;
   return (
     <div className="today">
       <h1 className="hidden">Today</h1>
-      {wide ? <div className="column">{agents}<WatchList state={state} /></div> : <Numbers state={state} />}
+      {wide ? <div className="column"><WatchList state={state} />{agents}</div> : <Numbers state={state} />}
       <div className="pair">
         <div className="column">
           <Session state={state} />
           <Now state={state} />
-          <Flow state={state} />
-          <TradeLog state={state} />
-          {!oneChart && activity}
+          <Activity state={state} />
         </div>
         <div className="column charts">
+          <Flow state={state} />
+          <TradeLog state={state} />
           {none}
           {charts.map((c, i) => <ChartCard key={c.symbol} chart={c} now={state.now} tall={i === 0} />)}
           <PickedChart charts={stockCharts} now={state.now} what="Stock to show" memory="tradepilot-stock" />
-          {oneChart && activity}
         </div>
       </div>
-      {!wide && <>{agents}<WatchList state={state} /></>}
+      {!wide && <><WatchList state={state} />{agents}</>}
     </div>
   );
 }
@@ -147,18 +143,20 @@ function TradeLog({ state }: { state: AppState }) {
 function Session({ state }: { state: AppState }) {
   const { limits: l, numbers: n, replay } = state;
   const change = state.closed.reduce((sum, p) => sum + p.net, 0);
+  // The large number is the whole result of the day. In REPLAY it counts closed trades only, like the numbers above.
+  const open = !replay && state.open.length > 0;
   const used = l.floor < 0 ? Math.max(0, Math.min(100, (l.net / l.floor) * 100)) : 0;
   return (
-    <Card title="Session result" note={state.period}>
-      <dl className="figures session">
+    <Card className="first" title="Session result" note={state.period}>
+      <dl className="session">
+        <div className="big-one"><dt>{open ? 'Result with open trades' : 'Result after charges'}</dt><dd><Money paise={replay ? change : l.net} signed /></dd></div>
         <div><dt>Start</dt><dd><Money paise={n.balance - change} /></dd></div>
         <div><dt>Now, closed trades</dt><dd className="gold"><Money paise={n.balance} /></dd></div>
-        <div><dt>Change</dt><dd><Money paise={change} signed /></dd></div>
+        {open && <div><dt>Closed trades only</dt><dd><Money paise={change} signed /></dd></div>}
         {!replay && (
           <>
-            <div><dt>Result with open trades</dt><dd><Money paise={l.net} signed /></dd></div>
             <div><dt>Everything closes at</dt><dd><Money paise={l.floor} signed /></dd></div>
-            <div><dt>Trades used</dt><dd>{l.trades} of {l.maxTrades}</dd></div>
+            <div><dt>Trades used</dt><dd className="num">{l.trades} of {l.maxTrades}</dd></div>
           </>
         )}
       </dl>

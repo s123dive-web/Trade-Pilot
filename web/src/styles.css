@@ -171,7 +171,14 @@ summary { cursor: pointer; min-height: 44px; display: list-item; align-content: 
 .figures div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .figures dt { color: var(--muted); }
 .figures dd { font-weight: 600; text-align: right; }
-.session div { border: 0; padding: 3px 0; }
+.first { border-color: var(--gold-line); container-type: inline-size; }
+.session { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px 12px; }
+.session dt { color: var(--muted); font-size: 13px; }
+.session dd { font-size: clamp(18px, 4.2cqi, 26px); font-weight: 700; line-height: 1.3; }
+.session .big-one { grid-column: 1 / -1; }
+/* The first thing to see on Today. It grows with its card and always fits on one line. */
+.session .big-one dd { font-size: clamp(30px, 11cqi, 68px); line-height: 1.15; }
+.session .big-one .icon { width: 0.6em; height: 0.6em; }
 .session .gold { color: var(--accent); }
 .used { display: grid; gap: 4px; }
 .figures small { font-weight: 400; }
@@ -311,10 +318,6 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .splits { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 28px; }
   .none { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
   .plot svg { height: 220px; }
-  .session { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px 12px; }
-  .session div { display: block; padding: 0; }
-  .session dt { font-size: 13px; }
-  .session dd { text-align: left; }
   /* The charts and Activity share the height that is left, so both columns end together.
      contain: they take that height and never set it, or they could only ever grow. */
   .fill { flex: 1 0 auto; display: flex; flex-direction: column; }
@@ -344,7 +347,6 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .top .logo { width: 48px; height: 48px; }
   .today { grid-template-columns: 290px minmax(0, 1fr); }
   .today { align-content: stretch; }
-  .session { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mode { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mode .column3:last-child { grid-column: auto; }
   .splits { grid-template-columns: minmax(0, 1fr); }
