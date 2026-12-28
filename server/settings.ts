@@ -23,7 +23,7 @@ const LOOSER_WHEN_HIGHER = LIVE_KEYS.filter((k) => !k.startsWith('stop_loss') &&
 export function defaultSettings(s: StrategyFile): Settings {
   const { square_off: _fixed, ...signal } = s.signal;
   const live = Object.fromEntries(LIVE_KEYS.map((k) => [k, k.startsWith('stop_loss') || k.startsWith('target') ? s.paper_limits[k] : null])) as Settings['live'];
-  return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
+  return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, strategy: { switchDaily: false }, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
 }
 
 export function loadSettings(db: Db, s: StrategyFile): Settings {
@@ -120,11 +120,11 @@ export function strategySets(s: StrategyFile, tunedFile: unknown): StrategySets 
 }
 
 /** Saves the entry rules and the two PAPER option limits in one write, so no trade can see half of a set. */
-export function saveStrategyValues(db: Db, strategy: StrategyFile, raw: unknown): { settings: Settings; errors: SettingErrors } {
+export function saveStrategyValues(db: Db, strategy: StrategyFile, raw: unknown, switchDaily = false): { settings: Settings; errors: SettingErrors } {
   const current = loadSettings(db, strategy);
   const { values, errors } = checkStrategyValues(raw, strategy);
   if (Object.keys(errors).length > 0) return { settings: current, errors };
-  const settings: Settings = { ...current, signal: values.signal, paper: { ...current.paper, ...values.paper } };
+  const settings: Settings = { ...current, signal: values.signal, paper: { ...current.paper, ...values.paper }, strategy: { switchDaily } };
   db.setKv(KEY, settings);
   return { settings, errors: {} };
 }
@@ -158,6 +158,9 @@ export function saveSection(db: Db, strategy: StrategyFile, section: string, val
       break;
     case 'signal':
       errors = checkSignal(known, strategy.signal.square_off);
+      break;
+    case 'strategy':
+      errors['switchDaily'] = 'Use the buttons under Strategy values';
       break;
     case 'ai':
       if (typeof known['enabled'] !== 'boolean') errors['enabled'] = 'Choose on or off';

@@ -26,7 +26,7 @@ const live = async (o: Parameters<typeof liveServer>[0] = {}) => {
 
 const NOW = fromIst('2026-12-22', '10:00');
 const GOOD: LiveGateInput = {
-  now: NOW, enabled: true, charges: { missing: [], verifiedOn: '2026-12-01' }, limits: LIVE_LIMITS, paper: { sessions: 10, trades: 30, net: 1, others: 0, seen: true },
+  now: NOW, enabled: true, charges: { missing: [], verifiedOn: '2026-12-01' }, limits: LIVE_LIMITS, paper: { sessions: 10, trades: 30, net: 1, others: 0, seen: true, switching: false },
   staticIp: { recorded: STATIC_IP, check: { ip: STATIC_IP, ts: NOW - 1000 } }, loggedIn: true, phraseAt: NOW - 1000,
 };
 const failing = (over: Partial<LiveGateInput>) => liveChecks({ ...GOOD, ...over }).filter((c) => !c.pass).map((c) => c.id);
@@ -53,8 +53,8 @@ describe('O7 live gate: each item alone keeps LIVE shut', () => {
   it('L3: one empty LIVE limit is enough', () => {
     for (const k of Object.keys(LIVE_LIMITS)) expect([k, failing({ limits: { ...LIVE_LIMITS, [k]: null } })]).toEqual([k, ['L3']]);
   });
-  it('L4: 9 days, 29 trades, or results not seen', () => {
-    for (const over of [{ sessions: 9 }, { trades: 29 }, { seen: false }]) expect(failing({ paper: { ...GOOD.paper, ...over } })).toEqual(['L4']);
+  it('L4: 9 days, 29 trades, results not seen, or the daily switch on (D59)', () => {
+    for (const over of [{ sessions: 9 }, { trades: 29 }, { seen: false }, { switching: true }]) expect(failing({ paper: { ...GOOD.paper, ...over } })).toEqual(['L4']);
   });
   it('L4: PAPER that lost money, or only broke even, keeps LIVE shut', async () => {
     for (const net of [-1, 0]) expect(failing({ paper: { ...GOOD.paper, net } })).toEqual(['L4']);
@@ -83,6 +83,15 @@ describe('O7 live gate: each item alone keeps LIVE shut', () => {
     const { rules: _none, ...old } = closedPosition(50, '2026-11-20');
     s.db.savePosition(old);
     expect(l4()).toMatchObject({ pass: true, detail: expect.stringContaining('Not counted: 1 closed') });
+  });
+  it('D59: LIVE cannot start while the daily switch is on, and can again after it', async () => {
+    const s = await live();
+    expect(s.rt.changeStrategy('switch', undefined).errors).toEqual({});
+    expect(s.rt.liveInfo().ready).toBe(false);
+    expect(await s.goLive()).toEqual({ ok: false, why: expect.stringMatching(/^L4.*Pick one set/) });
+    expect(s.rt.getSettings().live).toEqual(LIVE_LIMITS);
+    s.rt.changeStrategy('default', undefined);
+    expect(await s.goLive()).toEqual({ ok: true });
   });
   it('D57: changing the rules while LIVE is on stops new trades', async () => {
     const s = await live();
@@ -141,7 +150,7 @@ describe('O7 live gate: each item alone keeps LIVE shut', () => {
     const s = await live();
     expect(await s.goLive()).toMatchObject({ ok: true });
     const before = structuredClone(s.rt.getSettings());
-    expect(s.rt.changeStrategy('tuned', undefined).errors).toHaveProperty('use');
+    for (const use of ['tuned', 'switch']) expect(s.rt.changeStrategy(use, undefined).errors).toHaveProperty('use');
     expect(s.rt.getSettings()).toEqual(before);
     expect(s.rt.changeStrategy('default', undefined).errors).toEqual({});
     await s.rt.switchMode('PAPER');
@@ -213,7 +222,7 @@ describe('S10: one door to real orders', () => {
   const buy: OrderRequest = { tag: 'TPabc', instrument: STOCK, side: 'BUY', qty: 5, type: 'LIMIT', product: 'MIS', validity: 'DAY', limitPaise: 150000 };
   it('with any one item missing, an opening order never leaves the server', async () => {
     const holes: Record<LiveCheckId, Partial<LiveGateInput>> = {
-      L1: { enabled: false }, L2: { charges: { missing: ['x'], verifiedOn: null } }, L3: { limits: { ...LIVE_LIMITS, capital_rupees: null } }, L4: { paper: { sessions: 0, trades: 0, net: 0, others: 0, seen: false } },
+      L1: { enabled: false }, L2: { charges: { missing: ['x'], verifiedOn: null } }, L3: { limits: { ...LIVE_LIMITS, capital_rupees: null } }, L4: { paper: { sessions: 0, trades: 0, net: 0, others: 0, seen: false, switching: false } },
       L5: { staticIp: { recorded: '', check: null } }, L6: { loggedIn: false }, L7: { phraseAt: null },
     };
     for (const [id, over] of Object.entries(holes)) {

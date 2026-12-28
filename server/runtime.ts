@@ -12,6 +12,7 @@ import { summarise, type ClosedTrade, type Results } from '../core/results.ts';
 import { stopPct, targetPct } from '../core/sizing.ts';
 import { CANDLE_MS, dayStatus, dayWords, SESSION_CLOSE, isSessionOpen, istDate, istMsOfDay, istTime, shortTime, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
 import type { Candle, Instrument, Limits, Mode, SignalConfig } from '../core/types.ts';
+import { setForNow } from '../core/strategy-day.ts';
 import { KiteApi, KiteError } from '../brokers/kite/api.ts';
 import { KiteHttp } from '../brokers/kite/http.ts';
 import { PaperBroker } from '../brokers/paper.ts';
@@ -98,7 +99,10 @@ export class Runtime {
   private readonly holidays: HolidayFile;
   private readonly sample: Candle[] = loadSampleCandles();
   private readonly listeners = new Set<() => void>();
-  private settings: Settings;
+  /** As saved. Everything else reads `settings`, which adds the daily switch. */
+  private saved: Settings;
+  /** The set in use at the last look, while the daily switch is on. */
+  private part: 'tuned' | 'default' | null = null;
   private mode: Mode;
   private replay: ReplayRig;
   private replayLoop: Promise<void> | null = null;
@@ -131,7 +135,7 @@ export class Runtime {
     this.strategySets = strategySets(this.strategy, d.tuned === undefined ? loadTuned() : d.tuned);
     this.charges = d.charges ?? loadCharges();
     this.holidays = d.holidays ?? loadHolidays();
-    this.settings = loadSettings(d.db, this.strategy);
+    this.saved = loadSettings(d.db, this.strategy);
     this.mode = d.db.getKv<Mode>(MODE_KEY) ?? 'REPLAY';
     this.records = new Records({ store: d.db, holidays: this.holidays, say: (text) => this.note(text) });
     this.backup = new Backup({ store: d.db, dir: d.backupDir ?? null, say: (text) => this.note(text) });
@@ -253,13 +257,14 @@ export class Runtime {
         options: () => this.feed?.options() ?? [],
       },
       cfg: (): EngineConfig => ({
-        signal: this.signalConfig(), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges,
+        signal: this.signalConfig(mode === 'LIVE' ? this.saved : this.settings), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges,
       }),
       onChange: this.changed, onJournal: (row: JournalRow) => this.onJournal(row), onError: (where: string, err: unknown) => log(`engine ${mode} ${where}`, 'step failed', err),
     };
   }
-  private signalConfig(): SignalConfig {
-    return { ...this.settings.signal, square_off: this.strategy.signal.square_off };
+  /** LIVE never sees the daily switch: it goes by the saved values. */
+  private signalConfig(from = this.settings): SignalConfig {
+    return { ...from.signal, square_off: this.strategy.signal.square_off };
   }
   private sessionStatus() {
     return { sessionValid: this.kite?.session.accessToken() != null, dayStatus: this.today() };
@@ -355,6 +360,7 @@ export class Runtime {
     if (this.mode === 'REPLAY') this.feed?.stop();
     else this.feed?.second();
     this.reportCheck();
+    this.reportPart();
     void this.paper?.engine.onTimer();
     if (this.live && (this.mode === 'LIVE' || this.live.engine.live().length > 0)) void this.live.engine.onTimer();
     const day = istDate(this.now());
@@ -435,19 +441,19 @@ export class Runtime {
   private paperRecord(): PaperRecord {
     const filled = Object.fromEntries(Object.entries(this.settings.live).filter(([, v]) => v !== null));
     const limits: Limits = { ...this.settings.paper, ...filled };
-    const rules = rulesOf(this.signalConfig());
+    const rules = rulesOf(this.signalConfig(this.saved));
     const closed = this.db.positions('PAPER').filter((p) => p.state === 'CLOSED');
     const same = closed.filter((p) => {
       const kind = p.instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK';
       return p.rules === rules && p.stopPct === stopPct(limits, kind) && p.targetPct === targetPct(limits, kind);
     });
     const { sessions, trades, net } = summarise(same.map(closedTrade));
-    return { sessions, trades, net, others: closed.length - same.length, seen: this.db.getKv(PAPER_SEEN_KEY) === this.liveRules() };
+    return { sessions, trades, net, others: closed.length - same.length, switching: this.saved.strategy.switchDaily, seen: this.db.getKv(PAPER_SEEN_KEY) === this.liveRules() };
   }
   /** Everything LIVE would trade by, as one text. */
   private liveRules(): string {
     const { stop_loss_pct_options: a, target_pct_options: b, stop_loss_pct_stocks: c, target_pct_stocks: d } = this.settings.live;
-    return `${rulesOf(this.signalConfig())} options=${a}/${b} stocks=${c}/${d}`;
+    return `${rulesOf(this.signalConfig(this.saved))} options=${a}/${b} stocks=${c}/${d}`;
   }
 
   /** O7, worked out from the server's own data every time. */
@@ -518,6 +524,25 @@ export class Runtime {
   getSettings(): Settings {
     return this.settings;
   }
+  /** The settings in use right now. With the daily switch on, the entry rules and PAPER option limits come from the set for this moment (D59). */
+  private get settings(): Settings {
+    const part = this.partNow();
+    if (!part) return this.saved;
+    const set = this.strategySets[part] ?? this.strategySets.default;
+    return { ...this.saved, signal: set.signal, paper: { ...this.saved.paper, ...set.paper } };
+  }
+  private partNow(): 'tuned' | 'default' | null {
+    if (!this.saved.strategy.switchDaily) return null;
+    const { tuned } = this.strategySets;
+    return tuned ? setForNow(this.now(), tuned.signal.entry_to, () => this.db.livePositions('PAPER').map((p) => p.createdAt)) : 'default';
+  }
+  /** One line in Activity when the day moves on to the default values. */
+  private reportPart(): void {
+    const was = this.part;
+    this.part = this.mode === 'PAPER' ? this.partNow() : null;
+    if (was === 'tuned' && this.part === 'default') this.note('The morning is over and its trades have closed. New signals use the default values for the rest of the day.');
+    if (was !== this.part) this.changed();
+  }
   changeSetting(section: string, values: unknown): { settings: Settings; errors: SettingErrors } {
     const when = section === 'live' ? this.liveInPlay() : null;
     const looser = when ? looserLimits(this.settings.live, values, when) : {};
@@ -525,14 +550,23 @@ export class Runtime {
     const before = this.settings;
     const r = saveSection(this.db, this.strategy, section, values);
     if (Object.keys(r.errors).length === 0) {
-      this.settings = r.settings;
+      this.saved = this.endSwitchIfOwn(section, r.settings, before);
       if (r.settings.paper.capital_rupees !== before.paper.capital_rupees) this.db.setKv(capitalSinceKey('PAPER'), this.now());
       if (r.settings.live.capital_rupees !== before.live.capital_rupees) this.db.setKv(capitalSinceKey('LIVE'), this.now());
       if (section === 'watchlist') this.feed?.reload();
       this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner changed the ${section} settings` });
       this.changed();
     }
-    return r;
+    return { ...r, settings: this.settings };
+  }
+  /** Own entry rules or option limits typed over a set end the daily switch. The other half stays as it was in use. */
+  private endSwitchIfOwn(section: string, now: Settings, before: Settings): Settings {
+    if (!now.strategy.switchDaily) return now;
+    const sets = [this.strategySets.default, this.strategySets.tuned].filter((s) => s !== null);
+    const { stop_loss_pct_options, target_pct_options } = now.paper;
+    const known = section === 'signal' ? sets.some((s) => rulesOf({ ...s.signal, square_off: '' }) === rulesOf({ ...now.signal, square_off: '' }))
+      : section === 'paper' ? sets.some((s) => s.paper.stop_loss_pct_options === stop_loss_pct_options && s.paper.target_pct_options === target_pct_options) : true;
+    return known ? now : saveStrategyValues(this.db, this.strategy, { signal: section === 'signal' ? now.signal : before.signal, paper: section === 'paper' ? now.paper : before.paper }).settings;
   }
   /** Why LIVE limits can only get stricter now, or null (D57). */
   private liveInPlay(): string | null {
@@ -543,17 +577,19 @@ export class Runtime {
   /** One button, one set (D55). The browser names a set and the server fills in the values; `values` is only for Undo. */
   changeStrategy(use: unknown, values: unknown): { settings: Settings; errors: SettingErrors } {
     const refuse = (why: string) => ({ settings: this.settings, errors: { use: why } });
-    if (use !== 'default' && use !== 'tuned' && use !== 'own') return refuse('There is no such set of values.');
-    if (use === 'tuned' && (this.mode === 'LIVE' || this.db.livePositions('LIVE').length > 0)) return refuse('The tuned values are not proven, so they cannot be picked while LIVE is on or a LIVE trade is open. Go back to PAPER first.');
-    if (use === 'tuned' && !this.strategySets.tuned) return refuse('config/strategy-tuned.json is missing or has a wrong value. Nothing was changed.');
-    const r = saveStrategyValues(this.db, this.strategy, use === 'own' ? values : this.strategySets[use]);
+    if (use !== 'default' && use !== 'tuned' && use !== 'own' && use !== 'switch') return refuse('There is no such set of values.');
+    const tuned = use === 'tuned' || use === 'switch';
+    if (tuned && (this.mode === 'LIVE' || this.db.livePositions('LIVE').length > 0)) return refuse('The tuned values are not proven, so they cannot be picked while LIVE is on or a LIVE trade is open. Go back to PAPER first.');
+    if (tuned && !this.strategySets.tuned) return refuse('config/strategy-tuned.json is missing or has a wrong value. Nothing was changed.');
+    const r = saveStrategyValues(this.db, this.strategy, use === 'own' ? values : this.strategySets[use === 'default' ? 'default' : 'tuned'], use === 'switch');
     if (Object.keys(r.errors).length === 0) {
-      this.settings = r.settings;
-      const what = use === 'own' ? 'went back to the earlier strategy values' : `switched to the ${use} strategy values`;
+      this.saved = r.settings;
+      this.part = this.partNow();
+      const what = use === 'switch' ? 'chose the tuned values for the morning and the default values after that' : use === 'own' ? 'went back to the earlier strategy values' : `switched to the ${use} strategy values`;
       this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner ${what}` });
       this.changed();
     }
-    return r;
+    return { ...r, settings: this.settings };
   }
 
   private onJournal(row: JournalRow): void {

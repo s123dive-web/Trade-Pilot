@@ -267,24 +267,35 @@ function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
 const OPTION_LIMITS: [keyof StrategyValues['paper'], string][] = [['stop_loss_pct_options', 'PAPER options: stop-loss (%)'], ['target_pct_options', 'PAPER options: target (%)']];
 const flat = (v: StrategyValues): Record<string, string> => Object.fromEntries([...SIGNAL.map(([k]) => [k, String(v.signal[k])]), ...OPTION_LIMITS.map(([k]) => [k, String(v.paper[k])])]);
 const same = (a: StrategyValues, b: StrategyValues): boolean => JSON.stringify(flat(a)) === JSON.stringify(flat(b));
-const NAMES = { default: 'Default values', tuned: 'Tuned values', own: 'Your own values' };
+const NAMES = { default: 'Default values', tuned: 'Tuned values', own: 'Your own values', switch: 'Tuned values, then default values' };
+const SWITCH_LOOK_MS = 30_000;
 
-/** D55: two ready sets, one tap each. The server fills in the values. */
+/** D55 and D59: two ready sets, or one after the other each day. One tap each. The server fills in the values. */
 function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
   const { data: sets, error, loading, reload } = useApi<StrategySets>('/api/settings/strategy');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [last, setLast] = useState<{ before: StrategyValues; after: StrategyValues; note: string; undo: boolean } | null>(null);
+  const [last, setLast] = useState<{ before: Settings; after: Settings; note: string; undo: boolean } | null>(null);
+  const switching = now.strategy.switchDaily;
+  // The server moves to the other set by itself, so the values on this screen are read again.
+  useEffect(() => {
+    if (!switching) return;
+    const t = setInterval(() => void api<Settings>('/api/settings').then(onSaved, () => undefined), SWITCH_LOOK_MS);
+    return () => clearInterval(t);
+  }, [switching, onSaved]);
   if (loading) return <Loading what="the two sets of values" />;
   if (!sets) return <Failed error={error ?? 'The two sets of values did not load.'} retry={reload} />;
-  const inUse = same(now, sets.default) ? 'default' : sets.tuned && same(now, sets.tuned) ? 'tuned' : 'own';
-  const use = async (which: keyof typeof NAMES, values?: StrategyValues) => {
+  const right = same(now, sets.default) ? 'default' : sets.tuned && same(now, sets.tuned) ? 'tuned' : 'own';
+  const inUse = switching && sets.tuned ? 'switch' : right;
+  const until = sets.tuned?.signal.entry_to;
+  /** back: what Undo returns to. */
+  const use = async (which: keyof typeof NAMES, back?: Settings) => {
     setBusy(true);
     setProblem(null);
     try {
-      const { settings } = await api<{ settings: Settings }>('/api/settings/strategy', 'POST', { use: which, values });
+      const { settings } = await api<{ settings: Settings }>('/api/settings/strategy', 'POST', { use: which, values: back });
       onSaved(settings);
-      setLast({ before: now, after: settings, note: values ? 'Put back.' : 'Saved. New signals use these.', undo: !values });
+      setLast({ before: now, after: settings, note: back ? 'Put back.' : 'Saved. New signals use these.', undo: !back });
     } catch (err) {
       setLast(null);
       setProblem((err as Error).message);
@@ -292,19 +303,21 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
     setBusy(false);
   };
   // Values changed somewhere else since then: an old Undo would take those away.
-  const said = last && same(last.after, now) ? last : null;
+  const said = last && last.after.strategy.switchDaily === switching && (switching || same(last.after, now)) ? last : null;
   const [d, t] = [flat(sets.default), sets.tuned && flat(sets.tuned)];
   return (
     <div className="choice">
       <p>In use: <strong>{NAMES[inUse]}</strong></p>
-      <div className="tabs" role="group" aria-label="Strategy values in use">
+      <div className="tabs sets" role="group" aria-label="Strategy values in use">
         <button aria-pressed={inUse === 'default'} disabled={busy} onClick={() => inUse !== 'default' && void use('default')}>Use default values</button>
         {sets.tuned && <button aria-pressed={inUse === 'tuned'} disabled={busy} onClick={() => inUse !== 'tuned' && void use('tuned')}>Use tuned values</button>}
+        {sets.tuned && <button aria-pressed={inUse === 'switch'} disabled={busy} onClick={() => inUse !== 'switch' && void use('switch')}>Use tuned until {until}, then default</button>}
       </div>
       <div className="save" role="status">
-        {said ? said.note : 'Trades already open keep their stop-loss and target.'}
-        {said?.undo && <button className="plain-button" disabled={busy} onClick={() => void use('own', said.before)}>Undo</button>}
+        {said ? said.note : inUse === 'switch' ? `Right now: ${NAMES[right].toLowerCase()}.` : 'Trades already open keep their stop-loss and target.'}
+        {said?.undo && <button className="plain-button" disabled={busy} onClick={() => void use(said.before.strategy.switchDaily ? 'switch' : 'own', said.before)}>Undo</button>}
       </div>
+      {inUse === 'switch' && <p className="caption">Every day starts on the tuned values. After the {until} check, the default values take over once all trades opened before then have closed. PAPER only: LIVE stays locked while this is on.</p>}
       <p className="caption">Another set starts the PAPER count for LIVE again. Going back brings the old count back.</p>
       {problem && <Banner tone="warn" title="The values did not change">{problem}</Banner>}
       {!sets.tuned && <Banner tone="info" title="The tuned values cannot be used">config/strategy-tuned.json is missing or has a wrong value. The default values still work.</Banner>}
