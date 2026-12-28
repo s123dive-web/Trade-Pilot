@@ -172,9 +172,9 @@ summary { cursor: pointer; min-height: 44px; display: list-item; align-content: 
 .figures dt { color: var(--muted); }
 .figures dd { font-weight: 600; text-align: right; }
 .first { border-color: var(--gold-line); container-type: inline-size; }
-.session { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr)); gap: 10px 12px; }
+.session { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 134px), 30cqi), 1fr)); gap: 10px 12px; }
 .session dt { color: var(--muted); font-size: 13px; }
-.session dd { font-size: clamp(18px, 4.2cqi, 26px); font-weight: 700; line-height: 1.3; }
+.session dd { white-space: nowrap; font-size: clamp(18px, 4.2cqi, 26px); font-weight: 700; line-height: 1.3; }
 .session .big-one { grid-column: 1 / -1; }
 /* The first thing to see on Today. It fills its card: --signs is how many characters it has, each 0.6em wide, and the arrow. */
 .session .big-one dd { font-size: clamp(26px, calc(90cqi / (var(--signs) * 0.6 + 0.9)), 72px); line-height: 1.15; }
@@ -349,8 +349,8 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .bar .tiles { grid-column: 2; grid-row: 1 / span 2; grid-template-columns: repeat(4, auto); justify-content: space-evenly; border: 0; background: none; padding: 0; }
   .brand { font-size: 26px; }
   .top .logo { width: 48px; height: 48px; }
-  /* The charts get the most room, the right side only what it needs. */
-  .columns { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 306px; }
+  /* The owner's widths: 33%, 40% and 27%. */
+  .columns { grid-template-columns: minmax(0, 33fr) minmax(0, 40fr) minmax(0, 27fr); }
   .charts:not(:has(.more)) .chart { min-height: 540px; }
   .counts { grid-template-columns: 1fr 1fr; }
   .log strong { grid-area: 2 / 1 / auto / -1; }
@@ -361,15 +361,11 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .agents li:nth-child(2) { border-top: 1px solid var(--line); padding-top: 10px; }
   .watching.scroll { max-height: 420px; }
 }
-@media (min-width: 1700px) {
-  .columns { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 340px; }
-  .more { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .more > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-}
 @media (min-width: 2200px) {
   main { max-width: 2240px; }
   .top > * { max-width: 2200px; }
-  .columns { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 420px; }
+  .more { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .more > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 /* A phone on its side: thin bars, so the page keeps its room. */
 @media (max-height: 480px) {
