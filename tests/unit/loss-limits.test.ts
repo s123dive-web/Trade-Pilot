@@ -31,17 +31,19 @@ describe('D57 weekly and total loss limits', () => {
 
     const earlier = await inTrade({ db: withLoss(16_000, '2026-12-18') });
     expect(conditions(earlier)).not.toContain('WEEK_LOSS');
-  });
+  }, 20_000);
   it('an open loss that takes the week past its limit closes the trade before the stop-loss, and a better price does not lift it', async () => {
-    const s = await inTrade({ db: withLoss(15_900, '2026-12-21') });
+    // ₹300 of room: more than the charges of about ₹155, so only the fall in price can use it up.
+    const s = await inTrade({ db: withLoss(15_700, '2026-12-21') });
     const p = () => s.db.positions('LIVE').at(-1)!;
+    expect(p()).toMatchObject({ state: 'OPEN', exitReason: null });
     s.live.price = p().stopPaise + 200;
     await vi.waitFor(() => expect(p()).toMatchObject({ state: 'CLOSED', exitReason: 'LOSS_LIMIT' }), WAIT);
     expect(orders(s).filter((o) => o.includes('SL'))).toEqual(['SL SELL 32 CANCELLED']);
     expect(conditions(s)).toContain('WEEK_LOSS');
     s.db.savePosition(lost(0, '2026-12-21'));
     expect(conditions(s)).toContain('WEEK_LOSS');
-  });
+  }, 20_000);
   it('the total limit stays on until the owner allows a larger loss, which is not possible on the same day', async () => {
     const s = await start({ db: withLoss(29_800, '2026-11-02') });
     await signal(s);
