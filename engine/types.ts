@@ -15,7 +15,7 @@ export interface AgentStatus {
 
 /** UNRESOLVED: LIVE only. The broker closed it on an earlier day and the price is not known here, so it has no result. */
 export type PositionState = 'ENTRY_PENDING' | 'OPEN' | 'EXITING' | 'CLOSED' | 'NOT_FILLED' | 'UNRESOLVED';
-export type ExitReason = 'STOP' | 'TARGET' | 'OPPOSITE_SIGNAL' | 'TIME' | 'DAILY_LOSS' | 'KILL' | 'NO_STOP_ORDER' | 'OUTSIDE';
+export type ExitReason = 'STOP' | 'TARGET' | 'OPPOSITE_SIGNAL' | 'TIME' | 'DAILY_LOSS' | 'LOSS_LIMIT' | 'KILL' | 'NO_STOP_ORDER' | 'OUTSIDE';
 
 export interface Position {
   id: string;
@@ -35,6 +35,8 @@ export interface Position {
   targetPaise: number;
   stopPct: number;
   targetPct: number;
+  /** The entry rules this trade was made with (rulesOf). Missing on trades from before 28 Dec 2026 (D56). */
+  rules?: string;
   createdAt: number;
   openedAt: number | null;
   closedAt: number | null;
@@ -121,6 +123,8 @@ export interface Store {
   savePosition(p: Position): void;
   positions(mode: Mode, day?: string): Position[];
   livePositions(mode: Mode): Position[];
+  /** Net result in paise of finished trades, from a trading day or a moment of closing on. */
+  realised(mode: Mode, from?: { day?: string; closedAt?: number }): number;
   saveOrder(o: OrderRecord): void;
   ordersFor(positionId: string): OrderRecord[];
 }

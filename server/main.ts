@@ -18,7 +18,7 @@ const file = join(env.dataDir, 'tradepilot.db');
 const db = new Db(file);
 chmodSync(file, 0o600);
 
-const runtime = new Runtime({ env, db });
+const runtime = new Runtime({ env, db, backupDir: env.backupDir });
 await runtime.start();
 const app = await buildApp(runtime);
 await app.listen({ host: env.host, port: env.port });

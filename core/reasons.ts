@@ -22,6 +22,7 @@ export const EXIT_WORDS: Record<string, string> = {
   OPPOSITE_SIGNAL: 'an opposite signal fired',
   TIME: 'it was 15:10, when every position is closed',
   DAILY_LOSS: 'the daily loss limit was reached',
+  LOSS_LIMIT: 'the weekly or total loss limit was reached',
   KILL: 'the kill switch was on',
   NO_STOP_ORDER: 'a stop-loss order could not be placed',
   OUTSIDE: 'it was closed outside TradePilot',

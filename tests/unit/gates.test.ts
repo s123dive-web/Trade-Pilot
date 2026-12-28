@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { dayLossFloor, runGates, type GateId, type GateInput } from '../../core/gates.ts';
+import { lossFloor, runGates, type GateId, type GateInput } from '../../core/gates.ts';
 import { MINUTE, fromIst } from '../../core/time.ts';
 import { strategy } from '../fixtures/load.ts';
 
 const now = fromIst('2026-12-23', '10:00');
 const good: GateInput = {
   mode: 'LIVE', now, kind: 'STOCK', killOn: false, sessionValid: true, dayStatus: { kind: 'TRADING' },
-  dayPnl: 0, capitalPaise: 20_000_000, maxDailyLossPct: 4, dayLossBreached: false,
+  dayPnl: 0, capitalPaise: 20_000_000, maxDailyLossPct: 4, dayLossBreached: false, longLoss: null,
   tradesToday: 0, maxTradesPerDay: 4, openPositions: 0, maxOpenPositions: 2,
   busyOnUnderlying: false, lastExitOnUnderlying: null,
   quote: { bid: 100_000, ask: 100_050, ltp: 100_000, ts: now - 1000 },
@@ -35,11 +35,12 @@ describe('O4 gates', () => {
     expect(failed({ mode: 'REPLAY', sessionValid: false })).toBeNull();
   });
   it('G3 daily loss: must stay above the floor, and a breach lasts all day', () => {
-    const floor = dayLossFloor(good.capitalPaise, 4);
+    const floor = lossFloor(good.capitalPaise, 4);
     expect(floor).toBe(-800_000);
     expect(failed({ dayPnl: floor })).toBe('G3');
     expect(failed({ dayPnl: floor + 1 })).toBeNull();
     expect(failed({ dayPnl: 500, dayLossBreached: true })).toBe('G3');
+    expect(failed({ dayPnl: 500, longLoss: 'the weekly loss limit of 8% was reached' })).toBe('G3');
   });
   it('G4 counts', () => {
     expect(failed({ tradesToday: 4 })).toBe('G4');

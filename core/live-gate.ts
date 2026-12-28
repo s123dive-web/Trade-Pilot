@@ -1,6 +1,7 @@
 // O7: the seven things that must all be true before a real order can open a trade.
 import { DAY, dayWords, istDate, istDateTime, nextSixAm } from './time.ts';
-import type { Limits } from './types.ts';
+import { formatRupees } from './money.ts';
+import type { Limits, SignalConfig } from './types.ts';
 
 export type LiveCheckId = 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6' | 'L7';
 export interface LiveCheck {
@@ -14,12 +15,26 @@ export const CHARGES_MAX_AGE_DAYS = 90;
 export const MIN_PAPER_SESSIONS = 10;
 export const MIN_PAPER_TRADES = 30;
 
+/** The entry rules as one text, so two sets can be compared (D56). */
+export const rulesOf = (s: SignalConfig): string => Object.entries(s).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join(' ');
+
+/** L4. Only trades made with the rules, stop-loss and target that LIVE would use are in the first three. */
+export interface PaperRecord {
+  sessions: number;
+  trades: number;
+  /** After charges, in paise. */
+  net: number;
+  /** Closed PAPER trades made with other rules. */
+  others: number;
+  seen: boolean;
+}
+
 export interface LiveGateInput {
   now: number;
   enabled: boolean;
   charges: { missing: string[]; verifiedOn: string | null };
-  limits: { [K in keyof Limits]: number | null };
-  paper: { sessions: number; trades: number; seen: boolean };
+  limits: { [K in keyof Required<Limits>]: number | null };
+  paper: PaperRecord;
   staticIp: { recorded: string; check: { ip: string; ts: number } | null };
   loggedIn: boolean;
   /** When the owner last typed the phrase, or null. */
@@ -36,7 +51,9 @@ export function liveChecks(i: LiveGateInput): LiveCheck[] {
   const empty = Object.values(i.limits).filter((v) => v === null).length;
   const { recorded, check } = i.staticIp;
   const checkedToday = check !== null && istDate(check.ts) === istDate(i.now);
-  const enough = i.paper.sessions >= MIN_PAPER_SESSIONS && i.paper.trades >= MIN_PAPER_TRADES;
+  const { sessions, trades, net, others, seen } = i.paper;
+  const enough = sessions >= MIN_PAPER_SESSIONS && trades >= MIN_PAPER_TRADES;
+  const paperNext = !enough ? '' : net <= 0 ? ' LIVE stays locked until that result is above zero.' : seen ? ' You opened the PAPER results.' : ' Now open Results and look at PAPER.';
   return [
     { id: 'L1', name: 'Live trading allowed on the server', pass: i.enabled, detail: i.enabled ? 'LIVE_TRADING_ENABLED is true.' : 'LIVE_TRADING_ENABLED is not set to true on the server.' },
     {
@@ -45,8 +62,8 @@ export function liveChecks(i: LiveGateInput): LiveCheck[] {
     },
     { id: 'L3', name: 'All LIVE limits entered', pass: empty === 0, detail: empty === 0 ? 'You entered every limit.' : `${empty} of ${Object.keys(i.limits).length} are empty. Fill in LIVE limits above.` },
     {
-      id: 'L4', name: `${MIN_PAPER_SESSIONS} PAPER days, ${MIN_PAPER_TRADES} closed trades, results seen`, pass: enough && i.paper.seen,
-      detail: `${i.paper.sessions} days with a closed trade, ${i.paper.trades} closed trades.${enough ? (i.paper.seen ? ' You opened the PAPER results.' : ' Now open Results and look at PAPER.') : ''}`,
+      id: 'L4', name: `PAPER made money with these rules: ${MIN_PAPER_SESSIONS} days, ${MIN_PAPER_TRADES} closed trades, results seen`, pass: enough && net > 0 && seen,
+      detail: `${sessions} days with a closed trade, ${trades} closed trades, net ${formatRupees(net)} after charges.${paperNext}${others > 0 ? ` Not counted: ${others} closed with other entry rules, stop-loss or target than LIVE would use.` : ''}`,
     },
     {
       id: 'L5', name: 'Server address is your static IP', pass: recorded !== '' && checkedToday && check.ip === recorded,

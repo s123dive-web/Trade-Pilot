@@ -49,6 +49,10 @@ export function Connect({ version, mode }: { version: string; mode: Mode }) {
             {data.feed.stopped.length > 0 && <ul className="caption">{data.feed.stopped.map((s) => <li key={s}>{s}</li>)}</ul>}
             {data.kite.loggedIn && <button disabled={busy !== null} onClick={() => void ask('out', () => api('/api/kite/logout', 'POST'))}>{busy === 'out' ? 'Logging out…' : 'Log out of Zerodha'}</button>}
           </Card>
+          <Card title="Backup" note="Journal and results">
+            <ul className="checks"><Check name="Daily copy" ok={data.backup.ok}>{data.backup.text}</Check></ul>
+            <p className="caption">A copy on this computer does not help if the computer is lost. Now and then, put one on another device. Zerodha logins are left out of it.</p>
+          </Card>
           <Card title="Static IP" note="Needed for LIVE only">
             <ul className="checks"><Check name="Server address" ok={data.staticIp.ok}>{data.staticIp.text}</Check></ul>
             <StaticIp key={data.staticIp.recorded} recorded={data.staticIp.recorded} busy={busy !== null} save={(ip) => ask('ip', () => api<{ settings: Settings }>('/api/settings', 'PUT', { section: 'server', values: { static_ip: ip } }))} />

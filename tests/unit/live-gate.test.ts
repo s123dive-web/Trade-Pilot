@@ -8,6 +8,7 @@ import { KiteHttp } from '../../brokers/kite/http.ts';
 import type { OrderRequest } from '../../brokers/types.ts';
 import type { Position } from '../../engine/types.ts';
 import { openLiveBroker } from '../../server/live.ts';
+import { loadSettings } from '../../server/settings.ts';
 import { validPostback } from '../../server/postback.ts';
 import { STOCK } from '../fixtures/harness.ts';
 import { closedPosition, LIVE_LIMITS, liveServer, STATIC_IP } from '../fixtures/live.ts';
@@ -25,7 +26,7 @@ const live = async (o: Parameters<typeof liveServer>[0] = {}) => {
 
 const NOW = fromIst('2026-12-22', '10:00');
 const GOOD: LiveGateInput = {
-  now: NOW, enabled: true, charges: { missing: [], verifiedOn: '2026-12-01' }, limits: LIVE_LIMITS, paper: { sessions: 10, trades: 30, seen: true },
+  now: NOW, enabled: true, charges: { missing: [], verifiedOn: '2026-12-01' }, limits: LIVE_LIMITS, paper: { sessions: 10, trades: 30, net: 1, others: 0, seen: true },
   staticIp: { recorded: STATIC_IP, check: { ip: STATIC_IP, ts: NOW - 1000 } }, loggedIn: true, phraseAt: NOW - 1000,
 };
 const failing = (over: Partial<LiveGateInput>) => liveChecks({ ...GOOD, ...over }).filter((c) => !c.pass).map((c) => c.id);
@@ -53,9 +54,41 @@ describe('O7 live gate: each item alone keeps LIVE shut', () => {
     for (const k of Object.keys(LIVE_LIMITS)) expect([k, failing({ limits: { ...LIVE_LIMITS, [k]: null } })]).toEqual([k, ['L3']]);
   });
   it('L4: 9 days, 29 trades, or results not seen', () => {
-    expect(failing({ paper: { sessions: 9, trades: 30, seen: true } })).toEqual(['L4']);
-    expect(failing({ paper: { sessions: 10, trades: 29, seen: true } })).toEqual(['L4']);
-    expect(failing({ paper: { sessions: 10, trades: 30, seen: false } })).toEqual(['L4']);
+    for (const over of [{ sessions: 9 }, { trades: 29 }, { seen: false }]) expect(failing({ paper: { ...GOOD.paper, ...over } })).toEqual(['L4']);
+  });
+  it('L4: PAPER that lost money, or only broke even, keeps LIVE shut', async () => {
+    for (const net of [-1, 0]) expect(failing({ paper: { ...GOOD.paper, net } })).toEqual(['L4']);
+    const s = await live();
+    s.db.savePosition(closedPosition(99, '2026-11-20', { gross: -2900, net: -3000 }));
+    expect(s.rt.liveInfo().checks[3]).toMatchObject({ pass: false, detail: expect.stringContaining('until that result is above zero') });
+    expect(await s.goLive()).toEqual({ ok: false, why: expect.stringMatching(/^L4/) });
+    s.db.savePosition(closedPosition(98, '2026-11-20'));
+    expect(await s.goLive()).toEqual({ ok: true });
+  });
+  it('L4: only PAPER trades made with the rules LIVE would use count, and going back to those rules brings them back', async () => {
+    const s = await live();
+    const l4 = () => s.rt.liveInfo().checks[3]!;
+    expect(l4().pass).toBe(true);
+    s.rt.changeStrategy('tuned', undefined);
+    expect(l4()).toMatchObject({ pass: false, detail: expect.stringMatching(/^0 days .* Not counted: 30 closed/) });
+    s.rt.changeStrategy('default', undefined);
+    expect(l4().pass).toBe(true);
+    s.rt.changeSetting('live', { ...LIVE_LIMITS, target_pct_stocks: 3 });
+    expect(l4().pass).toBe(false);
+    // The option limits do not touch stock trades, but the owner has to look at the results again.
+    s.rt.changeSetting('live', { ...LIVE_LIMITS, target_pct_options: 60 });
+    expect(l4()).toMatchObject({ pass: false, detail: expect.stringContaining('Now open Results') });
+    s.rt.changeSetting('live', LIVE_LIMITS);
+    // Trades from before the rules were stored have none.
+    const { rules: _none, ...old } = closedPosition(50, '2026-11-20');
+    s.db.savePosition(old);
+    expect(l4()).toMatchObject({ pass: true, detail: expect.stringContaining('Not counted: 1 closed') });
+  });
+  it('D57: changing the rules while LIVE is on stops new trades', async () => {
+    const s = await live();
+    await s.goLive();
+    expect(s.rt.changeSetting('signal', { ...s.rt.getSettings().signal, adx_min: 10 }).errors).toEqual({});
+    expect(s.rt.liveInfo().checks.filter((c) => !c.pass).map((c) => c.id)).toEqual(['L4']);
   });
   it('L4: looking at the results before there is enough to see does not count', async () => {
     const s = await live({ history: [10, 29] });
@@ -121,6 +154,35 @@ describe('O7 live gate: each item alone keeps LIVE shut', () => {
     expect(s.rt.changeSetting('live', { ...LIVE_LIMITS, capital_rupees: null }).errors).toEqual({ capital_rupees: 'Cannot be empty while LIVE is on' });
     expect(s.rt.changeSetting('live', { ...LIVE_LIMITS, capital_rupees: 100_000 }).errors).toEqual({});
   });
+  it('D57: LIVE limits only get stricter while LIVE is on, a LIVE trade is open, or LIVE has traded today', async () => {
+    const s = await live();
+    const raise = () => s.rt.changeSetting('live', { ...LIVE_LIMITS, max_daily_loss_pct: 50 }).errors;
+    await s.goLive();
+    for (const k of ['capital_rupees', 'risk_per_trade_pct', 'max_position_pct', 'max_daily_loss_pct', 'max_open_positions', 'max_trades_per_day', 'max_weekly_loss_pct', 'max_total_loss_pct'] as const) {
+      const now = s.rt.getSettings();
+      expect(s.rt.changeSetting('live', { ...LIVE_LIMITS, [k]: LIVE_LIMITS[k] + 1 }).errors).toEqual({ [k]: `Cannot be raised while LIVE is on. Enter ${LIVE_LIMITS[k]} or less` });
+      expect(s.rt.getSettings()).toBe(now);
+    }
+    const lower = { ...LIVE_LIMITS, max_daily_loss_pct: 1 };
+    expect(s.rt.changeSetting('live', lower).errors).toEqual({});
+    expect(s.rt.changeSetting('live', LIVE_LIMITS).errors).toHaveProperty('max_daily_loss_pct');
+    // PAPER limits stay free.
+    expect(s.rt.changeSetting('paper', { ...s.rt.getSettings().paper, max_daily_loss_pct: 50 }).errors).toEqual({});
+    await s.rt.switchMode('PAPER');
+    expect(s.rt.changeSetting('live', LIVE_LIMITS).errors).toEqual({});
+    s.db.savePosition(closedPosition(1, '2026-12-22', { mode: 'LIVE' }));
+    expect(raise()).toEqual({ max_daily_loss_pct: expect.stringContaining('LIVE has traded today') });
+    // Emptying a limit first would be a way around it.
+    expect(s.rt.changeSetting('live', { ...LIVE_LIMITS, max_daily_loss_pct: null }).errors).toHaveProperty('max_daily_loss_pct');
+    s.setTime('10:00', '2026-12-23');
+    expect(raise()).toEqual({});
+  });
+  it('L3: LIVE limits saved before the weekly and total ones existed keep LIVE shut until those are entered', async () => {
+    const s = await live();
+    const { max_weekly_loss_pct: _w, max_total_loss_pct: _t, ...old } = LIVE_LIMITS;
+    s.db.setKv('settings', { ...s.rt.getSettings(), live: old });
+    expect(loadSettings(s.db, s.rt.strategy).live).toEqual({ ...old, max_weekly_loss_pct: null, max_total_loss_pct: null });
+  });
 });
 
 describe('S10: one door to real orders', () => {
@@ -151,7 +213,7 @@ describe('S10: one door to real orders', () => {
   const buy: OrderRequest = { tag: 'TPabc', instrument: STOCK, side: 'BUY', qty: 5, type: 'LIMIT', product: 'MIS', validity: 'DAY', limitPaise: 150000 };
   it('with any one item missing, an opening order never leaves the server', async () => {
     const holes: Record<LiveCheckId, Partial<LiveGateInput>> = {
-      L1: { enabled: false }, L2: { charges: { missing: ['x'], verifiedOn: null } }, L3: { limits: { ...LIVE_LIMITS, capital_rupees: null } }, L4: { paper: { sessions: 0, trades: 0, seen: false } },
+      L1: { enabled: false }, L2: { charges: { missing: ['x'], verifiedOn: null } }, L3: { limits: { ...LIVE_LIMITS, capital_rupees: null } }, L4: { paper: { sessions: 0, trades: 0, net: 0, others: 0, seen: false } },
       L5: { staticIp: { recorded: '', check: null } }, L6: { loggedIn: false }, L7: { phraseAt: null },
     };
     for (const [id, over] of Object.entries(holes)) {
