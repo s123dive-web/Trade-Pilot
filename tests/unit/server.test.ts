@@ -318,3 +318,24 @@ describe('U8 holidays file', () => {
     expect(s.rt.connect().charges.ok).toBe(false);
   });
 });
+
+it('a settings change is written down with the old and the new value, but never the server address', async () => {
+  const s = await testServer();
+  try {
+    const { paper, watchlist } = s.rt.getSettings();
+    s.rt.changeSetting('paper', { ...paper, max_open_positions: 4, max_daily_loss_pct: 8 });
+    s.rt.changeSetting('watchlist', { indices: ['BANKNIFTY'], stocks: ['INFY'] });
+    s.rt.changeSetting('watchlist', { indices: ['BANKNIFTY'], stocks: ['INFY'] });
+    s.rt.changeSetting('server', { static_ip: '203.0.113.7' });
+    s.rt.changeStrategy('tuned', null);
+    const said = s.db.events('REPLAY', 5).map((e) => e.text);
+    expect(watchlist.indices).toEqual(['NIFTY']);
+    expect(said[4]).toBe('The owner saved the paper settings. PAPER: Daily loss limit (% of capital) 4 to 8. PAPER: Open positions at once 2 to 4');
+    expect(said[3]).toBe('The owner saved the watchlist settings. Watchlist: added BANKNIFTY, INFY. Watchlist: removed NIFTY');
+    expect(said[2]).toBe('The owner saved the watchlist settings. Nothing is different');
+    expect(said[1]).toBe('The owner saved the server settings. Static IP address');
+    expect(said[0]).toContain('Slow EMA (candles) 21 to 40');
+  } finally {
+    await s.close();
+  }
+});

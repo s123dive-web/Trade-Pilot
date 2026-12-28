@@ -6,6 +6,23 @@ export interface ClosedTrade {
   gross: number;
   charges: number;
 }
+export interface SplitTrade extends ClosedTrade {
+  underlying: string;
+  kind: 'STOCK' | 'OPTION';
+  reason: string;
+}
+/** One line of a split: the trades that share something. */
+export interface Part {
+  name: string;
+  trades: number;
+  wins: number;
+  net: number;
+}
+export interface Splits {
+  underlying: Part[];
+  kind: Part[];
+  reason: Part[];
+}
 export interface Results {
   trades: number;
   sessions: number;
@@ -24,6 +41,19 @@ export interface Results {
   /** The largest drop of the running total below its highest point so far, starting from 0. null when it never fell. */
   deepestFall: number | null;
   curve: { ts: number; net: number }[];
+}
+
+/** The same trades three times, each time grouped another way. The largest loss comes first. */
+export function splits(trades: SplitTrade[]): Splits {
+  const by = (key: 'underlying' | 'kind' | 'reason'): Part[] => {
+    const parts = new Map<string, Part>();
+    for (const t of trades) {
+      const p = parts.get(t[key]) ?? { name: t[key], trades: 0, wins: 0, net: 0 };
+      parts.set(t[key], { ...p, trades: p.trades + 1, wins: p.wins + (t.net > 0 ? 1 : 0), net: p.net + t.net });
+    }
+    return [...parts.values()].sort((a, b) => a.net - b.net || a.name.localeCompare(b.name));
+  };
+  return { underlying: by('underlying'), kind: by('kind'), reason: by('reason') };
 }
 
 export function summarise(trades: ClosedTrade[]): Results {

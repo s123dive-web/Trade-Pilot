@@ -1,5 +1,6 @@
 // Live prices over Kite's WebSocket. Reads only. Byte layout: Kite Connect v3 docs, "WebSocket streaming".
 import { WebSocket, type RawData } from 'ws';
+import type { Depth } from '../../core/types.ts';
 
 export interface Tick {
   token: number;
@@ -7,6 +8,9 @@ export interface Tick {
   /** Best bid and ask in paise. null for an index, or when the side is empty. */
   bid: number | null;
   ask: number | null;
+  /** Only in a full packet. */
+  bids?: Depth;
+  asks?: Depth;
 }
 
 const LTP = 8;
@@ -14,6 +18,9 @@ const INDEX = [28, 32];
 const QUOTE = 44;
 const FULL = 184;
 const price = (v: number): number | null => (v > 0 ? v : null);
+/** Five levels of 12 bytes each: quantity, price, orders. Empty levels are left out. */
+const levels = (p: Buffer, from: number): Depth =>
+  [0, 1, 2, 3, 4].map((i): [number, number] => [p.readInt32BE(from + i * 12 + 4), p.readInt32BE(from + i * 12)]).filter(([paise, qty]) => paise > 0 && qty > 0);
 
 /** Prices arrive as whole paise. Anything that does not fit the layout is dropped. */
 export function parseTicks(buf: Buffer): Tick[] {
@@ -28,8 +35,8 @@ export function parseTicks(buf: Buffer): Tick[] {
     const ltp = price(p.readInt32BE(4));
     if (ltp === null) continue;
     const full = size === FULL;
-    // Five bids start at byte 64 and five offers at 124. Each is quantity, price, orders.
-    out.push({ token: p.readUInt32BE(0), ltp, bid: full ? price(p.readInt32BE(68)) : null, ask: full ? price(p.readInt32BE(128)) : null });
+    // Five bids start at byte 64 and five offers at 124.
+    out.push({ token: p.readUInt32BE(0), ltp, bid: full ? price(p.readInt32BE(68)) : null, ask: full ? price(p.readInt32BE(128)) : null, ...(full ? { bids: levels(p, 64), asks: levels(p, 124) } : {}) });
   }
   return out;
 }

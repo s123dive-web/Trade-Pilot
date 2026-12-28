@@ -76,6 +76,67 @@ describe('rules that need the whole pipeline', () => {
     await tick();
     expect(await r.broker.orders()).toMatchObject([{ qty: 65, limitPaise: 15_015, avgPaise: 15_000 }, { triggerPaise: 11_250, limitPaise: 10_685 }]);
   });
+  it('D60: a second index is not traded in the same direction while the first one is, but the other direction is allowed', async () => {
+    const r = paperRig({ limits: { max_open_positions: 10 } });
+    const option = (underlying: string, optionType: 'CE' | 'PE'): Instrument => ({ ...STOCK, id: `NFO:${underlying}${optionType}`, symbol: `${underlying}${optionType}`, kind: 'OPTION', exchange: 'NFO', underlying, lotSize: 15, strikePaise: 2_400_000, expiry: '2026-12-29', optionType });
+    r.market.chain = ['NIFTY', 'BANKNIFTY'].flatMap((n) => [option(n, 'CE'), option(n, 'PE')]);
+    const tick = async () => {
+      for (const id of [NIFTY.id, 'NSE:NIFTY BANK']) await r.tick(id, 2_400_000);
+      for (const o of r.market.chain) {
+        const q = { bid: 14_960, ask: 15_000, ltp: 14_950, ts: r.now() };
+        r.market.quotes.set(o.id, q);
+        await r.engine.onTick(o.id, q);
+      }
+    };
+    const signal = async (w: Watch, list: typeof LONG) => {
+      await tick();
+      await r.engine.onCandles(w, list.map((c) => ({ ...c, volume: 0 })));
+      await tick();
+    };
+    const bank: Watch = { underlying: 'BANKNIFTY', kind: 'INDEX', instrument: { ...NIFTY, id: 'NSE:NIFTY BANK', token: 260105, symbol: 'NIFTY BANK', underlying: 'BANKNIFTY' } };
+    await signal(NIFTY_WATCH, LONG);
+    await signal(bank, LONG);
+    expect(r.engine.live().map((p) => p.instrument.symbol)).toEqual(['NIFTYCE']);
+    expect(r.db.journal({ mode: 'PAPER' })[0]).toMatchObject({ kind: 'SKIPPED', code: 'G5', reason: expect.stringContaining('the same bet twice') });
+    await signal(bank, SHORT);
+    expect(r.engine.live().map((p) => p.instrument.symbol)).toEqual(['NIFTYCE', 'BANKNIFTYPE']);
+    // A stock is another bet.
+    await buy(r);
+    expect(r.engine.live()).toHaveLength(3);
+  });
+
+  // D61: what PAPER fills when little is on offer. Prices and quantities are made-up.
+  const book = async (r: Rig, bids: [number, number][], asks: [number, number][]) => {
+    const q = { bid: bids[0]?.[0] ?? null, ask: asks[0]?.[0] ?? null, ltp: 152_000, ts: r.now(), bids, asks };
+    r.market.quotes.set(STOCK.id, q);
+    await r.engine.onTick(STOCK.id, q);
+  };
+  it('D61: PAPER fills only what is on offer within the limit, at the prices it is offered, and the stop-loss follows', async () => {
+    const r = paperRig();
+    await r.tick(STOCK.id, 152_000, 5);
+    await r.engine.onCandles(STOCK_WATCH, LONG);
+    const qty = r.engine.live()[0]!.plannedQty;
+    // The limit is 0.1% above the ask, so the third level is too dear.
+    await book(r, [[151_995, 100]], [[152_000, 4], [152_010, 6], [153_000, 900]]);
+    expect(r.engine.live()[0]).toMatchObject({ state: 'ENTRY_PENDING', filledQty: 10, entryPaise: 152_006 });
+    expect((await r.broker.orders()).at(-1)).toMatchObject({ type: 'SL', qty: 10 });
+    await book(r, [[151_995, 100]], [[152_000, 900]]);
+    expect(r.engine.live()[0]).toMatchObject({ state: 'OPEN', filledQty: qty });
+    expect((await r.broker.orders()).at(-1)).toMatchObject({ type: 'SL', qty });
+  });
+  it('D61: an exit in pieces ends as one trade with the average price', async () => {
+    const r = paperRig();
+    await buy(r);
+    const { filledQty: qty } = r.engine.live()[0]!;
+    r.setTime('15:10');
+    await r.engine.onTimer();
+    await book(r, [[151_000, 10]], [[151_005, 10]]);
+    expect(r.engine.live()[0]).toMatchObject({ state: 'EXITING', exitedQty: 10 });
+    await book(r, [], [[151_005, 10]]);
+    expect(r.engine.live()[0]).toMatchObject({ exitedQty: 10 });
+    await book(r, [[150_000, 900]], [[150_005, 10]]);
+    expect(r.db.positions('PAPER')).toMatchObject([{ state: 'CLOSED', exitReason: 'TIME', exitedQty: qty, exitPaise: Math.round((151_000 * 10 + 150_000 * (qty - 10)) / qty) }]);
+  });
 });
 
 describe('prices and the clock', () => {

@@ -35,6 +35,7 @@ test('O1.3: the three sample days play end to end, and every journal row has a r
   await shot(page, 'today-in-trade');
   await expect(page.getByText('75 of 75 candles')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('.trades li')).toHaveCount(3);
+  await page.getByText('The last step of each agent').click();
   await expect(page.locator('.agents li')).toHaveCount(7);
   await expect(page.getByText('Made-up sample data').first()).toBeVisible();
   await shot(page, 'today-replay-done', true);
@@ -258,12 +259,12 @@ test('a long Activity list keeps its size and scrolls inside its own box', async
   const feed = page.getByRole('list', { name: 'Activity, newest first' });
   const size = () => feed.evaluate((el: { clientHeight: number; scrollHeight: number }) => [el.clientHeight, el.scrollHeight] as const);
   const [height, content] = await size();
-  expect(height).toBe(360);
+  expect(height).toBe(260);
   expect(content).toBeGreaterThan(height);
   const last = feed.getByRole('listitem').last();
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
-  expect((await size())[0]).toBe(360);
+  expect((await size())[0]).toBe(260);
 });
 
 test('a long Watching list keeps its size and scrolls inside its own box', async ({ page }) => {
@@ -272,7 +273,7 @@ test('a long Watching list keeps its size and scrolls inside its own box', async
   await patchState(page, (s) => ({ ...s, watching }));
   await logIn(page, url);
   const list = page.getByRole('list', { name: 'Watching' });
-  expect(await list.evaluate((el: { clientHeight: number; scrollHeight: number }) => el.clientHeight === 360 && el.scrollHeight > 360)).toBe(true);
+  expect(await list.evaluate((el: { clientHeight: number; scrollHeight: number }) => el.clientHeight === 260 && el.scrollHeight > 260)).toBe(true);
   await page.getByText('MADEUP13').scrollIntoViewIfNeeded();
   await expect(page.getByText('MADEUP13')).toBeInViewport();
   await playAll(page);

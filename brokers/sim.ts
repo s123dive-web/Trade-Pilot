@@ -92,8 +92,10 @@ export abstract class SimBroker implements Broker {
   protected isTriggered(o: BrokerOrder, q: Quote): boolean {
     return o.side === 'SELL' ? q.ltp <= o.triggerPaise! : q.ltp >= o.triggerPaise!;
   }
-  protected fill(o: BrokerOrder, pricePaise: number): void {
-    this.save({ ...o, filled: o.qty, avgPaise: pricePaise, status: 'COMPLETE', updatedAt: this.now() });
+  protected fill(o: BrokerOrder, pricePaise: number, qty = o.qty - o.filled): void {
+    const filled = o.filled + qty;
+    const avgPaise = Math.round((o.avgPaise * o.filled + pricePaise * qty) / filled);
+    this.save({ ...o, filled, avgPaise, status: filled >= o.qty ? 'COMPLETE' : o.status, updatedAt: this.now() });
   }
   protected save(o: BrokerOrder): void {
     this.book.set(o.id, o);

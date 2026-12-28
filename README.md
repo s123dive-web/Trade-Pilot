@@ -22,6 +22,8 @@ npm run build
 npm start               # http://localhost:8080
 ```
 
+`npm start` keeps the app running: if it stops by a fault, it starts again by itself. Ctrl+C or closing the window stops it. On Windows, `npm run autostart` also starts it each time you sign in (`npm run autostart -- off` undoes that).
+
 REPLAY needs nothing else. For PAPER, follow `docs/OWNER_CHECKLIST.md`.
 
 Kite Connect pricing: check on developers.kite.trade.

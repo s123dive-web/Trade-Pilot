@@ -1,40 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { formatRupees } from '../../../core/money.ts';
+import { LIMITS, LIVE_LIMITS, SIGNAL } from '../../../core/setting-names.ts';
 import type { Mode } from '../../../core/types.ts';
 import type { AiInfo, IndexName, LiveInfo, SettingErrors, Settings, StrategySets, StrategyValues } from '../../../server/api-types.ts';
 import { api, ApiError, useApi } from '../api.ts';
 import { Banner, Card, Failed, Icon, Loading } from '../ui.tsx';
 
-const LIMITS: [keyof Settings['paper'], string][] = [
-  ['capital_rupees', 'Capital (₹)'],
-  ['risk_per_trade_pct', 'Risk per trade (% of capital)'],
-  ['max_position_pct', 'Largest position (% of capital)'],
-  ['max_daily_loss_pct', 'Daily loss limit (% of capital)'],
-  ['max_open_positions', 'Open positions at once'],
-  ['max_trades_per_day', 'Trades per day'],
-  ['stop_loss_pct_options', 'Options: stop-loss (%)'],
-  ['target_pct_options', 'Options: target (%)'],
-  ['stop_loss_pct_stocks', 'Stocks: stop-loss (%)'],
-  ['target_pct_stocks', 'Stocks: target (%)'],
-];
-/** LIVE stops for longer than a day too (D57). */
-const LIVE_LIMITS: [keyof Settings['live'], string][] = LIMITS.flatMap(([k, label]): [keyof Settings['live'], string][] =>
-  k === 'max_daily_loss_pct' ? [[k, label], ['max_weekly_loss_pct', 'Weekly loss limit (% of capital)'], ['max_total_loss_pct', 'Total loss limit (% of capital)']] : [[k, label]],
-);
-const SIGNAL: [keyof Settings['signal'], string][] = [
-  ['ema_fast', 'Fast EMA (candles)'],
-  ['ema_slow', 'Slow EMA (candles)'],
-  ['rsi_period', 'RSI period (candles)'],
-  ['adx_period', 'ADX period (candles)'],
-  ['long_rsi_min', 'LONG: lowest RSI'],
-  ['long_rsi_max', 'LONG: highest RSI'],
-  ['short_rsi_min', 'SHORT: lowest RSI'],
-  ['short_rsi_max', 'SHORT: highest RSI'],
-  ['adx_min', 'Lowest ADX'],
-  ['warmup_trading_days', 'Warm-up (trading days)'],
-  ['entry_from', 'First entry (IST)'],
-  ['entry_to', 'Last entry (IST)'],
-];
 /** What the limits mean in rupees, so a percentage is never a surprise. */
 function limitsInShort(v: Settings['paper'] | Settings['live']): string | null {
   const { capital_rupees: capital, risk_per_trade_pct: risk, max_daily_loss_pct: day, max_position_pct: size, max_weekly_loss_pct: week, max_total_loss_pct: total } = v;
