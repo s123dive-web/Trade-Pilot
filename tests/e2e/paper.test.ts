@@ -77,8 +77,8 @@ test('every watched index has its own chart, one at a time on a phone, and a tra
   await page.setViewportSize({ width: 1440, height: 900 });
   const column = page.locator('.columns > .column');
   await expect(column.nth(0).locator('.chart')).toHaveCount(4);
-  await expect(column.nth(1).locator('h2')).toHaveText(['Session result', 'Watching', 'Activity']);
-  await expect(column.nth(2).locator('h2')).toHaveText(['Live flow', 'Trade log', 'Agents']);
+  await expect(column.nth(1).locator('h2')).toHaveText(['Session result', 'Trade log', 'Activity']);
+  await expect(column.nth(2).locator('h2')).toHaveText(['Live flow', 'Watching', 'Agents']);
   const [left, middle, right] = await column.evaluateAll((all) => all.map((el) => (el as unknown as { clientWidth: number }).clientWidth));
   const all = left! + middle! + right!;
   expect([left!, middle!, right!].map((w) => Math.round((w / all) * 100))).toEqual([33, 40, 27]);

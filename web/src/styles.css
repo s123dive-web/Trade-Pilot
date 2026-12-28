@@ -339,7 +339,7 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   main { padding-bottom: 32px; }
   .fill .chart.small { min-height: 230px; }
 }
-/* Room for three columns: the open trade and every chart on the left, the session result in the middle, live flow, trade log and agents on the right. width.ts uses the same width. */
+/* Room for three columns: the open trade and every chart on the left, the session result and the trade log in the middle, live flow, Watching and agents on the right. width.ts uses the same width. */
 @media (min-width: 1200px) {
   main { max-width: 1720px; }
   .top > * { max-width: 1680px; }
@@ -353,7 +353,6 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .columns { grid-template-columns: minmax(0, 33fr) minmax(0, 40fr) minmax(0, 27fr); }
   .charts:not(:has(.more)) .chart { min-height: 540px; }
   .counts { grid-template-columns: 1fr 1fr; }
-  .log strong { grid-area: 2 / 1 / auto / -1; }
   .mode { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mode .column3:last-child { grid-column: auto; }
   .splits { grid-template-columns: minmax(0, 1fr); }
