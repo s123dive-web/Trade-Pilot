@@ -73,22 +73,24 @@ test('every watched index has its own chart, one at a time on a phone, and a tra
   await expect(page.locator('.trades li.open')).toContainText('Open', { timeout: 20_000 });
   await expect(page.getByRole('img', { name: '15-minute candles of NIFTY26D2924000CE with entry, stop and target lines' })).toBeVisible({ timeout: 20_000 });
   expect(await page.locator('.chart.small').count()).toBe(3);
-  // The owner's order: the trade and every chart on the left and widest, the session result in the middle, the rest on a narrow right side.
+  // The owner's order: the trade and every chart on the left, the session result in the middle, the rest on the right, 33% to 40% to 27% wide.
   await page.setViewportSize({ width: 1440, height: 900 });
   const column = page.locator('.columns > .column');
   await expect(column.nth(0).locator('.chart')).toHaveCount(4);
   await expect(column.nth(1).locator('h2')).toHaveText(['Session result', 'Watching', 'Activity']);
   await expect(column.nth(2).locator('h2')).toHaveText(['Live flow', 'Trade log', 'Agents']);
   const [left, middle, right] = await column.evaluateAll((all) => all.map((el) => (el as unknown as { clientWidth: number }).clientWidth));
-  expect(left).toBeGreaterThan(middle!);
-  expect(middle).toBeGreaterThan(right!);
+  const all = left! + middle! + right!;
+  expect([left!, middle!, right!].map((w) => Math.round((w / all) * 100))).toEqual([33, 40, 27]);
   await page.setViewportSize(phone);
   await shot(page, 'paper-three-indices-in-trade', true);
   await page.getByLabel('Chart to show').selectOption('SENSEX');
   await expect(titles).toHaveText(['SENSEX']);
-  for (const [width, height] of [[820, 900], [1920, 1080], [1440, 900]] as const) {
+  for (const [width, height] of [[820, 900], [1200, 800], [2560, 1440], [1920, 1080], [1440, 900]] as const) {
     await page.setViewportSize({ width, height });
-    await shot(page, `paper-three-indices-${width}`, true);
+    // No number of the session result is cut off or runs into the next one.
+    expect(await page.locator('.session dd').evaluateAll((all) => all.every((el) => (el as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (el as unknown as { clientWidth: number }).clientWidth))).toBe(true);
+    if (![1200, 2560].includes(width)) await shot(page, `paper-three-indices-${width}`, true);
   }
   // The big chart fits the room beside it again after a larger window, so it can shrink as well as grow.
   const height = async () => (await page.locator('.charts .fill').first().boundingBox())!.height;
