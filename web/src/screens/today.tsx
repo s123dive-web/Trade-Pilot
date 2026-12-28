@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { formatRupees } from '../../../core/money.ts';
 import { CANDLE_MS, dayWords, isSessionOpen, istDate, istMsOfDay, istTime, MINUTE, SESSION_OPEN, shortTime } from '../../../core/time.ts';
 import { EXIT_WORDS } from '../../../core/reasons.ts';
@@ -34,35 +34,43 @@ export function Today({ state }: { state: AppState }) {
         <Numbers state={state} />
         <Now state={state} />
         <Session state={state} />
-        <Flow state={state} />
-        <TradeLog state={state} />
         {none}
         <PickedChart charts={[...charts, ...stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} what="Chart to show" memory="tradepilot-chart" />
-        <Activity state={state} />
         <WatchList state={state} />
+        <Flow state={state} />
+        <TradeLog state={state} />
         {agents}
+        <Activity state={state} />
       </div>
     );
   }
+  const first = charts[0];
+  const flow = <><Flow state={state} /><TradeLog state={state} /></>;
   return (
     <div className="today">
       <h1 className="hidden">Today</h1>
-      {wide ? <div className="column"><WatchList state={state} />{agents}</div> : <Numbers state={state} />}
-      <div className="pair">
+      {!wide && <Numbers state={state} />}
+      <div className="columns">
+        <div className="column charts">
+          <Now state={state} />
+          {none}
+          {first && <ChartCard key={first.symbol} chart={first} now={state.now} tall />}
+          {charts.length + stockCharts.length > 1 && (
+            <div className="more">
+              {charts.slice(1).map((c) => <ChartCard key={c.symbol} chart={c} now={state.now} />)}
+              <PickedChart charts={stockCharts} now={state.now} what="Stock to show" memory="tradepilot-stock" />
+            </div>
+          )}
+        </div>
         <div className="column">
           <Session state={state} />
-          <Now state={state} />
+          <WatchList state={state} />
+          {!wide && flow}
           <Activity state={state} />
         </div>
-        <div className="column charts">
-          <Flow state={state} />
-          <TradeLog state={state} />
-          {none}
-          {charts.map((c, i) => <ChartCard key={c.symbol} chart={c} now={state.now} tall={i === 0} />)}
-          <PickedChart charts={stockCharts} now={state.now} what="Stock to show" memory="tradepilot-stock" />
-        </div>
+        {wide && <div className="column narrow">{flow}{agents}</div>}
       </div>
-      {!wide && <><WatchList state={state} />{agents}</>}
+      {!wide && agents}
     </div>
   );
 }
@@ -145,11 +153,12 @@ function Session({ state }: { state: AppState }) {
   const change = state.closed.reduce((sum, p) => sum + p.net, 0);
   // The large number is the whole result of the day. In REPLAY it counts closed trades only, like the numbers above.
   const open = !replay && state.open.length > 0;
+  const result = replay ? change : l.net;
   const used = l.floor < 0 ? Math.max(0, Math.min(100, (l.net / l.floor) * 100)) : 0;
   return (
     <Card className="first" title="Session result" note={state.period}>
-      <dl className="session">
-        <div className="big-one"><dt>{open ? 'Result with open trades' : 'Result after charges'}</dt><dd><Money paise={replay ? change : l.net} signed /></dd></div>
+      <dl className="session" style={{ '--signs': Math.max(9, formatRupees(result).length + 1) } as CSSProperties}>
+        <div className="big-one"><dt>{open ? 'Result with open trades' : 'Result after charges'}</dt><dd><Money paise={result} signed /></dd></div>
         <div><dt>Start</dt><dd><Money paise={n.balance - change} /></dd></div>
         <div><dt>Now, closed trades</dt><dd className="gold"><Money paise={n.balance} /></dd></div>
         {open && <div><dt>Closed trades only</dt><dd><Money paise={change} signed /></dd></div>}

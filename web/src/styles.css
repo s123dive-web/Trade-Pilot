@@ -85,7 +85,7 @@ nav a[aria-current] { color: var(--accent); border-color: var(--accent); font-we
 .tiles div:first-child dd { font-size: clamp(27px, 9vw, 34px); color: var(--accent); }
 .tiles .won dd, .counts .good { color: var(--good); }
 .tiles .lost dd, .counts .bad { color: var(--bad); }
-.today, .column, .pair { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.today, .column, .columns, .more { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .replay { display: grid; gap: 6px; }
 progress { width: 100%; height: 6px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--raised); }
 progress::-webkit-progress-bar { background: var(--raised); }
@@ -172,12 +172,12 @@ summary { cursor: pointer; min-height: 44px; display: list-item; align-content: 
 .figures dt { color: var(--muted); }
 .figures dd { font-weight: 600; text-align: right; }
 .first { border-color: var(--gold-line); container-type: inline-size; }
-.session { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px 12px; }
+.session { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr)); gap: 10px 12px; }
 .session dt { color: var(--muted); font-size: 13px; }
 .session dd { font-size: clamp(18px, 4.2cqi, 26px); font-weight: 700; line-height: 1.3; }
 .session .big-one { grid-column: 1 / -1; }
-/* The first thing to see on Today. It grows with its card and always fits on one line. */
-.session .big-one dd { font-size: clamp(30px, 11cqi, 68px); line-height: 1.15; }
+/* The first thing to see on Today. It fills its card: --signs is how many characters it has, each 0.6em wide, and the arrow. */
+.session .big-one dd { font-size: clamp(26px, calc(90cqi / (var(--signs) * 0.6 + 0.9)), 72px); line-height: 1.15; }
 .session .big-one .icon { width: 0.6em; height: 0.6em; }
 .session .gold { color: var(--accent); }
 .used { display: grid; gap: 4px; }
@@ -311,7 +311,7 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .tiles { grid-template-columns: 2fr 1fr 1fr 1fr; align-items: end; }
   .tiles div:first-child { grid-column: auto; }
   .tiles div:first-child dd { font-size: 32px; }
-  .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: stretch; }
+  .columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .column { display: flex; flex-direction: column; }
   .mode { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .mode > header, .mode .column3:last-child { grid-column: 1 / -1; }
@@ -323,6 +323,10 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .fill { flex: 1 0 auto; display: flex; flex-direction: column; }
   .fill .chart, .fill .feed { flex: 1 0 auto; height: auto; max-height: none; min-height: 300px; contain: size; }
   .fill .chart.small { min-height: 200px; }
+  .more { flex: 2 0 auto; align-content: stretch; }
+  /* One chart alone keeps its shape instead of filling a whole column. */
+  .charts:not(:has(.more)) .fill { flex-grow: 0; }
+  .charts:not(:has(.more)) .chart { min-height: 380px; }
   .agents { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
   .agents li:nth-child(2) { border-top: 0; padding-top: 0; }
   .feed li { grid-template-columns: 48px 84px minmax(0, 1fr); }
@@ -335,7 +339,7 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   main { padding-bottom: 32px; }
   .fill .chart.small { min-height: 230px; }
 }
-/* Room for three columns: agents on the left, the session result on top in the middle, every chart on the right. width.ts uses the same width. */
+/* Room for three columns: the open trade and every chart on the left, the session result in the middle, live flow, trade log and agents on the right. width.ts uses the same width. */
 @media (min-width: 1200px) {
   main { max-width: 1720px; }
   .top > * { max-width: 1680px; }
@@ -345,8 +349,11 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .bar .tiles { grid-column: 2; grid-row: 1 / span 2; grid-template-columns: repeat(4, auto); justify-content: space-evenly; border: 0; background: none; padding: 0; }
   .brand { font-size: 26px; }
   .top .logo { width: 48px; height: 48px; }
-  .today { grid-template-columns: 290px minmax(0, 1fr); }
-  .today { align-content: stretch; }
+  /* The charts get the most room, the right side only what it needs. */
+  .columns { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 306px; }
+  .charts:not(:has(.more)) .chart { min-height: 540px; }
+  .counts { grid-template-columns: 1fr 1fr; }
+  .log strong { grid-area: 2 / 1 / auto / -1; }
   .mode { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mode .column3:last-child { grid-column: auto; }
   .splits { grid-template-columns: minmax(0, 1fr); }
@@ -355,13 +362,14 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .watching.scroll { max-height: 420px; }
 }
 @media (min-width: 1700px) {
-  .today { grid-template-columns: 340px minmax(0, 1fr); }
-  .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+  .columns { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 340px; }
+  .more { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .more > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (min-width: 2200px) {
   main { max-width: 2240px; }
   .top > * { max-width: 2200px; }
-  .today { grid-template-columns: 400px minmax(0, 1fr); }
+  .columns { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 420px; }
 }
 /* A phone on its side: thin bars, so the page keeps its room. */
 @media (max-height: 480px) {
