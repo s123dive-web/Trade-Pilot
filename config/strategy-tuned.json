@@ -2,8 +2,8 @@
   "_note": "A second set of strategy values, kept next to the default set in strategy.json (D55). Unproven. Nothing uses it until the owner presses \"Use tuned values\" in Settings. REPLAY never uses it.",
   "tuned_on": "2026-12-28",
   "about": [
-    "The tuned values are not proven and may be plain luck: the same search on shuffled results found something as good in 22 of 40 tries. Try them in PAPER only.",
-    "They are the best of about 11.7 lakh combinations tried on past NIFTY and SENSEX option prices, Nov 2021 to Nov 2026."
+    "The tuned values are not proven. On past NIFTY and SENSEX option prices, Nov 2021 to Nov 2026, they came out near zero: about ₹13 a trade for one lot, after charges. Try them in PAPER only.",
+    "They were picked from about 11.7 lakh combinations with 11:00 as the last entry. The owner moved it to 14:45 on 28 Dec 2026."
   ],
   "limits": [
     "BANKNIFTY and stocks will use the new entry rules too. They were not tested with them.",
@@ -22,7 +22,7 @@
     "short_rsi_max": 50,
     "adx_min": 0,
     "entry_from": "09:45",
-    "entry_to": "11:00",
+    "entry_to": "14:45",
     "warmup_trading_days": 5
   },
   "paper": {

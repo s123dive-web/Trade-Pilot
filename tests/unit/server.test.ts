@@ -125,7 +125,7 @@ describe('D55 two sets of strategy values', () => {
     const [sets, now] = [await get('/api/settings/strategy'), await get('/api/settings')];
     expect(sets.default.signal).toEqual(now.signal);
     expect(now.paper).toMatchObject(sets.default.paper);
-    expect(sets.tuned.signal).toMatchObject({ ema_fast: 15, ema_slow: 40, entry_to: '11:00' });
+    expect(sets.tuned.signal).toMatchObject({ ema_fast: 15, ema_slow: 40, entry_to: '14:45' });
     expect(sets.tuned.paper).toEqual({ stop_loss_pct_options: 60, target_pct_options: 300 });
   });
   it('changes only the entry rules and the PAPER option limits, and Default brings its values back', async () => {
