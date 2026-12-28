@@ -12,5 +12,5 @@ function useMedia(query: string): boolean {
   return fits;
 }
 export const usePhone = (): boolean => useMedia('(max-width: 699px)');
-/** Room for the agents, the chart and the log side by side. styles.css uses the same width. */
+/** Room for the charts, the session result and the agents side by side. styles.css uses the same width. */
 export const useWide = (): boolean => useMedia('(min-width: 1200px)');

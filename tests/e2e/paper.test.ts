@@ -73,13 +73,15 @@ test('every watched index has its own chart, one at a time on a phone, and a tra
   await expect(page.locator('.trades li.open')).toContainText('Open', { timeout: 20_000 });
   await expect(page.getByRole('img', { name: '15-minute candles of NIFTY26D2924000CE with entry, stop and target lines' })).toBeVisible({ timeout: 20_000 });
   expect(await page.locator('.chart.small').count()).toBe(3);
-  // The owner's order: the session result on top in the middle, to its right the live flow, the trade log and every chart.
-  await expect(page.locator('.pair > .column').first().locator('h2').first()).toHaveText('Session result');
-  await expect(page.locator('.charts h2').first()).toHaveText('Live flow');
-  await expect(page.locator('.charts h2').nth(1)).toHaveText('Trade log');
-  await expect(page.locator('.charts .chart')).toHaveCount(4);
-  const h2s = await page.locator('.today h2').allTextContents();
-  expect(h2s.indexOf('Watching')).toBeLessThan(h2s.indexOf('Agents'));
+  // The owner's order: the trade and every chart on the left and widest, the session result in the middle, the rest on a narrow right side.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const column = page.locator('.columns > .column');
+  await expect(column.nth(0).locator('.chart')).toHaveCount(4);
+  await expect(column.nth(1).locator('h2')).toHaveText(['Session result', 'Watching', 'Activity']);
+  await expect(column.nth(2).locator('h2')).toHaveText(['Live flow', 'Trade log', 'Agents']);
+  const [left, middle, right] = await column.evaluateAll((all) => all.map((el) => (el as unknown as { clientWidth: number }).clientWidth));
+  expect(left).toBeGreaterThan(middle!);
+  expect(middle).toBeGreaterThan(right!);
   await page.setViewportSize(phone);
   await shot(page, 'paper-three-indices-in-trade', true);
   await page.getByLabel('Chart to show').selectOption('SENSEX');
@@ -89,7 +91,7 @@ test('every watched index has its own chart, one at a time on a phone, and a tra
     await shot(page, `paper-three-indices-${width}`, true);
   }
   // The big chart fits the room beside it again after a larger window, so it can shrink as well as grow.
-  const height = async () => (await page.locator('.charts .card.fill').first().boundingBox())!.height;
+  const height = async () => (await page.locator('.charts .fill').first().boundingBox())!.height;
   const before = await height();
   await page.setViewportSize({ width: 1440, height: 1600 });
   await page.setViewportSize({ width: 820, height: 900 });
