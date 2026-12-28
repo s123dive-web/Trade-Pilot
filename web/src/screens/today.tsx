@@ -21,40 +21,52 @@ export function Today({ state }: { state: AppState }) {
   const { charts, stockCharts } = state;
   const phone = usePhone();
   const wide = useWide();
-  const first = charts[0];
   const agents = <Agents state={state} jobs={wide} />;
+  const activity = <Activity state={state} />;
+  const none = charts.length + stockCharts.length === 0 && (
+    <Card title="Chart">
+      <Empty title="No candles yet">{state.replay ? 'Play the sample days to fill the chart.' : 'The chart fills when a watched instrument has prices.'}</Empty>
+    </Card>
+  );
+  if (phone) {
+    return (
+      <div className="today">
+        <h1 className="hidden">Today</h1>
+        <Numbers state={state} />
+        <Now state={state} />
+        {none}
+        <PickedChart charts={[...charts, ...stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} what="Chart to show" memory="tradepilot-chart" />
+        <Flow state={state} />
+        <TradeLog state={state} />
+        <Session state={state} />
+        {agents}
+        {activity}
+        <WatchList state={state} />
+      </div>
+    );
+  }
+  // One chart alone would leave the right column half empty, so Activity goes under it.
+  const oneChart = charts.length + Math.min(1, stockCharts.length) < 2;
   return (
     <div className="today">
       <h1 className="hidden">Today</h1>
-      {!wide && <Numbers state={state} />}
-      {wide && <div className="side">{agents}<WatchList state={state} /></div>}
-      <div className="body">
-        <div className="pair">
-          <div className="column">
-            <Now state={state} />
-            {charts.length === 0 && stockCharts.length === 0 && (
-              <Card title="Chart">
-                <Empty title="No candles yet">{state.replay ? 'Play the sample days to fill the chart.' : 'The chart fills when a watched instrument has prices.'}</Empty>
-              </Card>
-            )}
-            {phone ? <PickedChart charts={[...charts, ...stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} what="Chart to show" memory="tradepilot-chart" /> : first && <ChartCard key={first.symbol} chart={first} now={state.now} tall />}
-          </div>
-          <div className="column">
-            <Flow state={state} />
-            <TradeLog state={state} />
-            <Session state={state} />
-          </div>
+      {wide ? <div className="column">{agents}<WatchList state={state} /></div> : <Numbers state={state} />}
+      <div className="pair">
+        <div className="column">
+          <Session state={state} />
+          <Now state={state} />
+          <Flow state={state} />
+          <TradeLog state={state} />
+          {!oneChart && activity}
         </div>
-        {!wide && agents}
-        <Activity state={state} />
-        {!phone && charts.length + stockCharts.length > 1 && (
-          <div className="more">
-            {charts.slice(1).map((c) => <ChartCard key={c.symbol} chart={c} now={state.now} />)}
-            <PickedChart charts={stockCharts} now={state.now} what="Stock to show" memory="tradepilot-stock" />
-          </div>
-        )}
-        {!wide && <WatchList state={state} />}
+        <div className="column charts">
+          {none}
+          {charts.map((c, i) => <ChartCard key={c.symbol} chart={c} now={state.now} tall={i === 0} />)}
+          <PickedChart charts={stockCharts} now={state.now} what="Stock to show" memory="tradepilot-stock" />
+          {oneChart && activity}
+        </div>
       </div>
+      {!wide && <>{agents}<WatchList state={state} /></>}
     </div>
   );
 }
@@ -163,7 +175,7 @@ function Session({ state }: { state: AppState }) {
 
 function Activity({ state: { feed } }: { state: AppState }) {
   return (
-    <Card title="Activity" note={feed.length > 0 && 'Newest first'}>
+    <Card className="fill" title="Activity" note={feed.length > 0 && 'Newest first'}>
       {feed.length === 0 && <Empty title="Nothing yet">Every step of every agent shows up here.</Empty>}
       <ol className="feed scroll" tabIndex={0} aria-label="Activity, newest first">
         {feed.map((e, i) => {
@@ -235,7 +247,7 @@ function NoCandles({ now }: { now: number }) {
 function ChartCard({ chart: c, now, tall = false, pick }: { chart: ChartData; now: number; tall?: boolean; pick?: ReactNode }) {
   const last = c.candles.at(-1);
   return (
-    <Card className={tall ? 'fill' : ''} title={<>{c.levels || c.marks.length > 0 ? 'Trade details' : 'Chart'} <b>{c.symbol}</b></>} note={`15 min${last ? `, last candle ${shortTime(last.ts)}` : ''}`}>
+    <Card className="fill" title={<>{c.levels || c.marks.length > 0 ? 'Trade details' : 'Chart'} <b>{c.symbol}</b></>} note={`15 min${last ? `, last candle ${shortTime(last.ts)}` : ''}`}>
       {pick}
       {last ? <CandleChart data={c} small={!tall && c.levels === null} /> : <div className="chart small"><NoCandles now={now} /></div>}
     </Card>

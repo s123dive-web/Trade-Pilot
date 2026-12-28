@@ -73,16 +73,19 @@ test('every watched index has its own chart, one at a time on a phone, and a tra
   await expect(page.locator('.trades li.open')).toContainText('Open', { timeout: 20_000 });
   await expect(page.getByRole('img', { name: '15-minute candles of NIFTY26D2924000CE with entry, stop and target lines' })).toBeVisible({ timeout: 20_000 });
   expect(await page.locator('.chart.small').count()).toBe(3);
+  // The owner's order: the session result on top in the middle, every chart in the right column.
+  await expect(page.locator('.pair > .column').first().locator('h2').first()).toHaveText('Session result');
+  await expect(page.locator('.charts .chart')).toHaveCount(4);
   await page.setViewportSize(phone);
   await shot(page, 'paper-three-indices-in-trade', true);
   await page.getByLabel('Chart to show').selectOption('SENSEX');
   await expect(titles).toHaveText(['SENSEX']);
-  for (const [width, height] of [[820, 900], [1440, 900]] as const) {
+  for (const [width, height] of [[820, 900], [1920, 1080], [1440, 900]] as const) {
     await page.setViewportSize({ width, height });
     await shot(page, `paper-three-indices-${width}`, true);
   }
   // The big chart fits the room beside it again after a larger window, so it can shrink as well as grow.
-  const height = async () => (await page.locator('.card.fill').boundingBox())!.height;
+  const height = async () => (await page.locator('.charts .card').first().boundingBox())!.height;
   const before = await height();
   await page.setViewportSize({ width: 1440, height: 1600 });
   await page.setViewportSize({ width: 820, height: 900 });
