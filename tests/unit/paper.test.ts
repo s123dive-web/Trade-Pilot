@@ -1,7 +1,7 @@
 // O1 item 4: PAPER on a mock Kite server. All prices are made-up.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fromIst, istDateTime } from '../../core/time.ts';
-import { paperServer } from '../fixtures/paper.ts';
+import { fromIst, istDateTime, istTime } from '../../core/time.ts';
+import { BANKNIFTY_TOKEN, niftyCandles, paperServer } from '../fixtures/paper.ts';
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -31,8 +31,7 @@ describe('PAPER on live prices', () => {
         await p.step();
         await vi.waitFor(() => expect(p.rt.state().closed).toHaveLength(1), { timeout: 5000 });
       }
-      p.advance(close + 5000 - p.now());
-      await p.step();
+      await p.candleCloses(istTime(close));
       const wantOpen = i >= 18 && i < 24;
       if (wantOpen) await vi.waitFor(() => expect(p.rt.state().open).toMatchObject([{ state: 'OPEN', symbol: 'MADEUP' }]), { timeout: 5000 });
     }
@@ -59,9 +58,7 @@ describe('PAPER on live prices', () => {
     await p.zerodhaLogin();
     await p.step();
     await vi.waitFor(() => expect(p.kite.subscribed.get(256265)).toBe('full'));
-    p.setTime('13:45');
-    p.advance(5000);
-    await p.step();
+    await p.candleCloses('13:45');
     await vi.waitFor(() => expect(p.rt.state().open[0]).toMatchObject({ state: 'OPEN', side: 'BUY', qty: 65, entry: 15000 }), { timeout: 8000 });
     const [pos] = p.db.positions('PAPER');
     expect(pos!.instrument).toMatchObject({ expiry: '2026-12-29', optionType: 'CE', lotSize: 65, exchange: 'NFO' });
@@ -72,23 +69,73 @@ describe('PAPER on live prices', () => {
     await vi.waitFor(() => expect(p.rt.state().closed).toMatchObject([{ why: 'KILL' }]), { timeout: 5000 });
   }, 30_000);
 
-  it('a candle that does not arrive within a minute gives no signal and shows why; the next good one clears it', async () => {
+  it('O9: every watched index has a chart, and open trades come first with their lines', async () => {
+    const p = await paper({ at: '09:20', watch: { indices: ['NIFTY', 'BANKNIFTY', 'SENSEX'], stocks: ['MADEUP'] } });
+    await p.rt.switchMode('PAPER');
+    expect(p.rt.state().charts).toEqual([]);
+    await p.zerodhaLogin();
+    await p.step();
+    const shown = () => p.rt.state().charts.map((c) => [c.symbol, c.candles.length, c.levels !== null]);
+    // Before the first candle each index is named, so none looks forgotten.
+    expect(shown()).toEqual([['NIFTY', 0, false], ['BANKNIFTY', 0, false], ['SENSEX', 0, false]]);
+    p.setTime('13:44');
+    await p.step();
+    expect(shown()).toEqual([['NIFTY', 17, false], ['BANKNIFTY', 17, false], ['SENSEX', 17, false]]);
+    expect(p.rt.state().charts.map((c) => Math.round(c.candles[0]!.open / p.rt.state().charts[0]!.candles[0]!.open * 100))).toEqual([100, 213, 333]);
+    await p.candleCloses('13:45');
+    await vi.waitFor(() => expect(p.rt.state().open).toMatchObject([{ state: 'OPEN' }, { state: 'OPEN' }]), { timeout: 8000 });
+    const s = p.rt.state();
+    expect(s.charts.map((c) => c.symbol)).toEqual(['NIFTY26D2924000CE', 'MADEUP', 'NIFTY', 'BANKNIFTY', 'SENSEX']);
+    expect(s.charts.slice(0, 2).map((c) => c.levels)).toEqual(s.open.map(({ entry, stop, target }) => ({ entry, stop, target })));
+    expect(s.charts.slice(2).every((c) => c.levels === null && c.marks.length === 0)).toBe(true);
+    expect(p.kite.writes()).toEqual([]);
+  }, 30_000);
+
+  it('Activity gets one line per check that finds no signal, naming only what was really checked', async () => {
+    const p = await paper({ at: '13:14', watch: { indices: ['NIFTY', 'BANKNIFTY', 'SENSEX'], stocks: [] } });
+    await p.rt.switchMode('PAPER');
+    await p.zerodhaLogin();
+    await p.step();
+    const checks = () => p.rt.state().feed.map((e) => e.text).filter((t) => t.includes('checked'));
+    /** Steps through the two minutes after a close, so every read and its retries have happened. */
+    const after = async (hhmm: string) => {
+      p.setTime(hhmm);
+      for (let i = 0; i < 26; i++) {
+        p.advance(5000);
+        await p.step();
+      }
+    };
+    expect(checks()).toEqual([]);
+    await after('13:15');
+    expect(checks()).toEqual(['13:15 checked: no signal on NIFTY, BANKNIFTY, SENSEX']);
+    // BANKNIFTY misses its newest candle, so the line must not claim it.
+    p.kite.state.candles.set(BANKNIFTY_TOKEN, niftyCandles(33.5).filter((c) => c.ts !== fromIst('2026-12-22', '13:15')));
+    await after('13:30');
+    expect(checks()).toEqual(['13:30 checked: no signal on NIFTY, SENSEX', '13:15 checked: no signal on NIFTY, BANKNIFTY, SENSEX']);
+    expect(p.db.journal({ mode: 'PAPER' })).toEqual([]);
+  }, 30_000);
+
+  it('O9: a watchlist of stocks only still charts the first one', async () => {
+    const p = await paper({ at: '13:44' });
+    await p.rt.switchMode('PAPER');
+    await p.zerodhaLogin();
+    await p.step();
+    expect(p.rt.state().charts).toMatchObject([{ symbol: 'MADEUP', levels: null }]);
+  });
+
+  it('a candle that does not arrive in time gives no signal and shows why; the next good one clears it', async () => {
     const p = await paper({ at: '13:44' });
     await p.rt.switchMode('PAPER');
     await p.zerodhaLogin();
     await p.step();
     p.kite.state.trouble = { status: 503, error_type: 'NetworkException' };
-    p.setTime('13:45');
-    p.advance(5000);
-    await p.step();
+    await p.candleCloses('13:45');
     expect(p.rt.state().conditions).toEqual([]);
     p.advance(60_000);
     await p.step();
     expect(p.rt.state().conditions).toMatchObject([{ id: 'INSTRUMENT_STOPPED', next: expect.stringContaining('13:30 candle did not arrive in time') }]);
     p.kite.state.trouble = null;
-    p.setTime('14:00');
-    p.advance(5000);
-    await p.step();
+    await p.candleCloses('14:00');
     expect(p.rt.state().conditions).toEqual([]);
     expect(p.db.journal({ mode: 'PAPER' })).toEqual([]);
   }, 20_000);
@@ -99,12 +146,10 @@ describe('PAPER on live prices', () => {
     await p.zerodhaLogin();
     await p.step();
     await vi.waitFor(() => expect(p.kite.subscribed.get(111)).toBe('full'));
-    p.setTime('13:45');
-    p.advance(5000);
-    await p.step();
+    await p.candleCloses('13:45');
     await vi.waitFor(() => expect(p.rt.state().open[0]).toMatchObject({ state: 'OPEN' }), { timeout: 5000 });
     const again = await paper({ at: '13:45', db: p.db, kite: p.kite });
-    again.advance(20_000);
+    again.advance(50_000);
     await again.step();
     await again.step();
     expect(again.db.journal({ mode: 'PAPER' }).filter((r) => r.kind === 'TAKEN' || r.kind === 'SKIPPED')).toHaveLength(1);

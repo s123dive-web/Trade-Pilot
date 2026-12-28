@@ -1,6 +1,6 @@
 // P4: the Zerodha login and PAPER in the browser, against the mock Kite server. All prices are made-up.
 import { expect, test } from '@playwright/test';
-import { paperServer } from '../fixtures/paper.ts';
+import { niftyCandles, paperServer } from '../fixtures/paper.ts';
 import { logIn, shot } from './helpers.ts';
 
 let p: Awaited<ReturnType<typeof paperServer>>;
@@ -39,13 +39,38 @@ test('log in to Zerodha from Connect, then a PAPER trade shows on Today', async 
   await page.getByRole('navigation').getByRole('link', { name: 'Connect' }).click();
 
   p.setTime('13:45');
-  p.advance(4000);
+  p.advance(34_000);
   await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
-  await expect(page.locator('.trades li.open')).toContainText('Bought 32', { timeout: 10_000 });
+  await expect(page.locator('.trades li.open')).toContainText('Bought 32', { timeout: 20_000 });
   await expect(page.getByText('Paper results, not real')).toBeVisible();
   await expect(page.locator('.chart canvas').first()).toBeVisible();
   await shot(page, 'paper-in-trade', true);
   expect(p.kite.writes()).toEqual([]);
+});
+
+test('every watched index has its own chart, and a trade keeps its chart on top', async ({ page }) => {
+  test.setTimeout(60_000);
+  p.rt.changeSetting('watchlist', { indices: ['NIFTY', 'BANKNIFTY', 'SENSEX'], stocks: [] });
+  // Made-up candles near ₹150 for the contract that the trade buys.
+  p.kite.state.candles.set(601, niftyCandles(0.0984));
+  await p.rt.switchMode('PAPER');
+  await p.zerodhaLogin();
+  await logIn(page, url);
+  const titles = page.getByRole('heading', { name: /, 15 minutes$/ });
+  await expect(titles).toHaveText(['NIFTY, 15 minutes', 'BANKNIFTY, 15 minutes', 'SENSEX, 15 minutes']);
+  await expect(page.locator('.chart')).toHaveCount(3);
+  await shot(page, 'paper-three-indices', true);
+  p.setTime('13:45');
+  p.advance(34_000);
+  await expect(titles).toHaveText([/^NIFTY26D29/, 'NIFTY, 15 minutes', 'BANKNIFTY, 15 minutes', 'SENSEX, 15 minutes'], { timeout: 20_000 });
+  await expect(page.locator('.trades li.open')).toContainText('Open', { timeout: 20_000 });
+  await expect(page.getByRole('img', { name: '15-minute candles of NIFTY26D2924000CE with entry, stop and target lines' })).toBeVisible({ timeout: 20_000 });
+  expect(await page.locator('.chart.small').count()).toBe(3);
+  await shot(page, 'paper-three-indices-in-trade', true);
+  for (const [width, height] of [[820, 900], [1440, 900]] as const) {
+    await page.setViewportSize({ width, height });
+    await shot(page, `paper-three-indices-${width}`, true);
+  }
 });
 
 test('a login that was not started here ends with a way back', async ({ page }) => {

@@ -9,7 +9,7 @@ import { dayLossFloor } from '../core/gates.ts';
 import { dayText } from '../core/reasons.ts';
 import { scan, waitingFor } from '../core/signals.ts';
 import { summarise, type Results } from '../core/results.ts';
-import { dayStatus, dayWords, SESSION_CLOSE, isSessionOpen, istDate, istMsOfDay, shortTime, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
+import { CANDLE_MS, dayStatus, dayWords, SESSION_CLOSE, isSessionOpen, istDate, istMsOfDay, istTime, shortTime, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
 import type { Candle, Instrument, Limits, Mode, SignalConfig } from '../core/types.ts';
 import { KiteApi, KiteError } from '../brokers/kite/api.ts';
 import { KiteHttp } from '../brokers/kite/http.ts';
@@ -17,7 +17,7 @@ import { PaperBroker } from '../brokers/paper.ts';
 import { ReplayBroker } from '../brokers/replay.ts';
 import { Engine, KILL_KEY, type KillState } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
-import type { Agent, EngineConfig, JournalRow, Position } from '../engine/types.ts';
+import type { Agent, EngineConfig, JournalRow, Position, Watch } from '../engine/types.ts';
 import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, LiveInfo, ModeAnswer, ResultsPage, SettingErrors, Settings, Watching } from './api-types.ts';
 import { loadCharges, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, type StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
@@ -45,6 +45,7 @@ const IP_CHECK_KEY = 'ip-check';
 const PHRASE_KEY = 'live-phrase';
 const PAPER_SEEN_KEY = 'paper-results-seen';
 const FEED_SIZE = 40;
+const CHECK_WAIT_MS = 2 * MINUTE;
 
 interface ReplayRig {
   engine: Engine;
@@ -63,6 +64,8 @@ export interface RuntimeDeps {
   env: Env;
   db: Db;
   now?: () => number;
+  /** Left out, a test's own clock is used for both. */
+  steady?: () => number;
   charges?: ReturnType<typeof loadCharges>;
   holidays?: HolidayFile;
   /** Tests pass a stand-in. null means no key. */
@@ -74,6 +77,8 @@ export class Runtime {
   readonly db: Db;
   readonly strategy: StrategyFile;
   private readonly now: () => number;
+  /** Only goes up, also when the clock of the day is changed (D51). */
+  private readonly steady: () => number;
   private readonly charges;
   private readonly holidays: HolidayFile;
   private readonly sample: Candle[] = loadSampleCandles();
@@ -92,6 +97,8 @@ export class Runtime {
   private readonly feed: PriceFeed | null;
   private readonly kite: { http: KiteHttp; api: KiteApi; session: KiteSession } | null;
   /** The last line per watched name. State goes out up to 4 times a second, and candles change every 15 minutes. */
+  /** The 15-minute check now being reported in Activity. */
+  private check: { closed: number; names: Set<string>; quiet: string[]; short: string[] } | null = null;
   private readonly lines = new Map<string, { candles: Candle[]; settings: Settings['signal']; line: Watching }>();
   private clock: NodeJS.Timeout | undefined;
   private readonly ai: AiClient | null;
@@ -101,6 +108,7 @@ export class Runtime {
     this.env = d.env;
     this.db = d.db;
     this.now = d.now ?? Date.now;
+    this.steady = d.steady ?? d.now ?? (() => performance.now());
     this.strategy = loadStrategy();
     this.charges = d.charges ?? loadCharges();
     this.holidays = d.holidays ?? loadHolidays();
@@ -110,7 +118,7 @@ export class Runtime {
     this.explainer = new Explainer({ store: d.db, client: this.ai, settings: () => this.settings.ai, now: this.now, onChange: this.changed, onError: (err) => log('explainer', 'AI call failed', err) });
     const { kiteApiKey, kiteApiSecret, kiteApiRoot, kiteLoginUrl, dataKey } = d.env;
     if (kiteApiKey && kiteApiSecret) {
-      const http = new KiteHttp({ root: kiteApiRoot, apiKey: kiteApiKey });
+      const http = new KiteHttp({ root: kiteApiRoot, apiKey: kiteApiKey, now: this.now, steady: this.steady });
       const api = new KiteApi(http);
       this.kite = { http, api, session: new KiteSession({ store: d.db, api, apiSecret: kiteApiSecret, dataKey, loginUrl: kiteLoginUrl, now: this.now }) };
     } else this.kite = null;
@@ -216,7 +224,7 @@ export class Runtime {
   /** What both engines share. Only the broker, the limits and the entry block differ. */
   private priced(mode: 'PAPER' | 'LIVE', limits: () => Limits) {
     return {
-      mode, store: this.db, now: this.now, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+      mode, store: this.db, now: this.now, steady: this.steady, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
       market: {
         quote: (id: string) => this.feed?.quote(id) ?? null,
         ensureQuote: async (i: Instrument) => (await this.feed?.ensureQuote(i)) ?? null,
@@ -264,10 +272,31 @@ export class Runtime {
       },
       // Only the engine of the current mode may open a trade.
       onCandles: (w, candles) => {
-        if (this.mode !== 'REPLAY') void this.engine.onCandles(w, candles);
+        if (this.mode === 'REPLAY') return;
+        this.recordCheck(w, candles);
+        void this.engine.onCandles(w, candles);
       },
       onRefused: () => this.sessionRefused(), onOrder: () => this.orderChanged(), onChange: this.changed, say: (text) => this.note(text),
     });
+  }
+  /** Display only: which names had no signal on the candle that just closed. The engine reports signals itself. */
+  private recordCheck(w: Watch, candles: Candle[]): void {
+    const row = scan(candles, w.kind === 'STOCK', { ...this.settings.signal, square_off: this.strategy.signal.square_off }).at(-1);
+    if (!row) return;
+    const closed = row.ts + CANDLE_MS;
+    if (this.check && this.check.closed !== closed) this.reportCheck(true);
+    this.check ??= { closed, names: new Set(), quiet: [], short: [] };
+    this.check.names.add(w.underlying);
+    if (row.signal !== 'NONE') return;
+    (row.adx === null || row.emaSlow === null ? this.check.short : this.check.quiet).push(w.underlying);
+  }
+  /** One line for the whole check, once every name is in or the slow ones have had two minutes. */
+  private reportCheck(now = false): void {
+    const c = this.check;
+    if (!c || (!now && !(this.feed?.watches ?? []).every((w) => c.names.has(w.underlying)) && this.now() < c.closed + CHECK_WAIT_MS)) return;
+    this.check = null;
+    const parts = [c.quiet.length > 0 && `no signal on ${c.quiet.join(', ')}`, c.short.length > 0 && `not enough candles yet on ${c.short.join(', ')}`].filter(Boolean);
+    if (parts.length > 0) this.note(`${istTime(c.closed)} checked: ${parts.join('; ')}`);
   }
   private sessionRefused(): void {
     if (!this.kite?.session.accessToken()) return;
@@ -297,6 +326,7 @@ export class Runtime {
     // PAPER and LIVE cannot be left for REPLAY while a trade is open, so REPLAY never needs live prices.
     if (this.mode === 'REPLAY') this.feed?.stop();
     else this.feed?.second();
+    this.reportCheck();
     void this.paper?.engine.onTimer();
     if (this.live && (this.mode === 'LIVE' || this.live.engine.live().length > 0)) void this.live.engine.onTimer();
     const day = istDate(this.now());
@@ -529,6 +559,8 @@ export class Runtime {
       const holds = this.engine.live().length === 0 ? '' : this.mode === 'LIVE' ? ' Your stop-loss order rests at Zerodha and does not need this app.' : ' The open PAPER trade waits for the next price.';
       out.push({ id: 'DATA_STALE', tone: 'warn', title: 'Live prices have stopped', next: `No new trade starts until they return. The app is reconnecting by itself.${holds}` });
     }
+    const clock = feed?.clockTrouble();
+    if (clock) out.push({ id: 'CLOCK_WRONG', tone: 'warn', title: clock, next: 'No new trade starts until it is right. In Windows, open Settings, then Time & language, then Date & time, and press "Sync now".' });
     if (!isSessionOpen(now)) out.push({ id: 'MARKET_CLOSED', tone: 'info', title: 'The market is closed now', next: 'Trading hours are 09:15 to 15:30 IST.' });
     if (feed && feed.stopped.size > 0) out.push({ id: 'INSTRUMENT_STOPPED', tone: 'warn', title: 'Some instruments are not being traded', next: `${[...feed.stopped.values()].join('. ')}.` });
     return out;
@@ -581,7 +613,7 @@ export class Runtime {
         }))
         .reverse(),
       feed: this.db.events(this.mode, FEED_SIZE).map(({ id, ts, agent, text }) => ({ id, ts, agent, text })),
-      chart: this.chart(live, closed),
+      charts: this.charts(live, closed),
       replay: replay
         ? { index: this.replay.driver.index, total: this.sample.length, running: this.replayLoop !== null, day: this.replay.driver.index > 0 ? istDate(this.sample[this.replay.driver.index - 1]!.ts) : null }
         : null,
@@ -619,22 +651,38 @@ export class Runtime {
     return (this.mode === 'REPLAY' ? this.replay.market.quote() : this.feed?.quote(p.instrument.id))?.ltp ?? null;
   }
 
-  private chart(live: Position[], closed: Position[]): ChartData | null {
-    const p = live[0];
-    const feed = this.mode === 'REPLAY' ? null : this.feed;
-    // The instrument in trade, then the last one traded, then the first one watched.
-    const shown = p?.instrument ?? closed.at(-1)?.instrument ?? feed?.watches[0]?.instrument;
-    const seen = this.mode === 'REPLAY' ? this.sample.slice(0, this.replay.driver.index) : this.todaysCandles(shown ? feed?.candles.get(shown.id) : undefined);
-    if (seen.length === 0) return null;
-    const symbol = this.mode === 'REPLAY' ? SAMPLE.symbol : shown!.symbol;
+  /** Display only. Open trades come first, or else the last one traded. Then every watched index. */
+  private charts(live: Position[], closed: Position[]): ChartData[] {
+    if (this.mode === 'REPLAY') {
+      const seen = this.sample.slice(0, this.replay.driver.index);
+      return seen.length === 0 ? [] : [this.chartOf(SAMPLE.symbol, SAMPLE, seen, live, closed)];
+    }
+    const { feed } = this;
+    const titles = new Map<Instrument, string>();
+    const add = (i: Instrument, title: string): void => {
+      if (![...titles.keys()].some((x) => x.id === i.id)) titles.set(i, title);
+    };
+    for (const p of live) add(p.instrument, p.instrument.symbol);
+    const last = closed.at(-1)?.instrument;
+    // After a restart the candles of a finished contract are gone, and an empty chart would stay empty.
+    if (live.length === 0 && last && feed?.candles.has(last.id)) add(last, last.symbol);
+    const watches = feed?.watches ?? [];
+    for (const w of watches) if (w.kind === 'INDEX') add(w.instrument, w.underlying);
+    // Only stocks are watched and nothing has traded: the first of them.
+    if (titles.size === 0 && watches[0]) add(watches[0].instrument, watches[0].underlying);
+    return [...titles].map(([i, title]) => this.chartOf(title, i, this.todaysCandles(feed?.candles.get(i.id)), live, closed));
+  }
+  private chartOf(title: string, i: Instrument, seen: Candle[], live: Position[], closed: Position[]): ChartData {
+    const p = live.find((x) => x.instrument.symbol === i.symbol);
     // A fill at a candle's close belongs to that candle, so step back a moment before rounding.
     const candleOf = (ts: number) => seen.findLast((c) => c.ts < ts)?.ts ?? seen[0]!.ts;
-    const marks: ChartData['marks'] = [...closed, ...live].filter((x) => x.instrument.symbol === symbol).flatMap((x) => [
+    const traded = seen.length === 0 ? [] : [...closed, ...live].filter((x) => x.instrument.symbol === i.symbol);
+    const marks: ChartData['marks'] = traded.flatMap((x) => [
       ...(x.openedAt ? [{ ts: candleOf(x.openedAt), side: x.side, exit: false }] : []),
       ...(x.closedAt ? [{ ts: candleOf(x.closedAt), side: x.side === 'BUY' ? ('SELL' as const) : ('BUY' as const), exit: true }] : []),
     ]);
     return {
-      symbol,
+      symbol: title,
       candles: seen.map(({ ts, open, high, low, close }) => ({ ts, open, high, low, close })),
       levels: p ? { entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise } : null,
       marks: marks.sort((a, b) => a.ts - b.ts),

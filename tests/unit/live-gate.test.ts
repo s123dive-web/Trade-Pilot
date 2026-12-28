@@ -134,7 +134,7 @@ describe('S10: one door to real orders', () => {
     const k = await mockKite();
     closers.push(k.close);
     k.accessTokens.add('good');
-    return { k, broker: openLiveBroker({ http: new KiteHttp({ root: k.env.KITE_API_ROOT, apiKey: k.apiKey }), accessToken: () => 'good', onRefused: () => undefined, checks: () => liveChecks({ ...GOOD, ...over }), open: () => open }) };
+    return { k, broker: openLiveBroker({ http: new KiteHttp({ root: k.env.KITE_API_ROOT, apiKey: k.apiKey, now: Date.now, steady: () => performance.now() }), accessToken: () => 'good', onRefused: () => undefined, checks: () => liveChecks({ ...GOOD, ...over }), open: () => open }) };
   };
   const buy: OrderRequest = { tag: 'TPabc', instrument: STOCK, side: 'BUY', qty: 5, type: 'LIMIT', product: 'MIS', validity: 'DAY', limitPaise: 150000 };
   it('with any one item missing, an opening order never leaves the server', async () => {

@@ -1,8 +1,8 @@
 {
   "_how_to_fill": "Owner fills this from the NSE and BSE holiday lists (U8). covers_from and covers_to say which dates you have checked (YYYY-MM-DD). A date outside that range is 'unknown' and the app does not trade on it. Weekends are always closed. The exchanges can add a holiday during the year: add it here and restart.",
-  "source": "NSE/CMTR/78111, NSE/FAOP/78112 and BSE notice 20261222-8, all dated 2026-12-22",
+  "source": "2027: NSE/CMTR/78111, NSE/FAOP/78112 and BSE notice 20261222-8, all dated 2026-12-22. 28 to 31 Dec 2026 (all trading days): NSE/CMTR/71775, NSE/FAOP/71777 and the BSE 2026 holiday page, read 2026-12-28",
   "verified_on": "2026-12-26",
-  "covers_from": "2027-01-01",
+  "covers_from": "2026-12-28",
   "covers_to": "2027-12-31",
   "holidays": [
     {

@@ -85,6 +85,7 @@ progress.loss::-moz-progress-bar { background: var(--bad); }
 .flow .blocked .icon, .agents .blocked .icon, .flow .working .icon { color: var(--accent); }
 
 .chart { height: 260px; }
+.chart.small { height: 200px; }
 .trades, .agents, .journal, .watching, .checks { display: grid; gap: 10px; }
 .trades li, .agents li, .watching li, .checks li + li { border-top: 1px solid var(--line); padding-top: 10px; }
 .trades li > div:not(.range), .agents li div, .watching li div { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
@@ -194,9 +195,11 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   nav a { flex: none; max-width: none; min-height: 68px; border-top: 0; border-left: 3px solid transparent; }
   main { padding-bottom: 32px; }
   .chart { height: 340px; }
+  .chart.small { height: 240px; }
 }
 @media (min-width: 1600px) {
   main { max-width: 1360px; }
   .top > * { max-width: 1320px; }
   .chart { height: 440px; }
+  .chart.small { height: 300px; }
 }

@@ -209,7 +209,8 @@ describe('U8 holidays file', () => {
     // A holiday on a weekend would mean a wrong date.
     for (const h of f.holidays) expect([0, 6], h.date).not.toContain(new Date(`${h.date}T00:00:00Z`).getUTCDay());
     expect(dayStatus(fromIst('2027-01-01', '10:00'), f).kind).toBe('TRADING');
-    expect(dayStatus(fromIst('2026-12-31', '10:00'), f).kind).toBe('UNKNOWN');
+    expect(dayStatus(fromIst('2026-12-31', '10:00'), f).kind).toBe('TRADING');
+    expect(dayStatus(fromIst('2026-12-24', '10:00'), f).kind).toBe('UNKNOWN');
     expect(dayStatus(fromIst('2028-01-03', '10:00'), f).kind).toBe('UNKNOWN');
   });
   it('an empty file makes every weekday unknown', async () => {

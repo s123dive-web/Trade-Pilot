@@ -7,10 +7,15 @@ import { INDEX_ROWS, readInstruments } from '../brokers/kite/instruments.ts';
 import { KiteTicker, type Tick } from '../brokers/kite/ticker.ts';
 import type { MarketData, Store, Watch } from '../engine/types.ts';
 
-/** D14: first try after a candle closes, wait between tries, and when to give up on a signal. */
-const FIRST_TRY_MS = 5_000;
+/**
+ * D14: Kite can still change a candle about 30 seconds after it closes. So the first read is after that, and a signal needs
+ * two reads in a row, RETRY_MS apart, that say the same. After GIVE_UP_MS there is no signal from that candle.
+ */
+const FIRST_TRY_MS = 35_000;
 const RETRY_MS = 5_000;
-const GIVE_UP_MS = 60_000;
+const GIVE_UP_MS = 90_000;
+/** D51: how far this computer's clock may be from Kite's before no signal is taken. */
+const MAX_CLOCK_OFF_MS = 5_000;
 const QUOTE_WAIT_MS = 5_000;
 const CHART_RETRY_MS = 30_000;
 const PREPARE_RETRY_MS = 30_000;
@@ -49,6 +54,9 @@ export function cleanCandles(raw: RawCandle[], now: number, days: number): { can
   return { candles, missing: null };
 }
 
+/** The first message about a new instrument can come without bid and ask (D52). An index never has them. */
+const complete = (i: Instrument, q: Quote): boolean => i.kind === 'INDEX' || (q.bid !== null && q.ask !== null);
+
 export interface FeedDeps {
   api: KiteApi;
   wsRoot: string;
@@ -80,6 +88,10 @@ export class PriceFeed implements MarketData {
   private readonly byToken = new Map<number, Instrument>();
   private readonly waiting = new Map<string, Set<() => void>>();
   private readonly nextTry = new Map<string, number>();
+  /** The last read of each watched name, waiting for a second one that says the same. */
+  private readonly firstRead = new Map<string, string>();
+  /** The candle each name last acted on, to notice when Kite changes it afterwards. */
+  private readonly used = new Map<string, Candle>();
   private chain: Instrument[] = [];
   private loadedDay: string | null = null;
   private nextPrepare = 0;
@@ -103,7 +115,7 @@ export class PriceFeed implements MarketData {
   async ensureQuote(i: Instrument): Promise<Quote | null> {
     this.subscribe([i]);
     const have = this.quote(i.id);
-    if (have && this.d.now() - have.ts < QUOTE_WAIT_MS) return have;
+    if (have && this.d.now() - have.ts < QUOTE_WAIT_MS && complete(i, have)) return have;
     await new Promise<void>((resolve) => {
       const set = this.waiting.get(i.id) ?? new Set();
       this.waiting.set(i.id, set);
@@ -127,6 +139,12 @@ export class PriceFeed implements MarketData {
   stale(): boolean {
     const now = this.d.now();
     return this.ticker !== null && isSessionOpen(now) && now - Math.max(this.lastTick, this.startedAt) > 10_000;
+  }
+  /** D51: what is wrong with this computer's clock, or null. Also null while Kite has not said the time. */
+  clockTrouble(): string | null {
+    const off = this.d.api.clockOffMs();
+    if (off === null || Math.abs(off) <= MAX_CLOCK_OFF_MS) return null;
+    return `This computer's clock is ${Math.round(Math.abs(off) / 1000)} seconds ${off > 0 ? 'ahead of' : 'behind'} Zerodha's`;
   }
   /** Why prices could not start, or null. */
   trouble(): string | null {
@@ -253,7 +271,7 @@ export class PriceFeed implements MarketData {
       const q: Quote = { bid: t.bid, ask: t.ask, ltp: t.ltp, ts };
       this.lastTick = ts;
       this.quotes.set(i.id, q);
-      for (const done of this.waiting.get(i.id) ?? []) done();
+      if (complete(i, q)) for (const done of this.waiting.get(i.id) ?? []) done();
       this.d.onTick(i.id, q);
     }
   }
@@ -274,8 +292,11 @@ export class PriceFeed implements MarketData {
         const done = (this.d.store.getKv<number>(key) ?? 0) >= last;
         // After a restart the candle may be done already, but the chart still needs its candles.
         if ((done && this.candles.has(w.instrument.id)) || now < boundary + FIRST_TRY_MS || now < (this.nextTry.get(w.underlying) ?? 0)) continue;
-        const { candles, missing } = await this.load(w.instrument, token);
+        const { candles, missing: gap } = await this.load(w.instrument, token);
+        // Only a candle that may raise a signal needs the second read. A chart does not.
         const late = this.d.now() > boundary + GIVE_UP_MS;
+        const doubt = gap || done ? null : (this.clockTrouble() ?? this.unsettled(w.underlying, candles));
+        const missing = gap ?? (late ? null : doubt);
         if (missing && !late) {
           this.nextTry.set(w.underlying, this.d.now() + RETRY_MS);
           continue;
@@ -283,17 +304,19 @@ export class PriceFeed implements MarketData {
         if (!missing) this.candles.set(w.instrument.id, candles);
         else this.nextTry.set(w.underlying, this.d.now() + CHART_RETRY_MS);
         if (done) continue;
+        this.firstRead.delete(w.underlying);
         // Written before the engine runs, so a crash can never act on the same candle twice.
         this.d.store.setKv(key, last);
         if (late && this.startedAt > boundary) {
           // The app or the login came after this candle closed. That is normal, not a fault.
           this.d.say(`${w.underlying}: ready. The first candle to count is the one that closes next`);
         } else if (late) {
-          const why = missing ? `The ${istTime(last)} candle did not arrive in time (${missing})` : `The ${istTime(last)} candle was read too late`;
+          const why = missing ? `The ${istTime(last)} candle did not arrive in time (${missing})` : `The ${istTime(last)} candle was not certain in time${doubt ? ` (${doubt})` : ''}`;
           this.stopped.set(w.underlying, `${w.underlying}: ${why}. No signal was taken from it`);
           this.d.say(this.stopped.get(w.underlying)!);
         } else {
           this.stopped.delete(w.underlying);
+          this.noticeChange(w.underlying, candles);
           this.d.onCandles(w, candles);
         }
         this.d.onChange();
@@ -311,6 +334,23 @@ export class PriceFeed implements MarketData {
       this.candles.set(i.id, raw.map(([t, o, h, l, c, v]) => ({ ts: Date.parse(t), open: toPaise(o), high: toPaise(h), low: toPaise(l), close: toPaise(c), volume: v })).filter((c) => istDate(c.ts) === day));
       this.d.onChange();
     }
+  }
+
+  /** null when this read says exactly what the one before it said. */
+  private unsettled(name: string, candles: Candle[]): string | null {
+    const text = JSON.stringify(candles);
+    if (this.firstRead.get(name) === text) return null;
+    this.firstRead.set(name, text);
+    return 'two reads in a row did not say the same';
+  }
+  /** D14: shows how often Kite changes a candle after the app has acted on it. */
+  private noticeChange(name: string, candles: Candle[]): void {
+    const before = this.used.get(name);
+    const after = before && candles.find((c) => c.ts === before.ts);
+    if (after && JSON.stringify(after) !== JSON.stringify(before)) {
+      this.d.say(`${name}: Zerodha changed the ${istTime(before.ts)} candle after the app had used it. Its close was ${before.close / 100} and is now ${after.close / 100}`);
+    }
+    this.used.set(name, candles.at(-1)!);
   }
 
   private raw(i: Instrument, token: string): Promise<RawCandle[]> {

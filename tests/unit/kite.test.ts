@@ -154,7 +154,7 @@ describe('S3 and S4: Zerodha session', () => {
     expect(await p.rt.finishKiteLogin('0123456789abcdef', state)).toEqual({ ok: false, why: 'Zerodha said no: Token is invalid or has expired.' });
   });
   it('an error from Kite never carries the token or key', async () => {
-    const api = new KiteApi(new KiteHttp({ root: 'http://127.0.0.1:1', apiKey: 'k3yk3yk3y' }));
+    const api = new KiteApi(new KiteHttp({ root: 'http://127.0.0.1:1', apiKey: 'k3yk3yk3y', now: Date.now, steady: () => performance.now() }));
     const err = (await api.logout('t0kent0ken').catch((e: Error) => e)) as Error;
     expect(`${err.message}${err.stack}${String(err.cause)}`).not.toMatch(/t0ken|k3y/);
   });

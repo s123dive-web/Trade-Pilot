@@ -16,8 +16,7 @@ const FLOW = [
 const WORDS: Record<AgentState, [string, IconName]> = { idle: ['Idle', 'dash'], ok: ['OK', 'check'], blocked: ['Blocked', 'cross'], working: ['Working', 'up'], off: ['Off', 'dash'] };
 
 export function Today({ state }: { state: AppState }) {
-  const { numbers: n, replay, limits } = state;
-  const chart = state.chart && state.chart.candles.length > 0 ? state.chart : null;
+  const { numbers: n, replay, limits, charts } = state;
   return (
     <div className="today">
       <h1 className="hidden">Today</h1>
@@ -33,13 +32,21 @@ export function Today({ state }: { state: AppState }) {
           <p className="caption">{state.period}. Balance, wins and losses count closed trades only, after charges.{state.mode === 'LIVE' && ' This is not your Zerodha balance.'}</p>
         </div>
         {!replay && <DayLimits limits={limits} />}
-        <Card title={chart ? `${chart.symbol}, 15 minutes` : 'Chart'} note={chart ? `Last candle ${shortTime(chart.candles.at(-1)!.ts)}` : null}>
-          {chart ? (
-            <CandleChart data={chart} />
-          ) : (
+        {charts.length === 0 && (
+          <Card title="Chart">
             <Empty title="No candles yet">{replay ? 'Play the sample days to fill the chart.' : 'The chart fills when a watched instrument has prices.'}</Empty>
-          )}
-        </Card>
+          </Card>
+        )}
+        {charts.map((c) => (
+          <Card key={c.symbol} title={`${c.symbol}, 15 minutes`} note={c.candles.length > 0 ? `Last candle ${shortTime(c.candles.at(-1)!.ts)}` : null}>
+            {c.candles.length > 0 ? (
+              // One of several charts is smaller, unless it is the one in a trade.
+              <CandleChart data={c} small={charts.length > 1 && c.levels === null} />
+            ) : (
+              <Empty title="No candles yet">{istMsOfDay(state.now) < (SESSION_OPEN + 15) * MINUTE ? 'The first candle of the day closes at 09:30.' : 'Candles show here as soon as they load.'}</Empty>
+            )}
+          </Card>
+        ))}
       </div>
 
       <div className="column">

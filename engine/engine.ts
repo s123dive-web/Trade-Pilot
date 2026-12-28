@@ -50,6 +50,8 @@ export interface EngineDeps {
   simTick?: (instrumentId: string, q: Quote) => void;
   market: MarketData;
   now: () => number;
+  /** Never goes back. Left out where the clock is simulated. */
+  steady?: () => number;
   sleep: (ms: number) => Promise<void>;
   cfg: () => EngineConfig;
   status: () => EngineStatus;
@@ -76,7 +78,7 @@ export class Engine {
     this.d = d;
     this.mode = d.mode;
     const trip = (why: string): void => this.trip(why);
-    this.guard = new OrderGuard({ mode: d.mode, store: d.store, now: d.now, sleep: d.sleep, cfg: () => d.cfg().execution, trip });
+    this.guard = new OrderGuard({ mode: d.mode, store: d.store, now: d.now, steady: d.steady ?? d.now, sleep: d.sleep, cfg: () => d.cfg().execution, trip });
     this.executor = new Executor({
       store: d.store, broker: d.broker, guard: this.guard, now: d.now, quote: (id) => d.market.quote(id), cfg: d.cfg,
       isKilled: () => this.kill().on, trip, ...(d.mode === 'LIVE' ? { held: (p: Position) => this.held(p).catch(() => null) } : {}), onUpdate: (p, what, text) => this.onPosition(p, what, text),
