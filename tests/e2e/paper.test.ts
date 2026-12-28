@@ -73,6 +73,29 @@ test('every watched index has its own chart, and a trade keeps its chart on top'
   }
 });
 
+test('the owner picks which watched stock to see, and the choice is remembered', async ({ page }) => {
+  p.kite.state.candles.set(333, niftyCandles(0.4));
+  p.rt.changeSetting('watchlist', { indices: ['NIFTY'], stocks: ['MADEUP', 'MADEUP2'] });
+  await p.rt.switchMode('PAPER');
+  await p.zerodhaLogin();
+  await logIn(page, url);
+  const titles = page.getByRole('heading', { name: /, 15 minutes$/ });
+  await expect(titles).toHaveText(['NIFTY, 15 minutes', 'MADEUP, 15 minutes']);
+  await page.getByLabel('Stock to show').selectOption('MADEUP2');
+  await expect(titles).toHaveText(['NIFTY, 15 minutes', 'MADEUP2, 15 minutes']);
+  await expect(page.getByRole('img', { name: '15-minute candles of MADEUP2' })).toBeVisible();
+  await page.reload();
+  await expect(titles).toHaveText(['NIFTY, 15 minutes', 'MADEUP2, 15 minutes']);
+  await shot(page, 'paper-stock-picker', true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await shot(page, 'paper-stock-picker-1440', true);
+  // A stock that leaves the watchlist gives way to one that is still watched.
+  await page.setViewportSize({ width: 360, height: 800 });
+  p.rt.changeSetting('watchlist', { indices: ['NIFTY'], stocks: ['MADEUP'] });
+  await expect(titles).toHaveText(['NIFTY, 15 minutes', 'MADEUP, 15 minutes'], { timeout: 10_000 });
+  await expect(page.getByLabel('Stock to show')).toHaveCount(0);
+});
+
 test('a login that was not started here ends with a way back', async ({ page }) => {
   await logIn(page, url);
   await page.goto(`${url}/kite/callback?status=success&request_token=${p.kite.newRequestToken()}&state=made-up`);

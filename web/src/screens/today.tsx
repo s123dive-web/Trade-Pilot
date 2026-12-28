@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { CANDLE_MS, dayWords, isSessionOpen, istDate, istMsOfDay, istTime, MINUTE, SESSION_OPEN, shortTime } from '../../../core/time.ts';
 import { EXIT_WORDS } from '../../../core/reasons.ts';
-import type { AgentState, AppState } from '../../../server/api-types.ts';
+import type { AgentState, AppState, ChartData } from '../../../server/api-types.ts';
 import { api } from '../api.ts';
 import { CandleChart } from '../chart.tsx';
 import { Card, Empty, Icon, Money, type IconName } from '../ui.tsx';
@@ -32,7 +32,7 @@ export function Today({ state }: { state: AppState }) {
           <p className="caption">{state.period}. Balance, wins and losses count closed trades only, after charges.{state.mode === 'LIVE' && ' This is not your Zerodha balance.'}</p>
         </div>
         {!replay && <DayLimits limits={limits} />}
-        {charts.length === 0 && (
+        {charts.length === 0 && state.stockCharts.length === 0 && (
           <Card title="Chart">
             <Empty title="No candles yet">{replay ? 'Play the sample days to fill the chart.' : 'The chart fills when a watched instrument has prices.'}</Empty>
           </Card>
@@ -43,10 +43,11 @@ export function Today({ state }: { state: AppState }) {
               // One of several charts is smaller, unless it is the one in a trade.
               <CandleChart data={c} small={charts.length > 1 && c.levels === null} />
             ) : (
-              <Empty title="No candles yet">{istMsOfDay(state.now) < (SESSION_OPEN + 15) * MINUTE ? 'The first candle of the day closes at 09:30.' : 'Candles show here as soon as they load.'}</Empty>
+              <NoCandles now={state.now} />
             )}
           </Card>
         ))}
+        {state.stockCharts.length > 0 && <StockChart stocks={state.stockCharts} now={state.now} />}
       </div>
 
       <div className="column">
@@ -123,6 +124,35 @@ export function Today({ state }: { state: AppState }) {
         </Card>
       </div>
     </div>
+  );
+}
+
+function NoCandles({ now }: { now: number }) {
+  return <Empty title="No candles yet">{istMsOfDay(now) < (SESSION_OPEN + 15) * MINUTE ? 'The first candle of the day closes at 09:30.' : 'Candles show here as soon as they load.'}</Empty>;
+}
+
+const PICKED = 'tradepilot-stock';
+/** One watched stock at a time, picked by the owner. This browser remembers the choice. */
+function StockChart({ stocks, now }: { stocks: ChartData[]; now: number }) {
+  const [picked, setPicked] = useState(() => localStorage.getItem(PICKED));
+  // A stock that left the watchlist gives way to the first one.
+  const c = stocks.find((x) => x.symbol === picked) ?? stocks[0]!;
+  const pick = (symbol: string) => {
+    setPicked(symbol);
+    localStorage.setItem(PICKED, symbol);
+  };
+  return (
+    <Card title={`${c.symbol}, 15 minutes`} note={c.candles.length > 0 ? `Last candle ${shortTime(c.candles.at(-1)!.ts)}` : null}>
+      {stocks.length > 1 && (
+        <label>
+          Stock to show
+          <select value={c.symbol} onChange={(e) => pick(e.target.value)}>
+            {stocks.map((x) => <option key={x.symbol} value={x.symbol}>{x.symbol}{x.levels && ' (in a trade)'}</option>)}
+          </select>
+        </label>
+      )}
+      {c.candles.length > 0 ? <CandleChart data={c} small={c.levels === null} /> : <div className="chart small"><NoCandles now={now} /></div>}
+    </Card>
   );
 }
 

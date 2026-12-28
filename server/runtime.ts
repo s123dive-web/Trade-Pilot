@@ -614,6 +614,7 @@ export class Runtime {
         .reverse(),
       feed: this.db.events(this.mode, FEED_SIZE).map(({ id, ts, agent, text }) => ({ id, ts, agent, text })),
       charts: this.charts(live, closed),
+      stockCharts: this.stockCharts(live, closed),
       replay: replay
         ? { index: this.replay.driver.index, total: this.sample.length, running: this.replayLoop !== null, day: this.replay.driver.index > 0 ? istDate(this.sample[this.replay.driver.index - 1]!.ts) : null }
         : null,
@@ -666,11 +667,14 @@ export class Runtime {
     const last = closed.at(-1)?.instrument;
     // After a restart the candles of a finished contract are gone, and an empty chart would stay empty.
     if (live.length === 0 && last && feed?.candles.has(last.id)) add(last, last.symbol);
-    const watches = feed?.watches ?? [];
-    for (const w of watches) if (w.kind === 'INDEX') add(w.instrument, w.underlying);
-    // Only stocks are watched and nothing has traded: the first of them.
-    if (titles.size === 0 && watches[0]) add(watches[0].instrument, watches[0].underlying);
+    for (const w of feed?.watches ?? []) if (w.kind === 'INDEX') add(w.instrument, w.underlying);
     return [...titles].map(([i, title]) => this.chartOf(title, i, this.todaysCandles(feed?.candles.get(i.id)), live, closed));
+  }
+  /** Every watched stock, for the picker. One in a trade is here too, so the list has no gaps. */
+  private stockCharts(live: Position[], closed: Position[]): ChartData[] {
+    const { feed } = this;
+    if (this.mode === 'REPLAY' || !feed) return [];
+    return feed.watches.filter((w) => w.kind === 'STOCK').map((w) => this.chartOf(w.underlying, w.instrument, this.todaysCandles(feed.candles.get(w.instrument.id)), live, closed));
   }
   private chartOf(title: string, i: Instrument, seen: Candle[], live: Position[], closed: Position[]): ChartData {
     const p = live.find((x) => x.instrument.symbol === i.symbol);

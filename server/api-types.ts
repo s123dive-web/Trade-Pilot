@@ -108,6 +108,8 @@ export interface AppState {
   feed: { id: number; ts: number; agent: Agent; text: string }[];
   /** Open trades first, or else the last one traded. Then every watched index. */
   charts: ChartData[];
+  /** Every watched stock, in the owner's order. Today shows one at a time. */
+  stockCharts: ChartData[];
   replay: { index: number; total: number; running: boolean; day: string | null } | null;
 }
 

@@ -115,13 +115,22 @@ describe('PAPER on live prices', () => {
     expect(p.db.journal({ mode: 'PAPER' })).toEqual([]);
   }, 30_000);
 
-  it('O9: a watchlist of stocks only still charts the first one', async () => {
-    const p = await paper({ at: '13:44' });
+  it('O9: every watched stock can be picked, in the order of the watchlist, with its own candles', async () => {
+    const p = await paper({ at: '13:44', watch: { indices: ['NIFTY'], stocks: ['MADEUP2', 'MADEUP'] } });
+    expect(p.rt.state().stockCharts).toEqual([]);
     await p.rt.switchMode('PAPER');
     await p.zerodhaLogin();
     await p.step();
-    expect(p.rt.state().charts).toMatchObject([{ symbol: 'MADEUP', levels: null }]);
-  });
+    const s = p.rt.state();
+    expect(s.charts.map((c) => c.symbol)).toEqual(['NIFTY']);
+    // MADEUP2 has no candles. It stays in the list, so it does not look forgotten.
+    expect(s.stockCharts.map((c) => [c.symbol, c.candles.length])).toEqual([['MADEUP2', 0], ['MADEUP', 17]]);
+    await p.candleCloses('13:45');
+    await vi.waitFor(() => expect(p.rt.state().open.map((o) => o.symbol)).toContain('MADEUP'), { timeout: 8000 });
+    const now = p.rt.state();
+    expect(now.charts.map((c) => c.symbol)).toContain('MADEUP');
+    expect(now.stockCharts.find((c) => c.symbol === 'MADEUP')!.levels).not.toBeNull();
+  }, 30_000);
 
   it('a candle that does not arrive in time gives no signal and shows why; the next good one clears it', async () => {
     const p = await paper({ at: '13:44' });
