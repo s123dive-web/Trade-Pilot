@@ -46,8 +46,8 @@ test('O7: seven checks, then the phrase, then a LIVE trade, a mismatch banner, a
   await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
   await expect.poll(() => p.kite.subscribed.get(111)).toBe('full');
   p.setTime('13:45');
-  p.advance(4000);
-  await expect(page.locator('.trades li.open')).toContainText('Bought 32', { timeout: 10_000 });
+  p.advance(34_000);
+  await expect(page.locator('.trades li.open')).toContainText('Bought 32', { timeout: 20_000 });
   await expect(page.getByText('Real money', { exact: true })).toBeVisible();
   await expect.poll(() => p.kite.state.orders.map((o) => `${o.order_type} ${o.status}`)).toEqual(['LIMIT COMPLETE', 'SL TRIGGER PENDING']);
   await shot(page, 'live-in-trade', true);

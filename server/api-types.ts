@@ -23,7 +23,7 @@ export type SettingErrors = Record<string, string>;
 
 export type Tone = 'info' | 'warn' | 'bad';
 export interface Condition {
-  id: 'KILL_ON' | 'DAY_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN' | 'FEED_PROBLEM' | 'NOT_COMPARED';
+  id: 'KILL_ON' | 'DAY_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN' | 'FEED_PROBLEM' | 'CLOCK_WRONG' | 'NOT_COMPARED';
   tone: Tone;
   title: string;
   /** What to do next. */
@@ -71,6 +71,7 @@ export interface ClosedPosition {
 
 export interface ChartData {
   symbol: string;
+  /** Empty until the first candles have loaded. */
   candles: { ts: number; open: number; high: number; low: number; close: number }[];
   levels: { entry: number; stop: number; target: number } | null;
   marks: { ts: number; side: Side; exit: boolean }[];
@@ -105,7 +106,10 @@ export interface AppState {
   open: OpenPosition[];
   closed: ClosedPosition[];
   feed: { id: number; ts: number; agent: Agent; text: string }[];
-  chart: ChartData | null;
+  /** Open trades first, or else the last one traded. Then every watched index. */
+  charts: ChartData[];
+  /** Every watched stock, in the owner's order. Today shows one at a time. */
+  stockCharts: ChartData[];
   replay: { index: number; total: number; running: boolean; day: string | null } | null;
 }
 

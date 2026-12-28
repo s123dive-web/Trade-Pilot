@@ -25,6 +25,11 @@ export class KiteApi {
     this.apiKey = http.apiKey;
   }
 
+  /** D51: how far this computer's clock is ahead of Kite's (below 0: behind). null when Kite has not said the time. */
+  clockOffMs(): number | null {
+    return this.http.clockOffMs();
+  }
+
   /** C3 item 4: swaps the one-time request token for today's access token. */
   async login(requestToken: string, apiSecret: string): Promise<KiteLogin> {
     const checksum = createHash('sha256').update(this.apiKey + requestToken + apiSecret).digest('hex');

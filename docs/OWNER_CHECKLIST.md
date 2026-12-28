@@ -8,7 +8,7 @@ Things only you can do. Nothing here has been tried on a real Zerodha account.
 3. [ ] In the Kite app settings, set the redirect URL to `https://YOUR-ADDRESS/kite/callback`.
 4. [ ] On the server: copy `.env.example` to `.env`, run `npm run hash-password` and `npm run make-keys`, and fill in the values. Never commit `.env`.
 5. [ ] Compare `config/charges.json` with zerodha.com/charges. It was filled in from that page on 26 Dec 2026 (D43).
-6. [ ] Compare `config/holidays.json` with the NSE and BSE lists. It covers 1 Jan to 31 Dec 2027 (D43). The exchanges sometimes add a holiday during the year: check their circulars each month, add it and restart. Fill in 2028 in December 2027.
+6. [ ] Compare `config/holidays.json` with the NSE and BSE lists. It covers 28 Dec 2026 to 31 Dec 2027 (D43). The exchanges sometimes add a holiday during the year: check their circulars each month, add it and restart. Fill in 2028 in December 2027.
 7. [ ] In Settings, add your stocks and choose the indices to watch.
 8. [ ] Restart the server after changing any file in `config/` or `.env`.
 
@@ -21,7 +21,7 @@ The build was tested only against a mock Kite server written from the docs. Tick
 4. [ ] After login you come back to Connect. It shows the last 2 characters of your user ID and an end time of 06:00 tomorrow. The address bar no longer holds a `request_token`.
 5. [ ] Live prices say "Connected" and the number of instruments matches your watchlist.
 6. [ ] Today shows a line in the feed for every 15-minute candle problem. After 09:30:05 the chart has a first candle. Compare two candles with the Kite chart: open, high, low, close.
-7. [ ] If the feed says "candle did not arrive in time", Kite publishes later than D14 assumes. Note how often it happens. Do not work around it.
+7. [ ] If the feed says "candle did not arrive in time", Kite publishes later than D14 assumes. The same goes for "was not certain in time" and "changed the ... candle after the app had used it". Note how often it happens. Do not work around it.
 8. [ ] For an index trade, compare the contract with Kite: expiry not today, strike nearest to the index, quantity a multiple of the lot size.
 9. [ ] For a closed trade, compare the charges with Zerodha's brokerage calculator for the same prices and quantity.
 10. [ ] Press the kill switch with a PAPER trade open. The trade closes and new ones are blocked. Turn it off again.

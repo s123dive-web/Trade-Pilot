@@ -9,7 +9,7 @@ const seconds = (ms: number) => (ms / 1000) as UTCTimestamp;
 const UP = '#53c556';
 const DOWN = '#eb6263';
 
-export function CandleChart({ data }: { data: ChartData }) {
+export function CandleChart({ data, small }: { data: ChartData; small: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const made = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'>; marks: ISeriesMarkersPluginApi<Time>; lines: IPriceLine[] } | null>(null);
 
@@ -71,7 +71,7 @@ export function CandleChart({ data }: { data: ChartData }) {
 
   return (
     <>
-      <div className="chart" ref={box} role="img" aria-label={`15-minute candles of ${data.symbol}${data.levels ? ' with entry, stop and target lines' : ''}`} />
+      <div className={small ? 'chart small' : 'chart'} ref={box} role="img" aria-label={`15-minute candles of ${data.symbol}${data.levels ? ' with entry, stop and target lines' : ''}`} />
       {data.marks.length > 0 && <small>Arrow: entry. Dot: exit. Filled candles closed lower.</small>}
     </>
   );

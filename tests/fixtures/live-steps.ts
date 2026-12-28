@@ -19,9 +19,7 @@ export const start = async (o: Parameters<typeof liveServer>[0] = {}): Promise<L
 };
 /** The 13:30 candle closes with a LONG signal. */
 export const signal = async (s: Live) => {
-  s.setTime('13:45');
-  s.advance(5000);
-  await s.step();
+  await s.candleCloses('13:45');
 };
 /** In a trade: 32 bought, stop-loss order resting at the broker. */
 export const inTrade = async (o: Parameters<typeof liveServer>[0] = {}): Promise<Live> => {

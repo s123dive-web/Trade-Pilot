@@ -47,6 +47,40 @@ const NUMBER = /\d[\d,]*(?:\.\d+)?/g;
 const FORBIDDEN =
   /\b(guarantee\w*|will (?:likely |probably )?(?:rise|fall|go|make|earn|profit|recover|gain|win|continue)|going to|expect\w*|likely|probabl[ey]|should|recommend\w*|consider|promis\w*|sure to|tomorrow|next (?:trade|week|month|session|day)|easy money|risk-free)\b/i;
 
+const LOST = String.raw`loss(?:es)?|lost|losing|negative`;
+const WON = String.raw`profits?|profitable|gain(?:s|ed)?|earn(?:ed|ings)?|won|wins?|winning|winners?|positive|made (?:money|₹|\d)`;
+const has = (words: string, text: string): boolean => new RegExp(String.raw`(?<![\w-])(?:${words})(?![a-z])`, 'i').test(text);
+
+/** D53: null when what the text says about winning and losing fits the results that were sent. */
+function wrongResult(text: string, sent: unknown): string | null {
+  const s = (sent ?? {}) as { entries?: Record<string, unknown>[] } & Record<string, unknown>;
+  const rows = (s.entries ?? [s]).filter((r) => typeof r['result_after_charges'] === 'number');
+  if (rows.length === 0) return null;
+  const nets = rows.map((r) => r['result_after_charges'] as number);
+  const wrong = 'it did not fit the real result';
+  // "stop-loss" and "loss limit" are names, and "0 lost" or "no winners" says that there were none.
+  const plain = text.replace(/stop[- ]loss(?:es)?|loss limit/gi, 'limit').replace(new RegExp(String.raw`\b(?:0|no|none|zero)\s+(?:trades?\s+)?(?:${LOST}|${WON})\b`, 'gi'), '');
+  if (!nets.some((n) => n > 0) && has(WON, plain)) return wrong;
+  if (!nets.some((n) => n < 0) && has(LOST, plain)) return wrong;
+
+  const total = Math.round(nets.reduce((n, v) => n + v, 0) * 100) / 100;
+  const amounts = [total, ...rows.flatMap((r) => [r['result_after_charges'], r['result_before_charges']])].filter((v): v is number => typeof v === 'number' && v !== 0);
+  // One claim at a time: "one made 500 and one lost 300" holds two.
+  for (const claim of plain.split(/[.,;:]\s|\b(?:and|but|while|whereas|after|before)\b/i)) {
+    const [win, lose] = [has(WON, claim), has(LOST, claim)];
+    if (/\b(?:day|overall|total|net)\b/i.test(claim) && ((total < 0 && win && !lose) || (total > 0 && lose && !win))) return wrong;
+    for (const m of claim.matchAll(NUMBER)) {
+      const n = Number(m[0].replaceAll(',', ''));
+      const decimals = m[0].split('.')[1]?.length ?? 0;
+      const signs = new Set(amounts.filter((a) => Number(Math.abs(a).toFixed(decimals)) === n).map(Math.sign));
+      if (signs.size !== 1) continue;
+      const minus = /[-−]\s?(?:₹|Rs\.?\s?)?$/.test(claim.slice(0, m.index));
+      if (signs.has(-1) ? !minus && (win || !lose) : minus || (lose && !win)) return wrong;
+    }
+  }
+  return null;
+}
+
 /** D19: null when the text may be shown, else why not. */
 export function problemWith(text: string, sent: unknown, limit: { chars?: number; words?: number }): string | null {
   if (text === '') return 'it was empty';
@@ -61,7 +95,7 @@ export function problemWith(text: string, sent: unknown, limit: { chars?: number
     // A shorter version of a real number is fine: 1524.07 may be written as 1524.
     if (!known.some((k) => k === Number(clean) || Number(k.toFixed(decimals)) === Number(clean))) return `it had a number that is not in the journal (${raw})`;
   }
-  return null;
+  return wrongResult(text, sent);
 }
 
 export interface DaySummary {

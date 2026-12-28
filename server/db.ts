@@ -1,7 +1,7 @@
 // SQLite storage. The only file that uses node:sqlite.
 // DatabaseSync is the older name of Database. It exists on both Node 24 and 26.
 import { DatabaseSync } from 'node:sqlite';
-import type { Mode } from '../core/types.ts';
+import type { Candle, Mode } from '../core/types.ts';
 import type { BrokerOrder } from '../brokers/types.ts';
 import type { SimBookStore } from '../brokers/sim.ts';
 import { isLive } from '../engine/position.ts';
@@ -18,9 +18,32 @@ CREATE TABLE IF NOT EXISTS orders (seq INTEGER PRIMARY KEY, tag TEXT NOT NULL UN
 CREATE INDEX IF NOT EXISTS orders_position ON orders (position_id);
 CREATE TABLE IF NOT EXISTS sim_orders (mode TEXT NOT NULL, id TEXT NOT NULL, doc TEXT NOT NULL, PRIMARY KEY (mode, id)) STRICT;
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS candles (name TEXT NOT NULL, ts INTEGER NOT NULL, open INTEGER NOT NULL, high INTEGER NOT NULL, low INTEGER NOT NULL, close INTEGER NOT NULL, volume INTEGER NOT NULL, PRIMARY KEY (name, ts)) STRICT;
+CREATE TABLE IF NOT EXISTS marks (position_id TEXT NOT NULL, ts INTEGER NOT NULL, last INTEGER NOT NULL, quote_ts INTEGER NOT NULL, gross INTEGER NOT NULL, net INTEGER NOT NULL, PRIMARY KEY (position_id, ts)) STRICT;
+CREATE TABLE IF NOT EXISTS gaps (id INTEGER PRIMARY KEY, mode TEXT NOT NULL, kind TEXT NOT NULL, from_ts INTEGER NOT NULL, to_ts INTEGER NOT NULL) STRICT;
 `;
 
+/** The result of an open trade at one moment, as if it were closed at the last price. */
+export interface Mark {
+  positionId: string;
+  ts: number;
+  last: number;
+  /** When that last price arrived. */
+  quoteTs: number;
+  gross: number;
+  net: number;
+}
+/** A time when nothing was checked and no open trade was watched (D54). */
+export interface Gap {
+  mode: Mode;
+  kind: 'ASLEEP' | 'STOPPED';
+  from: number;
+  to: number;
+}
+
 type Doc = { doc: string };
+/** Whole numbers only reach an INTEGER column. */
+const int = (n: number): bigint => BigInt(Math.round(n));
 const parse = <T>(rows: unknown[]): T[] => (rows as Doc[]).map((r) => JSON.parse(r.doc) as T);
 
 export interface JournalFilter {
@@ -121,6 +144,44 @@ export class Db implements Store, SimBookStore {
   }
   saveSimOrder(mode: Mode, o: BrokerOrder): void {
     this.db.prepare('INSERT INTO sim_orders (mode, id, doc) VALUES (?, ?, ?) ON CONFLICT (mode, id) DO UPDATE SET doc = excluded.doc').run(mode, o.id, JSON.stringify(o));
+  }
+
+  // ---- records for judging afterwards (D54). Trading code never reads them. ----
+
+  /** Keeps the first version of a candle: the one the app used. */
+  saveCandles(name: string, list: Candle[]): void {
+    const add = this.db.prepare('INSERT OR IGNORE INTO candles (name, ts, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    this.db.exec('BEGIN');
+    try {
+      for (const c of list) add.run(name, int(c.ts), int(c.open), int(c.high), int(c.low), int(c.close), int(c.volume));
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+  lastCandle(name: string): number | null {
+    return (this.db.prepare('SELECT max(ts) AS ts FROM candles WHERE name = ?').get(name) as { ts: number | null }).ts;
+  }
+  /** Oldest first. */
+  candles(name: string): Candle[] {
+    return this.db.prepare('SELECT ts, open, high, low, close, volume FROM candles WHERE name = ? ORDER BY ts').all(name) as unknown as Candle[];
+  }
+  addMark(m: Mark): void {
+    this.db
+      .prepare('INSERT OR REPLACE INTO marks (position_id, ts, last, quote_ts, gross, net) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(m.positionId, int(m.ts), int(m.last), int(m.quoteTs), int(m.gross), int(m.net));
+  }
+  /** Oldest first. */
+  marks(positionId: string): Mark[] {
+    return this.db.prepare('SELECT position_id AS positionId, ts, last, quote_ts AS quoteTs, gross, net FROM marks WHERE position_id = ? ORDER BY ts').all(positionId) as unknown as Mark[];
+  }
+  addGap(g: Gap): void {
+    this.db.prepare('INSERT INTO gaps (mode, kind, from_ts, to_ts) VALUES (?, ?, ?, ?)').run(g.mode, g.kind, int(g.from), int(g.to));
+  }
+  /** Oldest first. */
+  gaps(): Gap[] {
+    return this.db.prepare('SELECT mode, kind, from_ts AS "from", to_ts AS "to" FROM gaps ORDER BY id').all() as unknown as Gap[];
   }
 
   /** Clears the last REPLAY run. Only made-up sample data is ever deleted. */

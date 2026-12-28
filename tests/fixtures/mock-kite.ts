@@ -18,6 +18,7 @@ export const LISTS: Record<string, string[]> = {
     '260105,1016,NIFTY BANK,NIFTY BANK,0,,0,0,0,EQ,INDICES,NSE',
     '111,1,MADEUP,"MADE UP, LTD",0,,0,0.05,1,EQ,NSE,NSE',
     '222,2,NOTICK,NO TICK LTD,0,,0,0,1,EQ,NSE,NSE',
+    '333,3,MADEUP2,"MADE UP TWO",0,,0,0.05,1,EQ,NSE,NSE',
   ],
   BSE: ['265,1,SENSEX,SENSEX,0,,0,0,0,EQ,INDICES,BSE'],
   NFO: [
@@ -26,6 +27,7 @@ export const LISTS: Record<string, string[]> = {
       option(600 + i, `NIFTY26D29${k}CE`, 'NIFTY', '2026-12-29', k, 65, 'CE', 'NFO'),
       option(700 + i, `NIFTY26D29${k}PE`, 'NIFTY', '2026-12-29', k, 65, 'PE', 'NFO'),
     ]),
+    option(901, 'BANKNIFTY26D2951000CE', 'BANKNIFTY', '2026-12-29', 51000, 30, 'CE', 'NFO'),
   ],
   BFO: [option(801, 'SENSEX26D2480000CE', 'SENSEX', '2026-12-24', 80000, 20, 'CE', 'BFO')],
 };
@@ -42,6 +44,13 @@ export function packet(t: { token: number; ltp: number; bid?: number; ask?: numb
     b.writeInt32BE(500, 124);
     b.writeInt32BE(t.ask ?? 0, 128);
   }
+  return b;
+}
+/** A 44-byte "quote" packet: a last price, but no bid and ask. */
+function shortPacket(token: number): Buffer {
+  const b = Buffer.alloc(44);
+  b.writeUInt32BE(token, 0);
+  b.writeInt32BE(15000, 4);
   return b;
 }
 export function frame(packets: Buffer[]): Buffer {
@@ -80,6 +89,12 @@ export async function mockKite() {
     /** Where Zerodha sends the browser after login. */
     redirect: '',
     acceptSockets: true,
+    /** How far Kite's clock is from the app's. */
+    clockAhead: 0,
+    /** Changes what a historical request answers. */
+    editCandles: (list: Candle[]) => list,
+    /** The first message about a new instrument has no bid and ask. */
+    shortFirst: false,
     now: () => Date.now(),
     orders: [] as MockOrder[],
     margin: 1_000_000,
@@ -196,6 +211,7 @@ export async function mockKite() {
     void (async () => {
       const url = new URL(req.url!, 'http://mock');
       requests.push({ method: req.method!, path: url.pathname });
+      res.setHeader('Date', new Date(state.now() + state.clockAhead).toUTCString());
       if (url.pathname === '/connect/login') {
         const to = new URL(state.redirect);
         for (const [k, v] of new URLSearchParams(url.searchParams.get('redirect_params') ?? '')) to.searchParams.set(k, v);
@@ -230,7 +246,8 @@ export async function mockKite() {
       if (history) {
         if (state.trouble) return no(res, state.trouble.status, state.trouble.error_type, 'Made-up trouble');
         const candles = (state.candles.get(Number(history[1])) ?? []).filter((c) => c.ts <= state.now());
-        return send(res, 200, { status: 'success', data: { candles: candles.map((c) => [`${istDate(c.ts)}T${istTime(c.ts)}:00+0530`, c.open / 100, c.high / 100, c.low / 100, c.close / 100, c.volume]) } });
+        const shown = state.editCandles(candles);
+        return send(res, 200, { status: 'success', data: { candles: shown.map((c) => [`${istDate(c.ts)}T${istTime(c.ts)}:00+0530`, c.open / 100, c.high / 100, c.low / 100, c.close / 100, c.volume]) } });
       }
       const list = /^\/instruments\/(\w+)$/.exec(url.pathname);
       if (list && state.lists[list[1]!]) {
@@ -250,7 +267,10 @@ export async function mockKite() {
       const beat = setInterval(() => !state.mute && ws.send(Buffer.alloc(1)), 1000);
       ws.on('message', (m) => {
         const { a, v } = JSON.parse(String(m)) as { a: string; v: never };
-        if (a === 'subscribe') for (const t of v as number[]) subscribed.set(t, 'quote');
+        if (a === 'subscribe') for (const t of v as number[]) {
+          subscribed.set(t, 'quote');
+          if (state.shortFirst && t >= 600) ws.send(frame([shortPacket(t)]));
+        }
         if (a === 'mode') for (const t of (v as [string, number[]])[1]) subscribed.set(t, (v as [string, number[]])[0]);
       });
       ws.on('close', () => {
