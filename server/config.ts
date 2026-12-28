@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { ChargesFile } from '../core/costs.ts';
 import { toPaise } from '../core/money.ts';
 import { fromIst, type HolidayFile } from '../core/time.ts';
-import type { Candle, ExecutionConfig, GateConfig, Limits, SignalConfig } from '../core/types.ts';
+import type { Candle, ExecutionConfig, GateConfig, Limits, PaperTests, SignalConfig } from '../core/types.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const readJson = (file: string): unknown => JSON.parse(readFileSync(join(ROOT, file), 'utf8'));
@@ -15,6 +15,7 @@ export interface StrategyFile {
   gates: GateConfig;
   execution: ExecutionConfig;
   paper_limits: Limits;
+  paper_tests: PaperTests;
 }
 export const loadStrategy = (): StrategyFile => readJson('config/strategy.json') as StrategyFile;
 /** The owner's second set of strategy values (D55). null when the file is missing or broken: the default set still works. */

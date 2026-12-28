@@ -136,7 +136,8 @@ describe('D55 two sets of strategy values', () => {
     // S6: values sent along with a set's name are ignored.
     expect((await use({ use: 'tuned', values: { signal: { ema_fast: 2 } } })).statusCode).toBe(200);
     expect(rt.getSettings()).toEqual({ ...before, signal: sets.tuned.signal, paper: { ...before.paper, ...sets.tuned.paper } });
-    expect(await get('/api/settings')).toEqual(rt.getSettings());
+    expect(await get('/api/settings')).toEqual(rt.settingsPage());
+    expect(rt.settingsPage()).toMatchObject(rt.getSettings());
     expect(JSON.stringify(await get('/api/state'))).toContain('The owner switched to the tuned strategy values');
     expect((await use({ use: 'default' })).statusCode).toBe(200);
     expect(rt.getSettings()).toEqual(before);

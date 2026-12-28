@@ -91,6 +91,9 @@ export async function mockKite() {
     acceptSockets: true,
     /** How far Kite's clock is from the app's. */
     clockAhead: 0,
+    /** What a quote says about a stock, in rupees. Made-up and far from every price, so G11 passes unless a test sets others. */
+    circuit: (_id: string): Record<string, unknown> | null => ({ upper_circuit_limit: 100_000, lower_circuit_limit: 1 }),
+    quoteTrouble: null as null | { status: number; error_type: string },
     /** Changes what a historical request answers. */
     editCandles: (list: Candle[]) => list,
     /** The first message about a new instrument has no bid and ask. */
@@ -248,6 +251,15 @@ export async function mockKite() {
         const candles = (state.candles.get(Number(history[1])) ?? []).filter((c) => c.ts <= state.now());
         const shown = state.editCandles(candles);
         return send(res, 200, { status: 'success', data: { candles: shown.map((c) => [`${istDate(c.ts)}T${istTime(c.ts)}:00+0530`, c.open / 100, c.high / 100, c.low / 100, c.close / 100, c.volume]) } });
+      }
+      if (url.pathname === '/quote') {
+        if (state.quoteTrouble) return no(res, state.quoteTrouble.status, state.quoteTrouble.error_type, 'Made-up trouble');
+        // A name Kite has nothing about is left out of the answer.
+        const rows = url.searchParams.getAll('i').filter((id) => listed().has(id)).flatMap((id) => {
+          const row = state.circuit(id);
+          return row ? [[id, { instrument_token: 0, last_price: 1, ...row }]] : [];
+        });
+        return send(res, 200, { status: 'success', data: Object.fromEntries(rows) });
       }
       const list = /^\/instruments\/(\w+)$/.exec(url.pathname);
       if (list && state.lists[list[1]!]) {

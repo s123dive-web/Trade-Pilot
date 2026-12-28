@@ -1,5 +1,5 @@
 // What the settings are called, on the Settings screen and in Activity.
-import type { Limits, SignalConfig } from './types.ts';
+import type { Limits, PaperTests, SignalConfig } from './types.ts';
 
 export const LIMITS: [Exclude<keyof Limits, 'max_weekly_loss_pct' | 'max_total_loss_pct'>, string][] = [
   ['capital_rupees', 'Capital (₹)'],
@@ -31,9 +31,15 @@ export const SIGNAL: [Exclude<keyof SignalConfig, 'square_off'>, string][] = [
   ['entry_from', 'First entry (IST)'],
   ['entry_to', 'Last entry (IST)'],
 ];
+export const TESTS: [keyof PaperTests, string][] = [
+  ['pause_on', 'Midday pause'],
+  ['pause_from', 'Pause from (IST)'],
+  ['pause_to', 'Pause until (IST)'],
+  ['vwap_exit_on', 'VWAP exit for stocks'],
+];
 
 type Values = Record<string, unknown>;
-const show = (v: unknown): string => (v === null || v === undefined || v === '' ? 'empty' : typeof v === 'number' ? v.toLocaleString('en-IN') : String(v));
+const show = (v: unknown): string => (v === null || v === undefined || v === '' ? 'empty' : typeof v === 'boolean' ? (v ? 'on' : 'off') : typeof v === 'number' ? v.toLocaleString('en-IN') : String(v));
 
 /** "Trades per day 4 to 6", one for each value that differs. */
 export function changes(names: [string, string][], before: object, after: object): string[] {

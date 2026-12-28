@@ -40,6 +40,10 @@ export class ReplayMarket implements MarketData {
   options(): Instrument[] {
     return [];
   }
+  /** G11 is not checked in REPLAY. */
+  async circuit(): Promise<null> {
+    return null;
+  }
 }
 
 export class ReplayDriver {

@@ -32,7 +32,9 @@ export async function testServer(o: { env?: Record<string, string>; db?: Db } & 
   };
   const close = async (): Promise<void> => {
     await rt.stop();
-    await app.close();
+    // A page that is still open can connect again while the server stops, and Fastify would wait for it.
+    const cut = setInterval(() => app.server.closeAllConnections(), 100);
+    await app.close().finally(() => clearInterval(cut));
   };
   return { rt, app, db, routes, login, listen, close };
 }

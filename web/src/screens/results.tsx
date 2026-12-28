@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
+import { howSureText, type HowSure } from '../../../core/how-sure.ts';
+import { formatRupees } from '../../../core/money.ts';
+import { markWords } from '../../../core/paper-tests.ts';
 import { EXIT_WORDS } from '../../../core/reasons.ts';
 import type { Part } from '../../../core/results.ts';
 import type { Mode } from '../../../core/types.ts';
-import type { ResultsPage } from '../../../server/api-types.ts';
+import type { ModeResults, ResultsPage, Sure } from '../../../server/api-types.ts';
 import { api, useApi } from '../api.ts';
 import { Curve } from '../curve.tsx';
 import { Card, Empty, Failed, Loading, Money } from '../ui.tsx';
@@ -42,7 +45,7 @@ export function ResultsScreen({ version, mode }: { version: number; mode: Mode }
   );
 }
 
-function Figures({ r, name, label }: { r: ResultsPage['paper']; name: string; label: string }) {
+function Figures({ r, name, label }: { r: ModeResults & { sure?: Sure }; name: string; label: string }) {
   if (r.trades === 0) {
     return (
       <Card title={name} note={label}>
@@ -66,13 +69,37 @@ function Figures({ r, name, label }: { r: ResultsPage['paper']; name: string; la
           <div><dt>Gross, before charges</dt><dd><Money paise={r.gross} signed /></dd></div>
         </dl>
       </Card>
+      {r.sure && (
+        <Card title="How sure is this?" note={label}>
+          <SureLine title="All trades" h={r.sure.all} />
+          <SureLine title="Option trades" h={r.sure.options} />
+          <SureLine title="Stock trades" h={r.sure.stocks} />
+          <small>A rough guide: it treats every trade as alike.</small>
+        </Card>
+      )}
       <Card title="Where it came from" note={label}>
         <Split title="By instrument" parts={r.splits.underlying} />
         <Split title="Stocks and options" parts={r.splits.kind} words={KINDS} />
         <Split title="By how the trade ended" parts={r.splits.reason} words={ENDS} />
+        {r.splits.test && (
+          <>
+            <Split title="By test" parts={r.splits.test} words={Object.fromEntries(r.splits.test.map((p) => [p.name, markWords(p.name)]))} />
+            <small>Days with a test and days without are different days, so a difference can be luck.</small>
+          </>
+        )}
         <small>Net of charges, the largest loss first. A few trades are too few to judge anything by.</small>
       </Card>
     </>
+  );
+}
+
+/** O12: never shown for REPLAY. */
+function SureLine({ title, h }: { title: string; h: HowSure | null }) {
+  return (
+    <section>
+      <h3>{title}</h3>
+      <p>{h && `Average ${formatRupees(h.mean)} a trade over ${h.n} closed trades. `}{howSureText(h)}</p>
+    </section>
   );
 }
 

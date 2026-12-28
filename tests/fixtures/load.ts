@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { Candle, ExecutionConfig, GateConfig, Limits, SignalConfig } from '../../core/types.ts';
+import type { Candle, ExecutionConfig, GateConfig, Limits, PaperTests, SignalConfig } from '../../core/types.ts';
 import type { ChargesFile } from '../../core/costs.ts';
 import { toPaise } from '../../core/money.ts';
 import { fromIst, type HolidayFile } from '../../core/time.ts';
@@ -9,6 +9,7 @@ export const strategy = JSON.parse(readFileSync('config/strategy.json', 'utf8'))
   gates: GateConfig;
   execution: ExecutionConfig;
   paper_limits: Limits;
+  paper_tests: PaperTests;
 };
 export const fixtureRates = JSON.parse(readFileSync('config/charges.replay-fixture.json', 'utf8')) as ChargesFile;
 export const ownerRates = JSON.parse(readFileSync('config/charges.json', 'utf8')) as ChargesFile;

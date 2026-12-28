@@ -19,6 +19,7 @@ If two instructions clash, or something needed is missing, STOP and ask. Do not 
 - S8 Nothing states or implies expected profit. Replay is labelled "made-up sample data"; PAPER is labelled "paper results, not real".
 - S9 Postbacks need a valid checksum.
 - S10 Live order code is reachable from exactly one function, guarded by the live gate (O7).
+- S11 A PAPER test never changes a REPLAY or LIVE trade.
 - AI never decides, sizes, places or changes a trade, and never changes a limit.
 - Option contracts are bought to open, never sold to open. No position is carried overnight.
 
@@ -54,4 +55,4 @@ Safety comes first: the typed LIVE phrase (L7) and the question before the kill 
 
 ## Commands
 - `npm run verify` runs typecheck, lint, unit tests, end-to-end tests at 360×800 and the secret scan. It must pass before a commit.
-- Work goes phase by phase (P0 to P7 in the spec). Stop after the phase the owner asked for.
+- Work goes phase by phase (P0 to P12 in the spec). Stop after the phase the owner asked for.

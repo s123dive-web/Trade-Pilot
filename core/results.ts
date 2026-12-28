@@ -10,6 +10,8 @@ export interface SplitTrade extends ClosedTrade {
   underlying: string;
   kind: 'STOCK' | 'OPTION';
   reason: string;
+  /** The PAPER test it was opened under (O13). */
+  test?: string | undefined;
 }
 /** One line of a split: the trades that share something. */
 export interface Part {
@@ -22,7 +24,10 @@ export interface Splits {
   underlying: Part[];
   kind: Part[];
   reason: Part[];
+  /** Only when a trade was opened under a PAPER test. */
+  test?: Part[];
 }
+export const NO_TEST = 'No test';
 export interface Results {
   trades: number;
   sessions: number;
@@ -43,17 +48,21 @@ export interface Results {
   curve: { ts: number; net: number }[];
 }
 
-/** The same trades three times, each time grouped another way. The largest loss comes first. */
+/** The same trades several times, each time grouped another way. The largest loss comes first. */
 export function splits(trades: SplitTrade[]): Splits {
-  const by = (key: 'underlying' | 'kind' | 'reason'): Part[] => {
+  const by = (nameOf: (t: SplitTrade) => string): Part[] => {
     const parts = new Map<string, Part>();
     for (const t of trades) {
-      const p = parts.get(t[key]) ?? { name: t[key], trades: 0, wins: 0, net: 0 };
-      parts.set(t[key], { ...p, trades: p.trades + 1, wins: p.wins + (t.net > 0 ? 1 : 0), net: p.net + t.net });
+      const name = nameOf(t);
+      const p = parts.get(name) ?? { name, trades: 0, wins: 0, net: 0 };
+      parts.set(name, { ...p, trades: p.trades + 1, wins: p.wins + (t.net > 0 ? 1 : 0), net: p.net + t.net });
     }
     return [...parts.values()].sort((a, b) => a.net - b.net || a.name.localeCompare(b.name));
   };
-  return { underlying: by('underlying'), kind: by('kind'), reason: by('reason') };
+  return {
+    underlying: by((t) => t.underlying), kind: by((t) => t.kind), reason: by((t) => t.reason),
+    ...(trades.some((t) => t.test) ? { test: by((t) => t.test ?? NO_TEST) } : {}),
+  };
 }
 
 export function summarise(trades: ClosedTrade[]): Results {

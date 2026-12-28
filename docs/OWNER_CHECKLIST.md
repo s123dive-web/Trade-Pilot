@@ -28,6 +28,7 @@ The build was tested only against a mock Kite server written from the docs. Tick
 11. [ ] At 15:10 nothing is open. In the Kite app, your order book has **no** order from TradePilot.
 12. [ ] After 06:00 the next day, Connect asks for a new login.
 13. [ ] On Connect, press "Check the server address". It matches the static IP of your server (needed only for LIVE).
+14. [ ] When a stock trade opens, Activity shows "Circuit limits today" for it. Compare both with the Kite app (G11). If a stock without a fixed limit is skipped at G11 every time, write that down.
 
 ## AI explainer (optional)
 Tested only with a stand-in for the AI, never with a real key.
@@ -39,7 +40,7 @@ Tested only with a stand-in for the AI, never with a real key.
 ## Before LIVE
 LIVE places real orders and can lose real money. It was tested only against a mock Kite server, never with a real order. It is off until you do every step.
 
-1. [ ] Finish the PAPER list above. Let PAPER run until it has 10 days with a closed trade, 30 closed trades and a profit after charges, all with the entry rules, stop-loss and target you will use in LIVE (L4, D56). Trades from before 28 Dec 2026 do not count. Then open Results and look at PAPER.
+1. [ ] Finish the PAPER list above. Let PAPER run until it has 10 days with a closed trade, 30 closed trades and a profit after charges, all with the entry rules, stop-loss and target you will use in LIVE (L4, D56). Trades made under a PAPER test do not count, and no test may be on (O13). Trades from before 28 Dec 2026 do not count. Then open Results and look at PAPER.
 2. [ ] In the Kite app settings, register the static IP of your server. Zerodha refuses orders from any other address.
 3. [ ] In the Kite app settings, set the postback URL to `https://YOUR-ADDRESS/kite/postback`.
 4. [ ] On Connect, enter your static IP.

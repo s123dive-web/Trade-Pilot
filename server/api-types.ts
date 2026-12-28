@@ -1,8 +1,10 @@
 // The shapes the browser receives. No secrets, tokens or account IDs (S2).
 import type { GateId } from '../core/gates.ts';
 import type { LiveCheck } from '../core/live-gate.ts';
+import type { HowSure } from '../core/how-sure.ts';
+import type { LimitsInRupees } from '../core/limits-in-rupees.ts';
 import type { Results, Splits } from '../core/results.ts';
-import type { Direction, Limits, Mode, Side, SignalConfig } from '../core/types.ts';
+import type { Direction, Limits, Mode, PaperTests, Side, SignalConfig } from '../core/types.ts';
 import type { Agent, AgentState, JournalRow, PositionState } from '../engine/types.ts';
 
 export type { Agent, AgentState, GateId, JournalRow, Results };
@@ -17,8 +19,14 @@ export interface Settings {
   signal: Omit<SignalConfig, 'square_off'>;
   /** D59: tuned values until their last entry, then default values once the morning's trades have closed. `signal` and the PAPER option limits then hold what is in use right now. */
   strategy: { switchDaily: boolean };
+  /** O13. Missing in settings saved before 29 Dec 2026, which means both off. */
+  tests: PaperTests;
   ai: { enabled: boolean; model: string };
   server: { static_ip: string };
+}
+/** The settings with what the limits mean in rupees (O11). live is null while a LIVE limit is empty. */
+export interface SettingsPage extends Settings {
+  inRupees: { paper: LimitsInRupees; live: LimitsInRupees | null };
 }
 /** What one button in Settings changes together (D55). LIVE limits and all other PAPER limits stay as they are. */
 export interface StrategyValues {
@@ -141,10 +149,17 @@ export interface AiInfo {
   models: { id: string; name: string }[];
   problem: string | null;
 }
+export type ModeResults = Results & { splits: Splits };
+/** O12. Never for REPLAY. */
+export interface Sure {
+  all: HowSure | null;
+  options: HowSure | null;
+  stocks: HowSure | null;
+}
 export interface ResultsPage {
-  paper: Results & { splits: Splits };
-  live: Results & { splits: Splits };
-  replay: Results & { splits: Splits };
+  paper: ModeResults & { sure: Sure };
+  live: ModeResults & { sure: Sure };
+  replay: ModeResults;
 }
 
 export interface FileStatus {

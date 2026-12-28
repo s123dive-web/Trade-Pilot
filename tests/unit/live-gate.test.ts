@@ -26,7 +26,7 @@ const live = async (o: Parameters<typeof liveServer>[0] = {}) => {
 
 const NOW = fromIst('2026-12-22', '10:00');
 const GOOD: LiveGateInput = {
-  now: NOW, enabled: true, charges: { missing: [], verifiedOn: '2026-12-01' }, limits: LIVE_LIMITS, paper: { sessions: 10, trades: 30, net: 1, others: 0, seen: true, switching: false },
+  now: NOW, enabled: true, charges: { missing: [], verifiedOn: '2026-12-01' }, limits: LIVE_LIMITS, paper: { sessions: 10, trades: 30, net: 1, others: 0, seen: true, switching: false, testing: false },
   staticIp: { recorded: STATIC_IP, check: { ip: STATIC_IP, ts: NOW - 1000 } }, loggedIn: true, phraseAt: NOW - 1000,
 };
 const failing = (over: Partial<LiveGateInput>) => liveChecks({ ...GOOD, ...over }).filter((c) => !c.pass).map((c) => c.id);
@@ -222,7 +222,7 @@ describe('S10: one door to real orders', () => {
   const buy: OrderRequest = { tag: 'TPabc', instrument: STOCK, side: 'BUY', qty: 5, type: 'LIMIT', product: 'MIS', validity: 'DAY', limitPaise: 150000 };
   it('with any one item missing, an opening order never leaves the server', async () => {
     const holes: Record<LiveCheckId, Partial<LiveGateInput>> = {
-      L1: { enabled: false }, L2: { charges: { missing: ['x'], verifiedOn: null } }, L3: { limits: { ...LIVE_LIMITS, capital_rupees: null } }, L4: { paper: { sessions: 0, trades: 0, net: 0, others: 0, seen: false, switching: false } },
+      L1: { enabled: false }, L2: { charges: { missing: ['x'], verifiedOn: null } }, L3: { limits: { ...LIVE_LIMITS, capital_rupees: null } }, L4: { paper: { sessions: 0, trades: 0, net: 0, others: 0, seen: false, switching: false, testing: false } },
       L5: { staticIp: { recorded: '', check: null } }, L6: { loggedIn: false }, L7: { phraseAt: null },
     };
     for (const [id, over] of Object.entries(holes)) {

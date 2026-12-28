@@ -45,7 +45,7 @@ describe('PAPER on live prices', () => {
     // The proof: only logins and reads.
     expect(p.kite.writes()).toEqual([]);
     expect(new Set(p.kite.requests.map((r) => `${r.method} ${r.path.replace(/\d+/, 'N')}`))).toEqual(
-      new Set(['GET /connect/login', 'POST /session/token', 'GET /instruments/NSE', 'GET /instruments/historical/N/15minute']),
+      new Set(['GET /connect/login', 'POST /session/token', 'GET /instruments/NSE', 'GET /instruments/historical/N/15minute', 'GET /quote']),
     );
     // S7 on everything this session logged.
     spy.mockRestore();

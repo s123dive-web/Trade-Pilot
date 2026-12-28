@@ -161,16 +161,16 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
   app.get('/api/live', async () => rt.liveInfo());
   app.get('/api/connect', async () => rt.connect());
   app.get('/api/ai', async () => rt.aiInfo());
-  app.get('/api/settings', async () => rt.getSettings());
+  app.get('/api/settings', async () => rt.settingsPage());
   app.put('/api/settings', async (req, reply) => {
     const r = rt.changeSetting(String(field(req.body, 'section')), field(req.body, 'values'));
-    return reply.code(Object.keys(r.errors).length > 0 ? 400 : 200).send(r);
+    return reply.code(Object.keys(r.errors).length > 0 ? 400 : 200).send({ ...r, settings: rt.settingsPage() });
   });
 
   app.get('/api/settings/strategy', async () => rt.strategySets);
   app.post('/api/settings/strategy', async (req, reply) => {
     const r = rt.changeStrategy(field(req.body, 'use'), field(req.body, 'values'));
-    return reply.code(Object.keys(r.errors).length > 0 ? 400 : 200).send(r);
+    return reply.code(Object.keys(r.errors).length > 0 ? 400 : 200).send({ ...r, settings: rt.settingsPage() });
   });
 
   // S9: outside /api because Kite has no session here. The checksum is the only key, and the body is read as raw text (Kite Connect v3 docs).

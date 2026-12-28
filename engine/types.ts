@@ -1,7 +1,7 @@
 import type { ChargesFile } from '../core/costs.ts';
 import type { GateId, GateResult } from '../core/gates.ts';
 import type { DayStatus } from '../core/time.ts';
-import type { Direction, ExecutionConfig, GateConfig, Instrument, Limits, Mode, Quote, Side, SignalConfig } from '../core/types.ts';
+import type { CircuitLimits, Direction, ExecutionConfig, GateConfig, Instrument, Limits, Mode, PaperTests, Quote, Side, SignalConfig } from '../core/types.ts';
 import type { OrderStatus, OrderType } from '../brokers/types.ts';
 
 export const AGENTS = ['SCANNER', 'RISK', 'SIZER', 'EXECUTOR', 'LOGGER', 'EQUITY', 'EXPLAINER'] as const;
@@ -15,7 +15,7 @@ export interface AgentStatus {
 
 /** UNRESOLVED: LIVE only. The broker closed it on an earlier day and the price is not known here, so it has no result. */
 export type PositionState = 'ENTRY_PENDING' | 'OPEN' | 'EXITING' | 'CLOSED' | 'NOT_FILLED' | 'UNRESOLVED';
-export type ExitReason = 'STOP' | 'TARGET' | 'OPPOSITE_SIGNAL' | 'TIME' | 'DAILY_LOSS' | 'LOSS_LIMIT' | 'KILL' | 'NO_STOP_ORDER' | 'OUTSIDE';
+export type ExitReason = 'STOP' | 'TARGET' | 'OPPOSITE_SIGNAL' | 'VWAP' | 'TIME' | 'DAILY_LOSS' | 'LOSS_LIMIT' | 'KILL' | 'NO_STOP_ORDER' | 'OUTSIDE';
 
 export interface Position {
   id: string;
@@ -37,6 +37,8 @@ export interface Position {
   targetPct: number;
   /** The entry rules this trade was made with (rulesOf). Missing on trades from before 28 Dec 2026 (D56). */
   rules?: string;
+  /** The PAPER test it was opened under, for as long as it lives (O13). Missing: none. */
+  test?: string;
   createdAt: number;
   openedAt: number | null;
   closedAt: number | null;
@@ -85,7 +87,7 @@ export interface JournalRow {
   underlying: string | null;
   symbol: string | null;
   signal: Direction | null;
-  /** Gate ID, SIZE, CONTRACT, ORDER or an exit reason. */
+  /** Gate ID, PAUSE, SIZE, CONTRACT, ORDER or an exit reason. */
   code: string | null;
   reason: string;
   indicators: { emaFast: number | null; emaSlow: number | null; rsi: number | null; adx: number | null; vwap: number | null; close: number } | null;
@@ -142,6 +144,8 @@ export interface MarketData {
   /** Subscribes if needed and waits a short time for a first tick. */
   ensureQuote(instrument: Instrument): Promise<Quote | null>;
   options(): Instrument[];
+  /** G11: a stock's circuit limits for today, or null when they are not known. */
+  circuit(instrument: Instrument): Promise<CircuitLimits | null>;
 }
 
 export interface Watch {
@@ -156,6 +160,8 @@ export interface EngineConfig {
   execution: ExecutionConfig;
   limits: Limits;
   charges: ChargesFile;
+  /** O13. The engine looks at them in PAPER only (S11). */
+  tests?: PaperTests;
 }
 
 export interface EngineStatus {

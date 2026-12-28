@@ -13,14 +13,15 @@ const good: GateInput = {
   qty: 10, targetProfit: 15_000, estimatedCharges: 5_000,
   signalCloseTs: now, entryFrom: '09:45', entryTo: '14:45', squareOff: '15:10',
   marginAvailable: 1_000_000, orderValue: 1_000_000,
+  direction: 'LONG', name: 'MADEUP', circuit: { upper: 110_000, lower: 90_000, ts: now },
 };
 const failed = (over: Partial<GateInput>): GateId | null => runGates({ ...good, ...over }, strategy.gates).failed?.id ?? null;
 
 describe('O4 gates', () => {
-  it('a clean signal passes all ten, in order', () => {
+  it('a clean signal passes all eleven, in order', () => {
     const r = runGates(good, strategy.gates);
     expect(r.failed).toBeNull();
-    expect(r.results.map((x) => x.id)).toEqual(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10']);
+    expect(r.results.map((x) => x.id)).toEqual(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G11']);
   });
   it('stops at the first failure', () => {
     const r = runGates({ ...good, killOn: true, sessionValid: false }, strategy.gates);

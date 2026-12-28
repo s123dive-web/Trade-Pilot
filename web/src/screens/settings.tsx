@@ -1,21 +1,27 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { formatRupees } from '../../../core/money.ts';
+import { limitsText, type LimitsInRupees } from '../../../core/limits-in-rupees.ts';
 import { LIMITS, LIVE_LIMITS, SIGNAL } from '../../../core/setting-names.ts';
 import type { Mode } from '../../../core/types.ts';
-import type { AiInfo, IndexName, LiveInfo, SettingErrors, Settings, StrategySets, StrategyValues } from '../../../server/api-types.ts';
+import type { AiInfo, IndexName, LiveInfo, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues } from '../../../server/api-types.ts';
 import { api, ApiError, useApi } from '../api.ts';
 import { Banner, Card, Failed, Icon, Loading } from '../ui.tsx';
 
-/** What the limits mean in rupees, so a percentage is never a surprise. */
-function limitsInShort(v: Settings['paper'] | Settings['live']): string | null {
-  const { capital_rupees: capital, risk_per_trade_pct: risk, max_daily_loss_pct: day, max_position_pct: size, max_weekly_loss_pct: week, max_total_loss_pct: total } = v;
-  if (capital === null || risk === null || day === null || size === null || week === null || total === null) return null;
-  const of = (pct: number) => formatRupees(capital * pct, 0);
-  return `With ${formatRupees(capital * 100, 0)}: each trade risks about ${of(risk)}, one position is ${of(size)} at most, and everything closes when the day is down ${of(day)}${week && total ? `, the week ${of(week)}, or LIVE in all ${of(total)}` : ''}. After losses, new trades are sized on what is left. A price that jumps past the stop-loss can lose more.`;
+/** O11: what the limits mean in rupees, so a percentage is never a surprise. The server works it out. */
+function InRupees({ r }: { r: LimitsInRupees }) {
+  const t = limitsText(r);
+  return (
+    <div className="in-rupees">
+      <p>{t.risk}</p>
+      <p>{t.worst}</p>
+      {t.warning && <p className="caution"><Icon name="warn" size={16} /><span><strong>Warning.</strong> {t.warning}</span></p>}
+      <p>{t.breakEven}</p>
+      <p>{t.kept}</p>
+    </div>
+  );
 }
 
 export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () => void }) {
-  const { data, error, loading, reload, set } = useApi<Settings>('/api/settings');
+  const { data, error, loading, reload, set } = useApi<SettingsPage>('/api/settings');
   return (
     <>
       <h1>Settings</h1>
@@ -25,12 +31,13 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
         <>
           <ModeCard mode={mode} />
           <Watchlist value={data.watchlist} onSaved={set} />
-          <NumbersCard title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={limitsInShort(data.paper)} locked={data.strategy.switchDaily ? { fields: OPTION_LIMITS.map(([k]) => k), why: 'The daily switch sets the stop-loss and target for options. You can change the rest.' } : undefined} />
+          <NumbersCard title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={<InRupees r={data.inRupees.paper} />} locked={data.strategy.switchDaily ? { fields: OPTION_LIMITS.map(([k]) => k), why: 'The daily switch sets the stop-loss and target for options. You can change the rest.' } : undefined} />
           <NumbersCard title="Strategy values" note="Unproven. REPLAY ignores changes here" section="signal" fields={SIGNAL} value={data.signal} onSaved={set} top={<StrategyChoice now={data} onSaved={set} />} locked={data.strategy.switchDaily ? { fields: SIGNAL.map(([k]) => k), why: 'There is nothing to type here. The daily switch fills these in, and it moves to the default values by itself. To use your own values, first press "Use default values" or "Use tuned values" above.' } : undefined}>
             <p className="caption">Every position closes at 15:10 IST. That time cannot be changed.</p>
           </NumbersCard>
+          <PaperTestsCard value={data.tests} onSaved={set} />
           <AiCard value={data.ai} onSaved={set} />
-          <NumbersCard title="LIVE limits" note="No defaults: enter your own" section="live" fields={LIVE_LIMITS} value={data.live} onSaved={set} short={limitsInShort(data.live) ?? 'Not filled in yet. LIVE stays locked until every field has a value.'}>
+          <NumbersCard title="LIVE limits" note="No defaults: enter your own" section="live" fields={LIVE_LIMITS} value={data.live} onSaved={set} short={data.inRupees.live ? <InRupees r={data.inRupees.live} /> : <p className="caption">Not filled in yet. LIVE stays locked until every field has a value.</p>}>
             <p className="caption">While LIVE is on, and for the rest of a day with a LIVE trade, you can make these limits stricter but not looser.</p>
           </NumbersCard>
           <LiveSwitch mode={mode} />
@@ -138,7 +145,7 @@ function LiveSwitch({ mode }: { mode: Mode }) {
   );
 }
 
-type Saved = (s: Settings) => void;
+type Saved = (s: SettingsPage) => void;
 
 /** before: the saved values, for Undo. show: puts values back into the form. */
 function useSave(section: keyof Settings, onSaved: Saved, before: unknown, show: (values: never) => void) {
@@ -152,7 +159,7 @@ function useSave(section: keyof Settings, onSaved: Saved, before: unknown, show:
     setUndoTo(null);
     setErrors({});
     try {
-      const r = await api<{ settings: Settings }>('/api/settings', 'PUT', { section, values });
+      const r = await api<{ settings: SettingsPage }>('/api/settings', 'PUT', { section, values });
       onSaved(r.settings);
       setNote(undoing ? 'Put back' : 'Saved');
       if (undoing) show(values as never);
@@ -189,7 +196,7 @@ function readNumber(text: string): number | string | null {
 }
 
 function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
-  title: string; note: string; section: S; fields: [keyof Settings[S] & string, string][]; value: Settings[S]; onSaved: Saved; short?: string | null; top?: ReactNode; children?: ReactNode;
+  title: string; note: string; section: S; fields: [keyof Settings[S] & string, string][]; value: Settings[S]; onSaved: Saved; short?: ReactNode; top?: ReactNode; children?: ReactNode;
   /** Fields something else fills in. When that is all of them, there is no Save button. */
   locked?: { fields: string[]; why: string } | undefined;
 }) {
@@ -211,7 +218,7 @@ function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
   }
   return (
     <Card title={p.title} note={p.note}>
-      {p.short && <p className="caption">{p.short}</p>}
+      {p.short}
       {p.top}
       <details>
         <summary>Show and change</summary>
@@ -254,7 +261,7 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
   // The server moves to the other set by itself, so the values on this screen are read again.
   useEffect(() => {
     if (!switching) return;
-    const t = setInterval(() => void api<Settings>('/api/settings').then(onSaved, () => undefined), SWITCH_LOOK_MS);
+    const t = setInterval(() => void api<SettingsPage>('/api/settings').then(onSaved, () => undefined), SWITCH_LOOK_MS);
     return () => clearInterval(t);
   }, [switching, onSaved]);
   if (loading) return <Loading what="the two sets of values" />;
@@ -267,7 +274,7 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
     setBusy(true);
     setProblem(null);
     try {
-      const { settings } = await api<{ settings: Settings }>('/api/settings/strategy', 'POST', { use: which, values: back });
+      const { settings } = await api<{ settings: SettingsPage }>('/api/settings/strategy', 'POST', { use: which, values: back });
       onSaved(settings);
       setLast({ before: now, after: settings, note: back ? 'Put back.' : 'Saved. New signals use these.', undo: !back });
     } catch (err) {
@@ -312,6 +319,45 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
         </>
       )}
     </div>
+  );
+}
+
+/** O13. The server refuses what cannot be on now and says why next to the switch. */
+function PaperTestsCard({ value, onSaved }: { value: Settings['tests']; onSaved: Saved }) {
+  const [form, setForm] = useState(value);
+  const s = useSave('tests', onSaved, value, (v: Settings['tests']) => setForm(v));
+  const put = (change: Partial<Settings['tests']>) => {
+    setForm({ ...form, ...change });
+    s.touched();
+  };
+  const problem = (k: keyof Settings['tests']) => s.errors[k] && <span className="problem" id={`tests-${k}`}>{s.errors[k]}</span>;
+  const about = (k: keyof Settings['tests']) => ({ 'aria-invalid': k in s.errors, 'aria-describedby': k in s.errors ? `tests-${k}` : undefined });
+  const on = value.pause_on ? `midday pause, ${value.pause_from} to ${value.pause_to}` : value.vwap_exit_on ? 'VWAP exit for stocks' : null;
+  return (
+    <Card title="PAPER tests" note="Unproven. One at a time">
+      <p>In use: <strong>{on ?? 'no test'}</strong></p>
+      <p className="caption">A test changes PAPER trades only. Its trades are marked, shown apart in Results, and do not count for LIVE.</p>
+      <label className="tick">
+        <input type="checkbox" checked={form.pause_on} {...about('pause_on')} onChange={(e) => put({ pause_on: e.target.checked })} />
+        Midday pause: no new trades between two times
+      </label>
+      {problem('pause_on')}
+      <div className="fields pair">
+        {([['pause_from', 'Pause from (IST)', '11:30'], ['pause_to', 'Pause until (IST)', '13:00']] as const).map(([k, label, example]) => (
+          <label key={k}>
+            {label}
+            <input inputMode="text" value={form[k]} placeholder={`e.g. ${example}`} {...about(k)} onChange={(e) => put({ [k]: e.target.value.trim() })} />
+            {problem(k)}
+          </label>
+        ))}
+      </div>
+      <label className="tick">
+        <input type="checkbox" checked={form.vwap_exit_on} {...about('vwap_exit_on')} onChange={(e) => put({ vwap_exit_on: e.target.checked })} />
+        VWAP exit: close a stock trade when a 15-minute candle ends on the wrong side of VWAP
+      </label>
+      {problem('vwap_exit_on')}
+      <SaveBar s={s} what="PAPER tests" onSave={() => void s.save(form)} />
+    </Card>
   );
 }
 

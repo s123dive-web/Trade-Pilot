@@ -5,11 +5,12 @@ import { pickOption } from '../core/contracts.ts';
 import { lossFloor, runGates, type GateInput } from '../core/gates.ts';
 import { rulesOf } from '../core/live-gate.ts';
 import { formatRupees, toPaise } from '../core/money.ts';
+import { inPause, leavesVwap, markFor, pauseText } from '../core/paper-tests.ts';
 import { exitedText, signalText, skippedText, takenText } from '../core/reasons.ts';
 import { scan, type ScanRow } from '../core/signals.ts';
 import { entrySide, exitLevels, opposite, sizePosition, stopPct, targetPct, usableLevels } from '../core/sizing.ts';
 import { candleClose, istDate, istTime, isSquareOffTime, weekStart } from '../core/time.ts';
-import type { Candle, Direction, Mode, Quote, TradeKind } from '../core/types.ts';
+import type { Candle, Direction, Mode, PaperTests, Quote, TradeKind } from '../core/types.ts';
 import { isTerminal, type Broker } from '../brokers/types.ts';
 import { Executor, isOpenOrder, limitThrough } from './executor.ts';
 import { OrderGuard } from './order-guard.ts';
@@ -181,6 +182,7 @@ export class Engine {
       if (row.signal === 'NONE') {
         const warm = row.adx === null || row.emaSlow === null ? 'warming up, not enough candles yet' : 'no signal';
         this.agent('SCANNER', 'ok', `${watch.underlying} ${at} candle: ${warm}`);
+        await this.leaveVwap(watch, row);
         this.d.onChange?.();
         return;
       }
@@ -188,6 +190,7 @@ export class Engine {
       for (const p of this.live()) {
         if (p.underlying === watch.underlying && p.direction !== row.signal) await this.advance(this.executor.requestExit(p, 'OPPOSITE_SIGNAL'));
       }
+      await this.leaveVwap(watch, row);
       await this.decide(watch, row.signal, row);
     });
   }
@@ -247,6 +250,22 @@ export class Engine {
     return this.guard.countToday();
   }
 
+  // ---- PAPER tests (O13) ----
+
+  /** S11: in REPLAY and LIVE there are none, whatever the settings say. */
+  private tests(): PaperTests | undefined {
+    return this.mode === 'PAPER' ? this.d.cfg().tests : undefined;
+  }
+  /** T2. It goes by the mark on the trade, so switching the test off does not change a trade that is open. */
+  private async leaveVwap(watch: Watch, row: ScanRow): Promise<void> {
+    if (this.mode !== 'PAPER' || watch.kind !== 'STOCK') return;
+    for (const p of this.live()) {
+      // The candle that raised the entry had closed before the trade was made.
+      if (p.instrument.id !== watch.instrument.id || p.createdAt >= candleClose(row.ts)) continue;
+      if (leavesVwap({ kind: 'STOCK', test: p.test, direction: p.direction }, row.close / 100, row.vwap)) await this.advance(this.executor.requestExit(p, 'VWAP'));
+    }
+  }
+
   // ---- pipeline ----
 
   private async decide(watch: Watch, direction: Direction, row: ScanRow): Promise<void> {
@@ -255,6 +274,11 @@ export class Engine {
     const indicators = { emaFast: row.emaFast, emaSlow: row.emaSlow, rsi: row.rsi, adx: row.adx, vwap: watch.kind === 'STOCK' ? row.vwap : null, close: row.close };
     const base = { underlying: watch.underlying, signal: direction, indicators };
 
+    const tests = this.tests();
+    if (tests && inPause(tests, candleClose(row.ts))) {
+      const text = pauseText(tests);
+      return this.skip({ ...base, code: 'PAUSE', reason: skippedText(why, 'the PAPER test', text) }, 'RISK', text);
+    }
     const block = this.entryBlock();
     if (block) return this.skip({ ...base, code: block.code, reason: skippedText(why, block.code === 'LIVE' ? 'the live gate' : 'the broker check', block.why) }, 'RISK', block.why);
 
@@ -272,6 +296,7 @@ export class Engine {
     const side = entrySide(kind, direction);
     // Asked first, because the broker can take seconds to answer and the price must be fresh after that.
     const marginAvailable = this.mode === 'LIVE' ? await this.d.broker.availableMargin().catch(() => null) : null;
+    const circuit = kind === 'STOCK' && this.mode !== 'REPLAY' ? await this.d.market.circuit(instrument) : null;
     const quote = await this.d.market.ensureQuote(instrument);
     const price = quote ? (side === 'BUY' ? quote.ask : quote.bid) : null;
     const slPct = stopPct(limits, kind);
@@ -289,7 +314,7 @@ export class Engine {
     const lastExit = Math.max(-Infinity, ...today.filter((p) => p.underlying === watch.underlying && p.closedAt !== null).map((p) => p.closedAt!));
     const live = this.live();
     const input: GateInput = {
-      mode: this.mode, now, kind, killOn: this.kill().on, ...this.d.status(),
+      mode: this.mode, now, kind, direction, killOn: this.kill().on, ...this.d.status(),
       dayPnl: this.dayPnl(day), capitalPaise: toPaise(limits.capital_rupees), maxDailyLossPct: limits.max_daily_loss_pct, dayLossBreached: this.lossReached(day) === 'DAY', longLoss: this.longLoss(day),
       tradesToday: today.length, maxTradesPerDay: limits.max_trades_per_day, openPositions: live.length, maxOpenPositions: limits.max_open_positions,
       sameWayIndices: watch.kind === 'INDEX' ? live.filter((p) => p.instrument.kind === 'OPTION' && p.underlying !== watch.underlying && p.direction === direction).map((p) => p.underlying) : [],
@@ -298,7 +323,7 @@ export class Engine {
       targetProfit: levels && price ? Math.abs(levels.target - price) * qty : 0,
       estimatedCharges: levels && price && qty > 0 ? computeCharges([{ side, qty, pricePaise: price }, { side: opposite(side), qty, pricePaise: levels.target }], kind, instrument.exchange, charges).total : 0,
       signalCloseTs: candleClose(row.ts), entryFrom: s.entry_from, entryTo: s.entry_to, squareOff: s.square_off,
-      marginAvailable, orderValue: (price ?? 0) * qty,
+      marginAvailable, orderValue: (price ?? 0) * qty, name: watch.underlying, circuit,
     };
     const { results, failed } = runGates(input, gates);
     const detail = { ...base, symbol: instrument.symbol, gates: results };
@@ -307,15 +332,16 @@ export class Engine {
       const text = 'the stop-loss or target percentage gives no usable price for this instrument. Change it in Settings';
       return this.skip({ ...detail, code: 'LEVELS', reason: skippedText(why, 'the price levels', text) }, 'RISK', text);
     }
-    this.say('RISK', 'ok', `${instrument.symbol}: all gates passed`);
+    this.say('RISK', 'ok', `${instrument.symbol}: all gates passed${circuit ? `. Circuit limits today: ${formatRupees(circuit.lower)} to ${formatRupees(circuit.upper)}` : ''}`);
     if (qty === 0) return this.skip({ ...detail, code: 'SIZE', reason: skippedText(why, 'the Sizer', 'size below one lot') }, 'SIZER', 'size below one lot');
     this.say('SIZER', 'ok', `${instrument.symbol}: ${qty} (limited by ${size!.limitedBy === 'RISK' ? 'risk per trade' : 'position cap'}${capital < toPaise(limits.capital_rupees) ? `, on the ${formatRupees(capital)} left after losses` : ''})`);
 
     const limit = limitThrough(side, quote!, execution.entry_limit_offset_pct, instrument.tickPaise)!;
+    const mark = markFor(tests, kind);
     const p: Position = {
       id: randomUUID(), mode: this.mode, day, instrument, underlying: watch.underlying, direction, side, state: 'ENTRY_PENDING',
       plannedQty: qty, filledQty: 0, exitedQty: 0, entryPaise: price!, exitPaise: null, stopPaise: levels!.stop, targetPaise: levels!.target,
-      stopPct: slPct, targetPct: tgPct, rules: rulesOf(s), createdAt: now, openedAt: null, closedAt: null, exitReason: null, gross: null, charges: null, net: null,
+      stopPct: slPct, targetPct: tgPct, rules: rulesOf(s), ...(mark ? { test: mark } : {}), createdAt: now, openedAt: null, closedAt: null, exitReason: null, gross: null, charges: null, net: null,
     };
     this.marks.set(instrument.id, quote!.ltp);
     this.journal({
