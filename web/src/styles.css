@@ -110,6 +110,7 @@ progress.loss::-moz-progress-bar { background: var(--bad); }
 .money { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; }
 .money.good, .status.good .icon { color: var(--good); }
 .money.bad { color: var(--bad); }
+.scroll { max-height: 360px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #5a6a85 transparent; padding-right: 6px; }
 .feed li { display: grid; grid-template-columns: 44px 1fr; gap: 0 8px; padding: 3px 0; font-size: 14px; }
 .feed h3 { grid-column: 1 / -1; }
 

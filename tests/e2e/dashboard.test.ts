@@ -181,6 +181,35 @@ test('logging out of TradePilot ends the session', async ({ page }) => {
   await expect(page.getByLabel('TradePilot password')).toBeVisible();
 });
 
+test('a long Activity list keeps its size and scrolls inside its own box', async ({ page }) => {
+  await logIn(page, url);
+  await playAll(page);
+  const feed = page.getByRole('list', { name: 'Activity, newest first' });
+  const size = () => feed.evaluate((el: { clientHeight: number; scrollHeight: number }) => [el.clientHeight, el.scrollHeight] as const);
+  const [height, content] = await size();
+  expect(height).toBe(360);
+  expect(content).toBeGreaterThan(height);
+  const last = feed.getByRole('listitem').last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  expect((await size())[0]).toBe(360);
+});
+
+test('a long Watching list keeps its size and scrolls inside its own box', async ({ page }) => {
+  // Made-up names, as many as an owner with three indices and ten stocks has.
+  const watching = Array.from({ length: 13 }, (_, i) => ({ name: `MADEUP${i + 1}`, ts: null, close: null, lean: null, text: 'Waiting for the first candles' }));
+  await patchState(page, (s) => ({ ...s, watching }));
+  await logIn(page, url);
+  const list = page.getByRole('list', { name: 'Watching' });
+  expect(await list.evaluate((el: { clientHeight: number; scrollHeight: number }) => el.clientHeight === 360 && el.scrollHeight > 360)).toBe(true);
+  await page.getByText('MADEUP13').scrollIntoViewIfNeeded();
+  await expect(page.getByText('MADEUP13')).toBeInViewport();
+  await playAll(page);
+  await shot(page, 'today-long-lists', true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await shot(page, 'today-long-lists-1440', true);
+});
+
 test('every screen fits small phones, foldables, laptops and large monitors', async ({ page }) => {
   await logIn(page, url);
   await playAll(page);

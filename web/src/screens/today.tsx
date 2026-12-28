@@ -66,7 +66,7 @@ export function Today({ state }: { state: AppState }) {
 
         {state.watching.length > 0 && (
           <Card title="Watching" note="After the last finished candle">
-            <ul className="watching">
+            <ul className="watching scroll" tabIndex={0} aria-label="Watching">
               {state.watching.map((w) => (
                 <li key={w.name}>
                   <div><strong>{w.name}</strong>{w.close !== null && <span><Money paise={w.close} /> at {istTime(w.ts! + CANDLE_MS)}</span>}</div>
@@ -108,7 +108,7 @@ export function Today({ state }: { state: AppState }) {
 
         <Card title="Activity">
           {state.feed.length === 0 && <Empty title="Nothing yet">Every step of every agent shows up here.</Empty>}
-          <ol className="feed">
+          <ol className="feed scroll" tabIndex={0} aria-label="Activity, newest first">
             {state.feed.map((e, i) => {
               const day = istDate(e.ts);
               const newDay = i === 0 || istDate(state.feed[i - 1]!.ts) !== day;
