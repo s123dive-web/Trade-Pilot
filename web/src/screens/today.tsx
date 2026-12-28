@@ -36,16 +36,16 @@ export function Today({ state }: { state: AppState }) {
         <Session state={state} />
         {none}
         <PickedChart charts={[...charts, ...stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} what="Chart to show" memory="tradepilot-chart" />
-        <WatchList state={state} />
-        <Flow state={state} />
         <TradeLog state={state} />
+        <Flow state={state} />
+        <WatchList state={state} />
         {agents}
         <Activity state={state} />
       </div>
     );
   }
   const first = charts[0];
-  const flow = <><Flow state={state} /><TradeLog state={state} /></>;
+  const flow = <><Flow state={state} /><WatchList state={state} /></>;
   return (
     <div className="today">
       <h1 className="hidden">Today</h1>
@@ -64,7 +64,7 @@ export function Today({ state }: { state: AppState }) {
         </div>
         <div className="column">
           <Session state={state} />
-          <WatchList state={state} />
+          <TradeLog state={state} />
           {!wide && flow}
           <Activity state={state} />
         </div>
