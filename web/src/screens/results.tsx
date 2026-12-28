@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { EXIT_WORDS } from '../../../core/reasons.ts';
+import type { Part } from '../../../core/results.ts';
 import type { Mode } from '../../../core/types.ts';
-import type { Results, ResultsPage } from '../../../server/api-types.ts';
+import type { ResultsPage } from '../../../server/api-types.ts';
 import { api, useApi } from '../api.ts';
 import { Curve } from '../curve.tsx';
 import { Card, Empty, Failed, Loading, Money } from '../ui.tsx';
@@ -40,7 +42,7 @@ export function ResultsScreen({ version, mode }: { version: number; mode: Mode }
   );
 }
 
-function Figures({ r, name, label }: { r: Results; name: string; label: string }) {
+function Figures({ r, name, label }: { r: ResultsPage['paper']; name: string; label: string }) {
   if (r.trades === 0) {
     return (
       <Card title={name} note={label}>
@@ -49,19 +51,45 @@ function Figures({ r, name, label }: { r: Results; name: string; label: string }
     );
   }
   return (
-    <Card title={name} note={label}>
-      <p className="hero"><Money paise={r.net} signed /><span>net of charges, {r.trades} closed trade{r.trades === 1 ? '' : 's'} over {r.sessions} trading day{r.sessions === 1 ? '' : 's'}</span></p>
-      <Curve points={r.curve} />
+    <>
+      <Card title={name} note={label}>
+        <p className="hero"><Money paise={r.net} signed /><span>net of charges, {r.trades} closed trade{r.trades === 1 ? '' : 's'} over {r.sessions} trading day{r.sessions === 1 ? '' : 's'}</span></p>
+        <Curve points={r.curve} />
+        <dl className="figures">
+          <div><dt>Win rate</dt><dd>{r.winRatePct?.toFixed(0)}% <small>{r.wins} won, {r.losses} lost</small></dd></div>
+          <div><dt>Average win</dt><dd>{r.averageWin === null ? 'None' : <Money paise={r.averageWin} signed />}</dd></div>
+          <div><dt>Average loss</dt><dd>{r.averageLoss === null ? 'None' : <Money paise={r.averageLoss} signed />}</dd></div>
+          <div><dt>Largest loss</dt><dd>{r.largestLoss === null ? 'None' : <Money paise={r.largestLoss} signed />}</dd></div>
+          <div><dt>Longest losing run</dt><dd>{r.longestLosingRun} trade{r.longestLosingRun === 1 ? '' : 's'}</dd></div>
+          <div><dt>Deepest fall from a high point</dt><dd>{r.deepestFall === null ? 'None' : <Money paise={r.deepestFall} signed />}</dd></div>
+          <div><dt>Charges paid</dt><dd><Money paise={r.charges} /></dd></div>
+          <div><dt>Gross, before charges</dt><dd><Money paise={r.gross} signed /></dd></div>
+        </dl>
+      </Card>
+      <Card title="Where it came from" note={label}>
+        <Split title="By instrument" parts={r.splits.underlying} />
+        <Split title="Stocks and options" parts={r.splits.kind} words={KINDS} />
+        <Split title="By how the trade ended" parts={r.splits.reason} words={ENDS} />
+        <small>Net of charges, the largest loss first. A few trades are too few to judge anything by.</small>
+      </Card>
+    </>
+  );
+}
+
+const KINDS: Record<string, string> = { STOCK: 'Stocks', OPTION: 'Index options' };
+const ENDS = Object.fromEntries(Object.entries(EXIT_WORDS).map(([k, text]) => [k, text[0]!.toUpperCase() + text.slice(1)]));
+function Split({ title, parts, words = {} }: { title: string; parts: Part[]; words?: Record<string, string> }) {
+  return (
+    <section>
+      <h3>{title}</h3>
       <dl className="figures">
-        <div><dt>Win rate</dt><dd>{r.winRatePct?.toFixed(0)}% <small>{r.wins} won, {r.losses} lost</small></dd></div>
-        <div><dt>Average win</dt><dd>{r.averageWin === null ? 'None' : <Money paise={r.averageWin} signed />}</dd></div>
-        <div><dt>Average loss</dt><dd>{r.averageLoss === null ? 'None' : <Money paise={r.averageLoss} signed />}</dd></div>
-        <div><dt>Largest loss</dt><dd>{r.largestLoss === null ? 'None' : <Money paise={r.largestLoss} signed />}</dd></div>
-        <div><dt>Longest losing run</dt><dd>{r.longestLosingRun} trade{r.longestLosingRun === 1 ? '' : 's'}</dd></div>
-        <div><dt>Deepest fall from a high point</dt><dd>{r.deepestFall === null ? 'None' : <Money paise={r.deepestFall} signed />}</dd></div>
-        <div><dt>Charges paid</dt><dd><Money paise={r.charges} /></dd></div>
-        <div><dt>Gross, before charges</dt><dd><Money paise={r.gross} signed /></dd></div>
+        {parts.map((p) => (
+          <div key={p.name}>
+            <dt>{words[p.name] ?? p.name}<br /><small>{p.trades} trade{p.trades === 1 ? '' : 's'}, {p.wins} won</small></dt>
+            <dd><Money paise={p.net} signed /></dd>
+          </div>
+        ))}
       </dl>
-    </Card>
+    </section>
   );
 }

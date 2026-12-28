@@ -1,7 +1,7 @@
 // The shapes the browser receives. No secrets, tokens or account IDs (S2).
 import type { GateId } from '../core/gates.ts';
 import type { LiveCheck } from '../core/live-gate.ts';
-import type { Results } from '../core/results.ts';
+import type { Results, Splits } from '../core/results.ts';
 import type { Direction, Limits, Mode, Side, SignalConfig } from '../core/types.ts';
 import type { Agent, AgentState, JournalRow, PositionState } from '../engine/types.ts';
 
@@ -35,7 +35,7 @@ export type SettingErrors = Record<string, string>;
 
 export type Tone = 'info' | 'warn' | 'bad';
 export interface Condition {
-  id: 'KILL_ON' | 'DAY_LOSS' | 'WEEK_LOSS' | 'TOTAL_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN' | 'FEED_PROBLEM' | 'CLOCK_WRONG' | 'NOT_COMPARED';
+  id: 'KILL_ON' | 'STEP_FAILED' | 'DAY_LOSS' | 'WEEK_LOSS' | 'TOTAL_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN' | 'FEED_PROBLEM' | 'CLOCK_WRONG' | 'NOT_COMPARED';
   tone: Tone;
   title: string;
   /** What to do next. */
@@ -142,9 +142,9 @@ export interface AiInfo {
   problem: string | null;
 }
 export interface ResultsPage {
-  paper: Results;
-  live: Results;
-  replay: Results;
+  paper: Results & { splits: Splits };
+  live: Results & { splits: Splits };
+  replay: Results & { splits: Splits };
 }
 
 export interface FileStatus {

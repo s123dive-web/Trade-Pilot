@@ -9,7 +9,7 @@ export const GATE_NAMES: Record<GateId, string> = {
   G2: 'Session is valid and today is a trading day',
   G3: 'Loss limits',
   G4: 'Trade and position counts',
-  G5: 'No clash on this instrument',
+  G5: 'No clash with another trade',
   G6: 'Liquidity',
   G7: 'Worth it after costs',
   G8: 'Time window',
@@ -38,6 +38,8 @@ export interface GateInput {
   openPositions: number;
   maxOpenPositions: number;
   busyOnUnderlying: boolean;
+  /** Other indices with an open trade in the same direction. Empty for a stock. */
+  sameWayIndices: string[];
   lastExitOnUnderlying: number | null;
   quote: Quote | null;
   /** From the same sizing function the Sizer uses (DECISIONS D1). */
@@ -92,6 +94,7 @@ const CHECKS: [GateId, Check][] = [
     'G5',
     (i, c) => {
       if (i.busyOnUnderlying) return [false, 'a position or order on this instrument is already open'];
+      if (i.sameWayIndices.length >= c.max_same_way_index_trades) return [false, `${i.sameWayIndices.join(' and ')} ${i.sameWayIndices.length === 1 ? 'is' : 'are'} already in a trade in the same direction, and the indices move together, so this would be the same bet twice`];
       if (i.lastExitOnUnderlying !== null && i.now - i.lastExitOnUnderlying < c.cooldown_minutes * MINUTE) {
         return [false, `the last exit on this instrument was under ${c.cooldown_minutes} minutes ago`];
       }

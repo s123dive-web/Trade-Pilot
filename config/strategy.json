@@ -21,7 +21,8 @@
     "max_spread_pct_stocks": 0.1,
     "min_option_price_rupees": 20,
     "min_target_to_charges": 3,
-    "max_tick_age_seconds": 5
+    "max_tick_age_seconds": 5,
+    "max_same_way_index_trades": 1
   },
   "execution": {
     "entry_limit_offset_pct": 0.1,

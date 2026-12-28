@@ -292,6 +292,7 @@ export class Engine {
       mode: this.mode, now, kind, killOn: this.kill().on, ...this.d.status(),
       dayPnl: this.dayPnl(day), capitalPaise: toPaise(limits.capital_rupees), maxDailyLossPct: limits.max_daily_loss_pct, dayLossBreached: this.lossReached(day) === 'DAY', longLoss: this.longLoss(day),
       tradesToday: today.length, maxTradesPerDay: limits.max_trades_per_day, openPositions: live.length, maxOpenPositions: limits.max_open_positions,
+      sameWayIndices: watch.kind === 'INDEX' ? live.filter((p) => p.instrument.kind === 'OPTION' && p.underlying !== watch.underlying && p.direction === direction).map((p) => p.underlying) : [],
       busyOnUnderlying: live.some((p) => p.underlying === watch.underlying), lastExitOnUnderlying: Number.isFinite(lastExit) ? lastExit : null,
       quote, qty,
       targetProfit: levels && price ? Math.abs(levels.target - price) * qty : 0,

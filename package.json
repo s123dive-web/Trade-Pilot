@@ -8,7 +8,8 @@
     "node": ">=24.12"
   },
   "scripts": {
-    "start": "node --env-file-if-exists=.env server/main.ts",
+    "start": "node scripts/keep-running.ts",
+    "autostart": "node scripts/start-with-windows.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "build": "vite build --config web/vite.config.ts",
     "hash-password": "node scripts/hash-password.ts",

@@ -34,12 +34,18 @@ export interface Candle {
   volume: number;
 }
 
+/** Best level first: price in paise and the quantity on offer there. */
+export type Depth = [price: number, qty: number][];
+
 export interface Quote {
   bid: number | null;
   ask: number | null;
   ltp: number;
   /** When this server received the tick. */
   ts: number;
+  /** The best five levels of each side. Left out where they are not known. */
+  bids?: Depth;
+  asks?: Depth;
 }
 
 export interface SignalConfig {
@@ -65,6 +71,8 @@ export interface GateConfig {
   min_option_price_rupees: number;
   min_target_to_charges: number;
   max_tick_age_seconds: number;
+  /** NIFTY, BANKNIFTY and SENSEX move together, so trades on them in one direction are one bet (D60). */
+  max_same_way_index_trades: number;
 }
 
 export interface ExecutionConfig {

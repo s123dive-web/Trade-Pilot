@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { CANDLE_MS, dayWords, isSessionOpen, istDate, istMsOfDay, istTime, MINUTE, SESSION_OPEN, shortTime } from '../../../core/time.ts';
 import { EXIT_WORDS } from '../../../core/reasons.ts';
 import type { AgentState, AppState, ChartData } from '../../../server/api-types.ts';
@@ -17,6 +17,7 @@ const WORDS: Record<AgentState, [string, IconName]> = { idle: ['Idle', 'dash'], 
 
 export function Today({ state }: { state: AppState }) {
   const { numbers: n, replay, limits, charts } = state;
+  const phone = usePhone();
   return (
     <div className="today">
       <h1 className="hidden">Today</h1>
@@ -37,7 +38,7 @@ export function Today({ state }: { state: AppState }) {
             <Empty title="No candles yet">{replay ? 'Play the sample days to fill the chart.' : 'The chart fills when a watched instrument has prices.'}</Empty>
           </Card>
         )}
-        {charts.map((c) => (
+        {phone ? <PickedChart charts={[...charts, ...state.stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} what="Chart to show" memory="tradepilot-chart" /> : charts.map((c) => (
           <Card key={c.symbol} title={`${c.symbol}, 15 minutes`} note={c.candles.length > 0 ? `Last candle ${shortTime(c.candles.at(-1)!.ts)}` : null}>
             {c.candles.length > 0 ? (
               // One of several charts is smaller, unless it is the one in a trade.
@@ -47,7 +48,7 @@ export function Today({ state }: { state: AppState }) {
             )}
           </Card>
         ))}
-        {state.stockCharts.length > 0 && <StockChart stocks={state.stockCharts} now={state.now} />}
+        {!phone && <PickedChart charts={state.stockCharts} now={state.now} what="Stock to show" memory="tradepilot-stock" />}
       </div>
 
       <div className="column">
@@ -62,6 +63,23 @@ export function Today({ state }: { state: AppState }) {
               </li>
             ))}
           </ul>
+        </Card>
+
+        <Card title="Activity">
+          {state.feed.length === 0 && <Empty title="Nothing yet">Every step of every agent shows up here.</Empty>}
+          <ol className="feed scroll" tabIndex={0} aria-label="Activity, newest first">
+            {state.feed.map((e, i) => {
+              const day = istDate(e.ts);
+              const newDay = i === 0 || istDate(state.feed[i - 1]!.ts) !== day;
+              return (
+                <li key={e.id}>
+                  {newDay && <h3>{dayWords(day)}</h3>}
+                  <time>{istTime(e.ts)}</time>
+                  <span>{e.text}</span>
+                </li>
+              );
+            })}
+          </ol>
         </Card>
 
         {state.watching.length > 0 && (
@@ -90,14 +108,16 @@ export function Today({ state }: { state: AppState }) {
               );
             })}
           </ol>
-          <ul className="agents">
-            {state.agents.map((a) => (
-              <li key={a.id} className={a.state}>
-                <div><strong>{a.name}</strong><span className="state"><Icon name={WORDS[a.state][1]} size={14} />{WORDS[a.state][0]}</span></div>
-                <p>{a.text}</p>
-              </li>
-            ))}
-          </ul>
+          <AgentSteps folded={phone}>
+            <ul className="agents">
+              {state.agents.map((a) => (
+                <li key={a.id} className={a.state}>
+                  <div><strong>{a.name}</strong><span className="state"><Icon name={WORDS[a.state][1]} size={14} />{WORDS[a.state][0]}</span></div>
+                  <p>{a.text}</p>
+                </li>
+              ))}
+            </ul>
+          </AgentSteps>
           <details>
             <summary>What each agent does</summary>
             <dl className="jobs">
@@ -105,49 +125,48 @@ export function Today({ state }: { state: AppState }) {
             </dl>
           </details>
         </Card>
-
-        <Card title="Activity">
-          {state.feed.length === 0 && <Empty title="Nothing yet">Every step of every agent shows up here.</Empty>}
-          <ol className="feed scroll" tabIndex={0} aria-label="Activity, newest first">
-            {state.feed.map((e, i) => {
-              const day = istDate(e.ts);
-              const newDay = i === 0 || istDate(state.feed[i - 1]!.ts) !== day;
-              return (
-                <li key={e.id}>
-                  {newDay && <h3>{dayWords(day)}</h3>}
-                  <time>{istTime(e.ts)}</time>
-                  <span>{e.text}</span>
-                </li>
-              );
-            })}
-          </ol>
-        </Card>
       </div>
     </div>
   );
+}
+
+function AgentSteps({ folded, children }: { folded: boolean; children: ReactNode }) {
+  return folded ? <details><summary>The last step of each agent</summary>{children}</details> : children;
 }
 
 function NoCandles({ now }: { now: number }) {
   return <Empty title="No candles yet">{istMsOfDay(now) < (SESSION_OPEN + 15) * MINUTE ? 'The first candle of the day closes at 09:30.' : 'Candles show here as soon as they load.'}</Empty>;
 }
 
-const PICKED = 'tradepilot-stock';
-/** One watched stock at a time, picked by the owner. This browser remembers the choice. */
-function StockChart({ stocks, now }: { stocks: ChartData[]; now: number }) {
-  const [picked, setPicked] = useState(() => localStorage.getItem(PICKED));
-  // A stock that left the watchlist gives way to the first one.
-  const c = stocks.find((x) => x.symbol === picked) ?? stocks[0]!;
+const PHONE = '(max-width: 699px)';
+function usePhone(): boolean {
+  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches);
+  useEffect(() => {
+    const query = window.matchMedia(PHONE);
+    const look = () => setPhone(query.matches);
+    query.addEventListener('change', look);
+    return () => query.removeEventListener('change', look);
+  }, []);
+  return phone;
+}
+
+/** One chart at a time, picked by the owner: every chart on a phone, the watched stocks elsewhere. This browser remembers the choice. */
+function PickedChart({ charts, now, what, memory }: { charts: ChartData[]; now: number; what: string; memory: string }) {
+  const [picked, setPicked] = useState(() => localStorage.getItem(memory));
+  // Until the owner picks one, or when the picked one is gone, the first one shows. A trade comes first.
+  const c = charts.find((x) => x.symbol === picked) ?? charts[0];
+  if (!c) return null;
   const pick = (symbol: string) => {
     setPicked(symbol);
-    localStorage.setItem(PICKED, symbol);
+    localStorage.setItem(memory, symbol);
   };
   return (
     <Card title={`${c.symbol}, 15 minutes`} note={c.candles.length > 0 ? `Last candle ${shortTime(c.candles.at(-1)!.ts)}` : null}>
-      {stocks.length > 1 && (
+      {charts.length > 1 && (
         <label>
-          Stock to show
+          {what}
           <select value={c.symbol} onChange={(e) => pick(e.target.value)}>
-            {stocks.map((x) => <option key={x.symbol} value={x.symbol}>{x.symbol}{x.levels && ' (in a trade)'}</option>)}
+            {charts.map((x) => <option key={x.symbol} value={x.symbol}>{x.symbol}{x.levels && ' (in a trade)'}</option>)}
           </select>
         </label>
       )}

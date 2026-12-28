@@ -110,7 +110,7 @@ progress.loss::-moz-progress-bar { background: var(--bad); }
 .money { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; }
 .money.good, .status.good .icon { color: var(--good); }
 .money.bad { color: var(--bad); }
-.scroll { max-height: 360px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #5a6a85 transparent; padding-right: 6px; }
+.scroll { max-height: 260px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #5a6a85 transparent; padding-right: 6px; }
 .feed li { display: grid; grid-template-columns: 44px 1fr; gap: 0 8px; padding: 3px 0; font-size: 14px; }
 .feed h3 { grid-column: 1 / -1; }
 
@@ -193,6 +193,7 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
   .top { padding-inline: 20px; }
   .today { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
   .fields { grid-template-columns: 1fr 1fr; }
+  .scroll { max-height: 360px; }
   .card > button, .card > .button { max-width: 420px; }
   main > :not(.today) { width: 100%; max-width: 760px; margin-inline: auto; }
 }

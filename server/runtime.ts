@@ -8,7 +8,8 @@ import { LIVE_PHRASE, liveChecks, MIN_PAPER_SESSIONS, MIN_PAPER_TRADES, phraseHo
 import { lossFloor } from '../core/gates.ts';
 import { dayText } from '../core/reasons.ts';
 import { scan, waitingFor } from '../core/signals.ts';
-import { summarise, type ClosedTrade, type Results } from '../core/results.ts';
+import { changes, LIMITS, listChanges, LIVE_LIMITS, SIGNAL } from '../core/setting-names.ts';
+import { splits, summarise, type SplitTrade } from '../core/results.ts';
 import { stopPct, targetPct } from '../core/sizing.ts';
 import { CANDLE_MS, dayStatus, dayWords, SESSION_CLOSE, isSessionOpen, istDate, istMsOfDay, istTime, shortTime, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
 import type { Candle, Instrument, Limits, Mode, SignalConfig } from '../core/types.ts';
@@ -55,8 +56,26 @@ const PHRASE_KEY = 'live-phrase';
 const PAPER_SEEN_KEY = 'paper-results-seen';
 const FEED_SIZE = 40;
 const CHECK_WAIT_MS = 2 * MINUTE;
+/** How long the banner about a failed step stays after the last fault. */
+const FAULT_SHOWN_MS = MINUTE;
 
-const closedTrade = (p: Position): ClosedTrade => ({ closedAt: p.closedAt!, day: p.day, net: p.net!, gross: p.gross!, charges: p.charges! });
+const closedTrade = (p: Position): SplitTrade => ({
+  closedAt: p.closedAt!, day: p.day, net: p.net!, gross: p.gross!, charges: p.charges!,
+  underlying: p.underlying, kind: p.instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK', reason: p.exitReason!,
+});
+
+/** What the owner changed, with the old and the new value. The server's address is not written down. */
+function changedText(before: Settings, after: Settings): string {
+  const parts = [
+    ...listChanges([...before.watchlist.indices, ...before.watchlist.stocks], [...after.watchlist.indices, ...after.watchlist.stocks]).map((t) => `Watchlist: ${t}`),
+    ...changes(LIMITS, before.paper, after.paper).map((t) => `PAPER: ${t}`),
+    ...changes(LIVE_LIMITS, before.live, after.live).map((t) => `LIVE: ${t}`),
+    ...changes(SIGNAL, before.signal, after.signal),
+    ...changes([['enabled', 'AI on'], ['model', 'AI model']], before.ai, after.ai),
+    ...(before.server.static_ip === after.server.static_ip ? [] : ['Static IP address']),
+  ];
+  return parts.length === 0 ? 'Nothing is different' : parts.join('. ');
+}
 
 interface ReplayRig {
   engine: Engine;
@@ -120,6 +139,9 @@ export class Runtime {
   private check: { closed: number; names: Set<string>; quiet: string[]; short: string[] } | null = null;
   private readonly lines = new Map<string, { candles: Candle[]; settings: Settings['signal']; line: Watching }>();
   private clock: NodeJS.Timeout | undefined;
+  /** D62: when a step last failed, and which faults are in the log already. */
+  private faultAt = -Infinity;
+  private readonly faults = new Set<string>();
   /** D54: what is kept for judging afterwards. */
   private readonly records: Records;
   private readonly backup: Backup;
@@ -259,7 +281,10 @@ export class Runtime {
       cfg: (): EngineConfig => ({
         signal: this.signalConfig(mode === 'LIVE' ? this.saved : this.settings), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges,
       }),
-      onChange: this.changed, onJournal: (row: JournalRow) => this.onJournal(row), onError: (where: string, err: unknown) => log(`engine ${mode} ${where}`, 'step failed', err),
+      onChange: this.changed, onJournal: (row: JournalRow) => this.onJournal(row), onError: (where: string, err: unknown) => {
+        if ((err as { code?: string }).code === 'ERR_SQLITE_ERROR') this.faultAt = this.now();
+        log(`engine ${mode} ${where}`, 'step failed', err);
+      },
     };
   }
   /** LIVE never sees the daily switch: it goes by the saved values. */
@@ -297,14 +322,14 @@ export class Runtime {
       want: () => ({ ...this.settings.watchlist, warmupDays: this.settings.signal.warmup_trading_days }),
       held: () => engines.flatMap((e) => e.live()).map((p) => p.instrument),
       onTick: (id, q) => {
-        for (const e of engines) void e.onTick(id, q);
-        this.changed();
+        for (const e of engines) this.guard(`price for ${e.mode}`, () => void e.onTick(id, q));
+        this.guard('screen update', this.changed);
       },
       // Only the engine of the current mode may open a trade.
       onCandles: (w, candles) => {
         if (this.mode === 'REPLAY') return;
         this.records.candles(w.underlying, candles);
-        this.recordCheck(w, candles);
+        this.guard('candle check', () => this.recordCheck(w, candles));
         void this.engine.onCandles(w, candles);
       },
       onRefused: () => this.sessionRefused(), onOrder: () => this.orderChanged(), onChange: this.changed, say: (text) => this.note(text),
@@ -346,25 +371,43 @@ export class Runtime {
     return true;
   }
 
-  /** Runs once a second. */
+  /** One failed step, such as a save on a full disk, must not stop the app or the steps after it (D62). */
+  private guard(where: string, step: () => void): void {
+    try {
+      step();
+    } catch (err) {
+      this.faultAt = this.now();
+      const text = `${where} ${(err as Error).message}`;
+      if (!this.faults.has(text)) log('runtime', `${where}: step failed`, err);
+      this.faults.add(text);
+    }
+  }
+
+  /** Runs once a second. The order counts: what protects an open trade does not wait for what is only for the screen. */
   second(): void {
-    this.backup.second(this.now());
-    this.records.second(this.now(), this.mode, () => this.openMarks());
+    this.guard('session', () => this.endOfSession());
+    // PAPER and LIVE cannot be left for REPLAY while a trade is open, so REPLAY never needs live prices.
+    this.guard('live prices', () => (this.mode === 'REPLAY' ? this.feed?.stop() : this.feed?.second()));
+    this.guard('PAPER timer', () => void this.paper?.engine.onTimer());
+    this.guard('LIVE timer', () => {
+      if (this.live && (this.mode === 'LIVE' || this.live.engine.live().length > 0)) void this.live.engine.onTimer();
+    });
+    this.guard('backup', () => this.backup.second(this.now()));
+    this.guard('records', () => this.records.second(this.now(), this.mode, () => this.openMarks()));
+    this.guard('candle check', () => this.reportCheck());
+    this.guard('daily switch', () => this.reportPart());
+    this.guard('day summary', () => {
+      const day = istDate(this.now());
+      if (this.paper && this.mode !== 'REPLAY' && istMsOfDay(this.now()) >= SESSION_CLOSE * MINUTE && !this.db.getKv(summaryKey(this.mode, day))) this.summariseDay(this.mode, day);
+    });
+  }
+  private endOfSession(): void {
     if (this.kite?.session.expire()) this.note('The Zerodha session ended at 06:00, as it does every day. Log in again to continue.');
     // O7: LIVE never survives 06:00 IST.
     if (this.mode === 'LIVE' && !phraseHolds(this.db.getKv<number>(PHRASE_KEY), this.now())) {
       this.setMode('PAPER');
       this.note('LIVE ended at 06:00, as it does every day. The app is back in PAPER.');
     }
-    // PAPER and LIVE cannot be left for REPLAY while a trade is open, so REPLAY never needs live prices.
-    if (this.mode === 'REPLAY') this.feed?.stop();
-    else this.feed?.second();
-    this.reportCheck();
-    this.reportPart();
-    void this.paper?.engine.onTimer();
-    if (this.live && (this.mode === 'LIVE' || this.live.engine.live().length > 0)) void this.live.engine.onTimer();
-    const day = istDate(this.now());
-    if (this.paper && this.mode !== 'REPLAY' && istMsOfDay(this.now()) >= SESSION_CLOSE * MINUTE && !this.db.getKv(summaryKey(this.mode, day))) this.summariseDay(this.mode, day);
   }
   /** D54: every filled open trade that has a price, as if it were closed at that price. */
   private openMarks(): { positionId: string; last: number; quoteTs: number; gross: number; net: number }[] {
@@ -554,7 +597,7 @@ export class Runtime {
       if (r.settings.paper.capital_rupees !== before.paper.capital_rupees) this.db.setKv(capitalSinceKey('PAPER'), this.now());
       if (r.settings.live.capital_rupees !== before.live.capital_rupees) this.db.setKv(capitalSinceKey('LIVE'), this.now());
       if (section === 'watchlist') this.feed?.reload();
-      this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner changed the ${section} settings` });
+      this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner saved the ${section} settings. ${changedText(before, this.settings)}` });
       this.changed();
     }
     return { ...r, settings: this.settings };
@@ -581,12 +624,13 @@ export class Runtime {
     const tuned = use === 'tuned' || use === 'switch';
     if (tuned && (this.mode === 'LIVE' || this.db.livePositions('LIVE').length > 0)) return refuse('The tuned values are not proven, so they cannot be picked while LIVE is on or a LIVE trade is open. Go back to PAPER first.');
     if (tuned && !this.strategySets.tuned) return refuse('config/strategy-tuned.json is missing or has a wrong value. Nothing was changed.');
+    const before = this.settings;
     const r = saveStrategyValues(this.db, this.strategy, use === 'own' ? values : this.strategySets[use === 'default' ? 'default' : 'tuned'], use === 'switch');
     if (Object.keys(r.errors).length === 0) {
       this.saved = r.settings;
       this.part = this.partNow();
       const what = use === 'switch' ? 'chose the tuned values for the morning and the default values after that' : use === 'own' ? 'went back to the earlier strategy values' : `switched to the ${use} strategy values`;
-      this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner ${what}` });
+      this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner ${what}. ${changedText(before, this.settings)}` });
       this.changed();
     }
     return { ...r, settings: this.settings };
@@ -629,6 +673,7 @@ export class Runtime {
     const kill = this.db.getKv<KillState>(KILL_KEY);
     if (kill?.on) out.push({ id: 'KILL_ON', tone: 'bad', title: `Kill switch on: ${kill.why}`, next: `${this.engine.live().length > 0 ? 'Open positions are being closed' : 'No position is open'}, and no new trade can start. Turn it off at the top when you are ready.` });
     const engineDay = istDate(this.mode === 'REPLAY' ? this.replay.clock.now() : this.now());
+    if (this.now() - this.faultAt < FAULT_SHOWN_MS) out.push({ id: 'STEP_FAILED', tone: 'bad', title: 'TradePilot could not save or finish a step', next: 'It keeps trying every second. Check that the disk of this computer is not full. If this stays, close TradePilot and start it again.' });
     const loss = this.engine.lossReached(engineDay);
     if (loss) out.push({ id: `${loss}_LOSS`, tone: 'bad', ...LOSS_TEXT[loss] });
     const open = this.openMode();
@@ -819,8 +864,9 @@ export class Runtime {
     return { mode: this.mode, label: LABELS[this.mode] };
   }
 
-  private resultsOf(mode: Mode): Results {
-    return summarise(this.db.positions(mode).filter((p) => p.state === 'CLOSED').map(closedTrade));
+  private resultsOf(mode: Mode): ResultsPage['paper'] {
+    const trades = this.db.positions(mode).filter((p) => p.state === 'CLOSED').map(closedTrade);
+    return { ...summarise(trades), splits: splits(trades) };
   }
   results(): ResultsPage {
     return { paper: this.resultsOf('PAPER'), live: this.resultsOf('LIVE'), replay: this.resultsOf('REPLAY') };

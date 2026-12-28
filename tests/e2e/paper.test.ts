@@ -48,8 +48,10 @@ test('log in to Zerodha from Connect, then a PAPER trade shows on Today', async 
   expect(p.kite.writes()).toEqual([]);
 });
 
-test('every watched index has its own chart, and a trade keeps its chart on top', async ({ page }) => {
+test('every watched index has its own chart, one at a time on a phone, and a trade puts its chart on top', async ({ page }) => {
   test.setTimeout(60_000);
+  const wide = { width: 820, height: 900 };
+  const phone = { width: 360, height: 800 };
   p.rt.changeSetting('watchlist', { indices: ['NIFTY', 'BANKNIFTY', 'SENSEX'], stocks: [] });
   // Made-up candles near ₹150 for the contract that the trade buys.
   p.kite.state.candles.set(601, niftyCandles(0.0984));
@@ -57,16 +59,24 @@ test('every watched index has its own chart, and a trade keeps its chart on top'
   await p.zerodhaLogin();
   await logIn(page, url);
   const titles = page.getByRole('heading', { name: /, 15 minutes$/ });
+  await expect(titles).toHaveText(['NIFTY, 15 minutes']);
+  await page.setViewportSize(wide);
   await expect(titles).toHaveText(['NIFTY, 15 minutes', 'BANKNIFTY, 15 minutes', 'SENSEX, 15 minutes']);
   await expect(page.locator('.chart')).toHaveCount(3);
+  await page.setViewportSize(phone);
   await shot(page, 'paper-three-indices', true);
   p.setTime('13:45');
   p.advance(34_000);
+  await expect(titles).toHaveText([/^NIFTY26D29/], { timeout: 20_000 });
+  await page.setViewportSize(wide);
   await expect(titles).toHaveText([/^NIFTY26D29/, 'NIFTY, 15 minutes', 'BANKNIFTY, 15 minutes', 'SENSEX, 15 minutes'], { timeout: 20_000 });
   await expect(page.locator('.trades li.open')).toContainText('Open', { timeout: 20_000 });
   await expect(page.getByRole('img', { name: '15-minute candles of NIFTY26D2924000CE with entry, stop and target lines' })).toBeVisible({ timeout: 20_000 });
   expect(await page.locator('.chart.small').count()).toBe(3);
+  await page.setViewportSize(phone);
   await shot(page, 'paper-three-indices-in-trade', true);
+  await page.getByLabel('Chart to show').selectOption('SENSEX');
+  await expect(titles).toHaveText(['SENSEX, 15 minutes']);
   for (const [width, height] of [[820, 900], [1440, 900]] as const) {
     await page.setViewportSize({ width, height });
     await shot(page, `paper-three-indices-${width}`, true);
@@ -80,6 +90,8 @@ test('the owner picks which watched stock to see, and the choice is remembered',
   await p.zerodhaLogin();
   await logIn(page, url);
   const titles = page.getByRole('heading', { name: /, 15 minutes$/ });
+  await expect(page.getByLabel('Chart to show').getByRole('option')).toHaveText(['NIFTY', 'MADEUP', 'MADEUP2']);
+  await page.setViewportSize({ width: 820, height: 900 });
   await expect(titles).toHaveText(['NIFTY, 15 minutes', 'MADEUP, 15 minutes']);
   await page.getByLabel('Stock to show').selectOption('MADEUP2');
   await expect(titles).toHaveText(['NIFTY, 15 minutes', 'MADEUP2, 15 minutes']);
@@ -90,7 +102,6 @@ test('the owner picks which watched stock to see, and the choice is remembered',
   await page.setViewportSize({ width: 1440, height: 900 });
   await shot(page, 'paper-stock-picker-1440', true);
   // A stock that leaves the watchlist gives way to one that is still watched.
-  await page.setViewportSize({ width: 360, height: 800 });
   p.rt.changeSetting('watchlist', { indices: ['NIFTY'], stocks: ['MADEUP'] });
   await expect(titles).toHaveText(['NIFTY, 15 minutes', 'MADEUP, 15 minutes'], { timeout: 10_000 });
   await expect(page.getByLabel('Stock to show')).toHaveCount(0);

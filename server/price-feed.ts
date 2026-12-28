@@ -268,7 +268,7 @@ export class PriceFeed implements MarketData {
     for (const t of ticks) {
       const i = this.byToken.get(t.token);
       if (!i) continue;
-      const q: Quote = { bid: t.bid, ask: t.ask, ltp: t.ltp, ts };
+      const q: Quote = { bid: t.bid, ask: t.ask, ltp: t.ltp, ts, ...(t.bids && t.asks ? { bids: t.bids, asks: t.asks } : {}) };
       this.lastTick = ts;
       this.quotes.set(i.id, q);
       if (complete(i, q)) for (const done of this.waiting.get(i.id) ?? []) done();

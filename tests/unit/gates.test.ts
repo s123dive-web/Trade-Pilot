@@ -8,7 +8,7 @@ const good: GateInput = {
   mode: 'LIVE', now, kind: 'STOCK', killOn: false, sessionValid: true, dayStatus: { kind: 'TRADING' },
   dayPnl: 0, capitalPaise: 20_000_000, maxDailyLossPct: 4, dayLossBreached: false, longLoss: null,
   tradesToday: 0, maxTradesPerDay: 4, openPositions: 0, maxOpenPositions: 2,
-  busyOnUnderlying: false, lastExitOnUnderlying: null,
+  busyOnUnderlying: false, sameWayIndices: [], lastExitOnUnderlying: null,
   quote: { bid: 100_000, ask: 100_050, ltp: 100_000, ts: now - 1000 },
   qty: 10, targetProfit: 15_000, estimatedCharges: 5_000,
   signalCloseTs: now, entryFrom: '09:45', entryTo: '14:45', squareOff: '15:10',
@@ -51,6 +51,10 @@ describe('O4 gates', () => {
     expect(failed({ busyOnUnderlying: true })).toBe('G5');
     expect(failed({ lastExitOnUnderlying: now - 30 * MINUTE + 1 })).toBe('G5');
     expect(failed({ lastExitOnUnderlying: now - 30 * MINUTE })).toBeNull();
+  });
+  it('G5 the same index bet twice (D60)', () => {
+    expect(failed({ kind: 'OPTION', sameWayIndices: ['NIFTY'] })).toBe('G5');
+    expect(runGates({ ...good, sameWayIndices: ['NIFTY'] }, strategy.gates).failed?.detail).toContain('NIFTY is already in a trade in the same direction');
   });
   it('G6 liquidity', () => {
     const q = (bid: number | null, ask: number | null, ltp: number) => ({ bid, ask, ltp, ts: now });
