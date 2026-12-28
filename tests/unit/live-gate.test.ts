@@ -124,7 +124,8 @@ describe('O7 live gate: each item alone keeps LIVE shut', () => {
 });
 
 describe('S10: one door to real orders', () => {
-  const files = ['core', 'engine', 'brokers', 'server', 'ai', 'scripts'].flatMap((d) => (readdirSync(d, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')).map((f) => `${d}/${f}`));
+  // Windows lists files with a backslash. The names below are written with a forward slash on every system.
+  const files = ['core', 'engine', 'brokers', 'server', 'ai', 'scripts'].flatMap((d) => (readdirSync(d, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')).map((f) => `${d}/${f.replaceAll('\\', '/')}`));
   const having = (re: RegExp) => files.filter((f) => re.test(readFileSync(f, 'utf8'))).sort();
   it('only orders.ts names an order address, only live.ts imports it, and only the runtime opens the door, once', () => {
     expect(files.length).toBeGreaterThan(30);
