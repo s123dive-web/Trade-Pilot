@@ -21,7 +21,7 @@ import { ReplayBroker } from '../brokers/replay.ts';
 import { capitalSinceKey, Engine, KILL_KEY, type KillState, type LossId } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
 import type { Agent, EngineConfig, JournalRow, Position, Watch } from '../engine/types.ts';
-import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, LiveInfo, ModeAnswer, ResultsPage, SettingErrors, Settings, StrategySets, Watching } from './api-types.ts';
+import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, LiveInfo, ModeAnswer, ResultsPage, SettingErrors, Settings, StrategySets, StrategyValues, Watching } from './api-types.ts';
 import { Backup } from './backup.ts';
 import { loadCharges, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
@@ -590,10 +590,12 @@ export class Runtime {
     const when = section === 'live' ? this.liveInPlay() : null;
     const looser = when ? looserLimits(this.settings.live, values, when) : {};
     if (Object.keys(looser).length > 0) return { settings: this.settings, errors: looser };
+    const locked = this.setBySwitch(section, values);
+    if (Object.keys(locked).length > 0) return { settings: this.settings, errors: locked };
     const before = this.settings;
     const r = saveSection(this.db, this.strategy, section, values);
     if (Object.keys(r.errors).length === 0) {
-      this.saved = this.endSwitchIfOwn(section, r.settings, before);
+      this.saved = r.settings;
       if (r.settings.paper.capital_rupees !== before.paper.capital_rupees) this.db.setKv(capitalSinceKey('PAPER'), this.now());
       if (r.settings.live.capital_rupees !== before.live.capital_rupees) this.db.setKv(capitalSinceKey('LIVE'), this.now());
       if (section === 'watchlist') this.feed?.reload();
@@ -602,14 +604,16 @@ export class Runtime {
     }
     return { ...r, settings: this.settings };
   }
-  /** Own entry rules or option limits typed over a set end the daily switch. The other half stays as it was in use. */
-  private endSwitchIfOwn(section: string, now: Settings, before: Settings): Settings {
-    if (!now.strategy.switchDaily) return now;
+  /** The daily switch fills in the entry rules and PAPER option limits, so own values for them are refused while it is on (D59). */
+  private setBySwitch(section: string, values: unknown): SettingErrors {
+    if (!this.saved.strategy.switchDaily || (section !== 'signal' && section !== 'paper') || typeof values !== 'object' || values === null) return {};
+    const asked = values as Record<string, unknown>;
+    const other = (s: StrategyValues) => Object.entries(s[section]).filter(([k, v]) => k !== 'square_off' && asked[k] !== v).map(([k]) => k);
     const sets = [this.strategySets.default, this.strategySets.tuned].filter((s) => s !== null);
-    const { stop_loss_pct_options, target_pct_options } = now.paper;
-    const known = section === 'signal' ? sets.some((s) => rulesOf({ ...s.signal, square_off: '' }) === rulesOf({ ...now.signal, square_off: '' }))
-      : section === 'paper' ? sets.some((s) => s.paper.stop_loss_pct_options === stop_loss_pct_options && s.paper.target_pct_options === target_pct_options) : true;
-    return known ? now : saveStrategyValues(this.db, this.strategy, { signal: section === 'signal' ? now.signal : before.signal, paper: section === 'paper' ? now.paper : before.paper }).settings;
+    // The screen can be half a minute behind the move to the other set. Those values are still not the owner's own.
+    if (sets.some((s) => other(s).length === 0)) return {};
+    const now = this.settings;
+    return Object.fromEntries(other({ signal: now.signal, paper: { stop_loss_pct_options: now.paper.stop_loss_pct_options, target_pct_options: now.paper.target_pct_options } }).map((k) => [k, 'The daily switch sets this. To use your own value, first press "Use default values" or "Use tuned values".']));
   }
   /** Why LIVE limits can only get stricter now, or null (D57). */
   private liveInPlay(): string | null {

@@ -149,6 +149,7 @@ th:last-child, td:last-child { text-align: right; }
 .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
 input, select, textarea { font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid #5a6a85; border-radius: 8px; padding: 9px 10px; width: 100%; min-height: 44px; }
+input:disabled { color: var(--muted); background: transparent; border-style: dashed; opacity: 1; }
 [aria-invalid='true'] { border-color: var(--bad); }
 .fields { display: grid; gap: 10px; margin: 8px 0; }
 fieldset { border: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }

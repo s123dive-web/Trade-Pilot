@@ -25,8 +25,8 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
         <>
           <ModeCard mode={mode} />
           <Watchlist value={data.watchlist} onSaved={set} />
-          <NumbersCard title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={limitsInShort(data.paper)} />
-          <NumbersCard title="Strategy values" note="Unproven. REPLAY ignores changes here" section="signal" fields={SIGNAL} value={data.signal} onSaved={set} top={<StrategyChoice now={data} onSaved={set} />}>
+          <NumbersCard title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={limitsInShort(data.paper)} locked={data.strategy.switchDaily ? { fields: OPTION_LIMITS.map(([k]) => k), why: 'The daily switch sets the stop-loss and target for options. You can change the rest.' } : undefined} />
+          <NumbersCard title="Strategy values" note="Unproven. REPLAY ignores changes here" section="signal" fields={SIGNAL} value={data.signal} onSaved={set} top={<StrategyChoice now={data} onSaved={set} />} locked={data.strategy.switchDaily ? { fields: SIGNAL.map(([k]) => k), why: 'There is nothing to type here. The daily switch fills these in, and it moves to the default values by itself. To use your own values, first press "Use default values" or "Use tuned values" above.' } : undefined}>
             <p className="caption">Every position closes at 15:10 IST. That time cannot be changed.</p>
           </NumbersCard>
           <AiCard value={data.ai} onSaved={set} />
@@ -190,6 +190,8 @@ function readNumber(text: string): number | string | null {
 
 function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
   title: string; note: string; section: S; fields: [keyof Settings[S] & string, string][]; value: Settings[S]; onSaved: Saved; short?: string | null; top?: ReactNode; children?: ReactNode;
+  /** Fields something else fills in. When that is all of them, there is no Save button. */
+  locked?: { fields: string[]; why: string } | undefined;
 }) {
   const asText = (v: Settings[S]): Record<string, string> => Object.fromEntries(p.fields.map(([k]) => [k, v[k] === null ? '' : String(v[k])]));
   const [form, setForm] = useState(() => asText(p.value));
@@ -213,12 +215,13 @@ function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
       {p.top}
       <details>
         <summary>Show and change</summary>
+        {p.locked && <p>{p.locked.why}</p>}
         <div className="fields">
           {p.fields.map(([k, label]) => (
             <label key={k}>
               {label}
               <input
-                inputMode={k.startsWith('entry_') ? 'text' : 'decimal'} value={form[k]} aria-invalid={k in s.errors} aria-describedby={k in s.errors ? `${p.section}-${k}` : undefined}
+                inputMode={k.startsWith('entry_') ? 'text' : 'decimal'} value={form[k]} disabled={p.locked?.fields.includes(k)} aria-invalid={k in s.errors} aria-describedby={k in s.errors ? `${p.section}-${k}` : undefined}
                 onChange={(e) => {
                   setForm({ ...form, [k]: e.target.value });
                   s.touched();
@@ -229,7 +232,7 @@ function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
           ))}
         </div>
         {p.children}
-        <SaveBar s={s} what={p.title} onSave={() => void s.save(values())} />
+        {p.fields.some(([k]) => !p.locked?.fields.includes(k)) && <SaveBar s={s} what={p.title} onSave={() => void s.save(values())} />}
       </details>
     </Card>
   );
@@ -257,7 +260,7 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
   if (loading) return <Loading what="the two sets of values" />;
   if (!sets) return <Failed error={error ?? 'The two sets of values did not load.'} retry={reload} />;
   const right = same(now, sets.default) ? 'default' : sets.tuned && same(now, sets.tuned) ? 'tuned' : 'own';
-  const inUse = switching && sets.tuned ? 'switch' : right;
+  const inUse = switching ? 'switch' : right;
   const until = sets.tuned?.signal.entry_to;
   /** back: what Undo returns to. */
   const use = async (which: keyof typeof NAMES, back?: Settings) => {
@@ -288,7 +291,7 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
         {said ? said.note : inUse === 'switch' ? `Right now: ${NAMES[right].toLowerCase()}.` : 'Trades already open keep their stop-loss and target.'}
         {said?.undo && <button className="plain-button" disabled={busy} onClick={() => void use(said.before.strategy.switchDaily ? 'switch' : 'own', said.before)}>Undo</button>}
       </div>
-      {inUse === 'switch' && <p className="caption">Every day starts on the tuned values. After the {until} check, the default values take over once all trades opened before then have closed. PAPER only: LIVE stays locked while this is on.</p>}
+      {inUse === 'switch' && until && <p className="caption">Every day starts on the tuned values. After the {until} check, the default values take over once all trades opened before then have closed. PAPER only: LIVE stays locked while this is on.</p>}
       <p className="caption">Another set starts the PAPER count for LIVE again. Going back brings the old count back.</p>
       {problem && <Banner tone="warn" title="The values did not change">{problem}</Banner>}
       {!sets.tuned && <Banner tone="info" title="The tuned values cannot be used">config/strategy-tuned.json is missing or has a wrong value. The default values still work.</Banner>}

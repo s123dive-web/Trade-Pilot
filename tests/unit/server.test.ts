@@ -156,8 +156,8 @@ describe('D55 two sets of strategy values', () => {
     for (const payload of [{}, { use: 'best' }, { use: 'own' }, { use: '__proto__' }]) expect((await use(payload)).statusCode).toBe(400);
     expect(rt.getSettings()).toEqual(own);
   });
-  it('D59: own values typed over a set end the daily switch, other PAPER limits do not, and nobody can set it by hand', async () => {
-    const { use, put, rt } = await open();
+  it('D59: while the daily switch is on its values are locked, other PAPER limits are not, and nobody can set it by hand', async () => {
+    const { get, use, put, rt } = await open();
     expect((await use({ use: 'switch' })).json().settings.strategy).toEqual({ switchDaily: true });
     expect((await put('strategy', { switchDaily: false })).statusCode).toBe(400);
     const { paper, signal } = rt.getSettings();
@@ -166,14 +166,18 @@ describe('D55 two sets of strategy values', () => {
     await put('paper', { ...rt.getSettings().paper, stop_loss_pct_options: 25, target_pct_options: 50 });
     await put('signal', signal);
     expect(rt.getSettings()).toMatchObject({ strategy: { switchDaily: true }, paper: { max_trades_per_day: 3 } });
-    await put('signal', { ...signal, ema_fast: 7 });
-    expect(rt.getSettings()).toMatchObject({ strategy: { switchDaily: false }, signal: { ema_fast: 7 } });
-    await use({ use: 'switch' });
-    await put('paper', { ...rt.getSettings().paper, stop_loss_pct_options: 33 });
-    expect(rt.getSettings()).toMatchObject({ strategy: { switchDaily: false }, paper: { stop_loss_pct_options: 33 } });
-    await use({ use: 'switch' });
+    const on = structuredClone(rt.getSettings());
+    // What happened on 28 Dec: the default values with 11:00 typed as the last entry.
+    const { default: byDefault } = await get('/api/settings/strategy');
+    const refused = await put('signal', { ...byDefault.signal, entry_to: '11:00' });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().errors).not.toEqual({});
+    const typed = await put('paper', { ...on.paper, max_trades_per_day: 4, stop_loss_pct_options: 33 });
+    expect([typed.statusCode, Object.keys(typed.json().errors)]).toEqual([400, ['stop_loss_pct_options']]);
+    expect(rt.getSettings()).toEqual(on);
     await use({ use: 'default' });
-    expect(rt.getSettings().strategy.switchDaily).toBe(false);
+    expect((await put('signal', { ...byDefault.signal, ema_fast: 7 })).statusCode).toBe(200);
+    expect(rt.getSettings()).toMatchObject({ strategy: { switchDaily: false }, signal: { ema_fast: 7 } });
   });
   it('a broken tuned file is left out whole, and the default set still works', async () => {
     for (const tuned of [null, 'text', {}, { ...tunedFile, about: [] }, { ...tunedFile, signal: { ...tunedFile.signal, entry_to: '15:30' } }, { ...tunedFile, paper: {} }]) {
