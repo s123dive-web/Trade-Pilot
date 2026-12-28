@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api.ts';
+import { Brand, Logo } from '../ui.tsx';
 
 export function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
@@ -24,7 +25,7 @@ export function Login({ onDone }: { onDone: () => void }) {
         void submit();
       }}
     >
-      <h1>TradePilot</h1>
+      <h1><Logo /><Brand /></h1>
       <p>This is your TradePilot password, not your Zerodha password. This app never asks for your Zerodha password, PIN or TOTP.</p>
       <label>
         TradePilot password

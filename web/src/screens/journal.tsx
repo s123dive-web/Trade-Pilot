@@ -32,7 +32,7 @@ export function Journal({ version, mode }: { version: number; mode: string }) {
   return (
     <>
       <h1>Journal</h1>
-      <p className="caption">Every decision, taken or skipped, with its reason. {data?.label}.</p>
+      <p className="caption">Every decision, taken or skipped, with its reason.{data && ` ${data.label}.`}</p>
       <div className="tabs" role="group" aria-label="Show">
         {SHOW.map(([id, word]) => <button key={word} aria-pressed={id === show} onClick={() => setShow(id)}>{word}</button>)}
       </div>

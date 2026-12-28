@@ -34,8 +34,13 @@ test('O1.3: the three sample days play end to end, and every journal row has a r
   await expect(page.locator('.trades li.open')).toBeVisible({ timeout: 20_000 });
   await shot(page, 'today-in-trade');
   await expect(page.getByText('75 of 75 candles')).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('.trades li')).toHaveCount(3);
-  await page.getByText('The last step of each agent').click();
+  const log = page.getByRole('list', { name: 'Trade log, newest first' }).getByRole('listitem');
+  await expect(log).toHaveCount(6);
+  await expect(log.first()).toContainText(/15:10.*EXIT.*₹344\.69.*because it was 15:10/);
+  await expect(log.last()).toContainText(/13:45.*ENTER.*Bought 32 at ₹1,524\.07\. LONG signal, all gates passed/);
+  await expect(page.locator('.counts')).toHaveText('Signals3Blocked0Journal6 rowsLast trade−₹345');
+  await expect(page.locator('.session')).toHaveText(/Start₹2,00,000\.00Now, closed trades₹1,99,792\.53Change−₹207\.47/);
+  await expect(page.locator('.doing')).toContainText('finished');
   await expect(page.locator('.agents li')).toHaveCount(7);
   await expect(page.getByText('Made-up sample data').first()).toBeVisible();
   await shot(page, 'today-replay-done', true);
@@ -254,7 +259,7 @@ test('playing again starts from zero', async ({ page }) => {
   await logIn(page, url);
   await playAll(page);
   await page.getByRole('button', { name: 'Play the sample days again' }).click();
-  await expect(page.locator('.trades li')).toHaveCount(0);
+  await expect(page.locator('.log li')).toHaveCount(0);
 });
 
 test('logging out of TradePilot ends the session', async ({ page }) => {
@@ -296,9 +301,10 @@ test('a long Watching list keeps its size and scrolls inside its own box', async
 });
 
 test('every screen fits small phones, foldables, laptops and large monitors', async ({ page }) => {
+  test.setTimeout(90_000);
   await logIn(page, url);
   await playAll(page);
-  for (const [width, height] of [[320, 640], [412, 915], [820, 900], [1024, 768], [1440, 900], [1920, 1080]] as const) {
+  for (const [width, height] of [[320, 640], [400, 890], [412, 915], [915, 412], [744, 1133], [810, 870], [870, 810], [820, 900], [1024, 768], [1200, 800], [1440, 900], [1920, 1080], [2560, 1440]] as const) {
     await page.setViewportSize({ width, height });
     for (const tab of ['Journal', 'Results', 'Connect', 'Settings', 'Today']) {
       await page.getByRole('navigation').getByRole('link', { name: tab }).click();
@@ -307,8 +313,8 @@ test('every screen fits small phones, foldables, laptops and large monitors', as
       await noSideScroll(page);
       await expect(page.getByRole('button', { name: 'Kill switch' })).toBeInViewport();
     }
-    // The next step is on the first screen without scrolling.
-    await expect(page.getByRole('link', { name: 'Set up PAPER' })).toBeInViewport();
-    if (width === 820 || width === 1440) await shot(page, `today-${width}`);
+    // The next step is on the first screen without scrolling. A phone on its side is too low for that.
+    if (height > 480) await expect(page.getByRole('link', { name: 'Set up PAPER' })).toBeInViewport();
+    if ([400, 810, 820, 1440, 1920].includes(width)) await shot(page, `today-${width}`);
   }
 });

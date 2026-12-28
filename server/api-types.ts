@@ -74,6 +74,8 @@ export interface OpenPosition {
   gross: number;
   charges: number;
   net: number;
+  /** null until the entry order is filled. */
+  openedAt: number | null;
 }
 export interface ClosedPosition {
   id: string;
@@ -95,6 +97,13 @@ export interface ChartData {
   candles: { ts: number; open: number; high: number; low: number; close: number }[];
   levels: { entry: number; stop: number; target: number } | null;
   marks: { ts: number; side: Side; exit: boolean }[];
+  /** The two averages the rules compare (O2), in paise, one value per candle. null for an option contract, because the rules read its index. */
+  averages: { fast: Average; slow: Average } | null;
+}
+export interface Average {
+  /** Length in candles. */
+  n: number;
+  at: (number | null)[];
 }
 
 /** One watched instrument after its last finished candle. Display only. */
@@ -117,6 +126,8 @@ export interface AppState {
   numbers: { balance: number; trades: number; wins: number; losses: number };
   /** Today against the daily limits. net is realised plus open, after charges. */
   limits: { net: number; floor: number; trades: number; maxTrades: number };
+  /** Journal counts for the same time as `period`. */
+  flow: { signals: number; blocked: number; rows: number };
   watching: Watching[];
   /** Names in the owner's watchlist. */
   watchlist: number;
