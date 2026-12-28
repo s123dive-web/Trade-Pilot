@@ -81,11 +81,9 @@ Caddy gets and renews the certificate by itself. Do not turn on access logs: the
 Open `https://trade.example.com` on your phone and log in. Then follow `docs/OWNER_CHECKLIST.md`.
 
 ## 8. Backup
-The journal and results are in `/var/lib/tradepilot/tradepilot.db`. Once a week, after 15:30:
-```bash
-sudo sqlite3 /var/lib/tradepilot/tradepilot.db ".backup /root/tradepilot-$(date +%F).db"
-```
-Copy the file off the server. Do not copy the `.db` file directly while the app runs. To restore: stop the service, move the old `tradepilot.db`, `-wal` and `-shm` files away, put the backup in place as `tradepilot.db`, run `sudo chown tradepilot:tradepilot` on it, and start.
+The journal and results are in `/var/lib/tradepilot/tradepilot.db`. The app copies them once a day after 15:35 to `/var/lib/tradepilot/backups` and keeps the newest 30 (D58). Connect shows the last copy. To use another folder, set `BACKUP_DIR` in `.env` and restart.
+
+Once a week, copy the newest file off the server, because a copy on the same disk is lost with it. Do not copy `tradepilot.db` itself while the app runs. The copies hold no login, so after a restore you log in again. To restore: stop the service, move the old `tradepilot.db`, `-wal` and `-shm` files away, put the backup in place as `tradepilot.db`, run `sudo chown tradepilot:tradepilot` on it, and start.
 
 Never restore an old backup while a LIVE trade is open: the app would not know that trade.
 

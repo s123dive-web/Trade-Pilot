@@ -87,4 +87,7 @@ export interface Limits {
   target_pct_stocks: number;
   max_open_positions: number;
   max_trades_per_day: number;
+  /** LIVE only (G3, D57). */
+  max_weekly_loss_pct?: number;
+  max_total_loss_pct?: number;
 }

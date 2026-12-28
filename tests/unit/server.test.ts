@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dayStatus, fromIst } from '../../core/time.ts';
-import { csvCell } from '../../server/app.ts';
+import { buildApp, csvCell } from '../../server/app.ts';
 import { checkHolidays, loadHolidays, loadTuned } from '../../server/config.ts';
 import { Db } from '../../server/db.ts';
 import { readEnv } from '../../server/env.ts';
 import { hideInLogs, log, maskId, scrub } from '../../server/log.ts';
+import { Runtime } from '../../server/runtime.ts';
 import { TEST_PASSWORD, testEnv, testServer } from '../fixtures/server.ts';
 
 type Server = Awaited<ReturnType<typeof testServer>>;
@@ -238,6 +239,27 @@ describe('REPLAY through the server', () => {
     await kill(false);
     expect(s.rt.state().kill.on).toBe(false);
   }, 20_000);
+});
+
+describe('page updates', () => {
+  it('a page that stays open never gets more updates a second than one that was just opened', async () => {
+    const rt = new Runtime({ env: testEnv(), db: new Db(':memory:'), ai: null });
+    const app = await buildApp(rt, { beatMs: 300 });
+    const login = await app.inject({ method: 'POST', url: '/api/login', payload: { password: TEST_PASSWORD } });
+    await app.ready();
+    const ws = await app.injectWS('/api/ws', { headers: { cookie: `tp_session=${login.cookies.find((c) => c.name === 'tp_session')!.value}` } });
+    let got = 0;
+    ws.on('message', () => (got += 1));
+    // Prices change all the time.
+    const prices = setInterval(() => (rt as unknown as { changed: () => void }).changed(), 10);
+    await new Promise((r) => setTimeout(r, 3000));
+    clearInterval(prices);
+    ws.terminate();
+    await app.close();
+    // 4 a second for changes and 3 for the beat. Before the fix every beat added 4 more, over 60 in this time.
+    expect(got).toBeGreaterThan(8);
+    expect(got).toBeLessThan(25);
+  });
 });
 
 describe('S7 logs', () => {

@@ -2,12 +2,13 @@
 import { randomUUID } from 'node:crypto';
 import { computeCharges } from '../core/costs.ts';
 import { pickOption } from '../core/contracts.ts';
-import { dayLossFloor, runGates, type GateInput } from '../core/gates.ts';
+import { lossFloor, runGates, type GateInput } from '../core/gates.ts';
+import { rulesOf } from '../core/live-gate.ts';
 import { formatRupees, toPaise } from '../core/money.ts';
 import { exitedText, signalText, skippedText, takenText } from '../core/reasons.ts';
 import { scan, type ScanRow } from '../core/signals.ts';
 import { entrySide, exitLevels, opposite, sizePosition, stopPct, targetPct, usableLevels } from '../core/sizing.ts';
-import { candleClose, istDate, istTime, isSquareOffTime } from '../core/time.ts';
+import { candleClose, istDate, istTime, isSquareOffTime, weekStart } from '../core/time.ts';
 import type { Candle, Direction, Mode, Quote, TradeKind } from '../core/types.ts';
 import { isTerminal, type Broker } from '../brokers/types.ts';
 import { Executor, isOpenOrder, limitThrough } from './executor.ts';
@@ -20,6 +21,21 @@ export interface KillState {
   on: boolean;
   why: string;
   ts: number;
+}
+
+/** When the owner last changed the capital of a mode. Results from then on count towards the size of a trade (D10). */
+export const capitalSinceKey = (mode: Mode): string => `capital-since:${mode}`;
+
+/** G3. The weekly and total limits exist only in LIVE (D57). */
+export type LossId = 'DAY' | 'WEEK' | 'TOTAL';
+interface LossStop {
+  id: LossId;
+  key: string;
+  floor: number;
+  net: () => number;
+  /** "the weekly loss limit of 8%" */
+  name: string;
+  until: string;
 }
 
 /** O5: how often LIVE is compared with the broker, and how soon again when something does not match. */
@@ -118,7 +134,7 @@ export class Engine {
         const hit = p.state === 'OPEN' && (p.side === 'BUY' ? ltp >= p.targetPaise : ltp <= p.targetPaise);
         await this.advance(hit ? this.executor.requestExit(p, 'TARGET') : p);
       }
-      await this.checkDayLoss();
+      await this.checkLosses();
     });
   }
 
@@ -138,7 +154,7 @@ export class Engine {
         async () => (this.kill().on ? this.flatten('KILL') : undefined),
         async () => (isSquareOffTime(this.d.now(), this.d.cfg().signal.square_off) ? this.flatten('TIME') : undefined),
         () => this.advanceAll(this.live()),
-        () => this.checkDayLoss(),
+        () => this.checkLosses(),
         async () => (due ? this.reconcile() : undefined),
       ]);
     });
@@ -251,6 +267,7 @@ export class Engine {
       if (!pick.ok) return this.skip({ ...base, code: 'CONTRACT', reason: skippedText(why, 'contract choice', pick.reason) }, 'RISK', pick.reason);
       instrument = pick.contract;
     }
+    const capital = this.sizingCapital(toPaise(limits.capital_rupees));
     const kind: TradeKind = instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK';
     const side = entrySide(kind, direction);
     // Asked first, because the broker can take seconds to answer and the price must be fresh after that.
@@ -262,7 +279,7 @@ export class Engine {
     const levels = price ? exitLevels(price, side, slPct, tgPct, instrument.tickPaise) : null;
     // D1: Risk Check previews the size with the Sizer's own function, because G7 needs it.
     const size = price
-      ? sizePosition({ capitalPaise: toPaise(limits.capital_rupees), riskPerTradePct: limits.risk_per_trade_pct, maxPositionPct: limits.max_position_pct, stopLossPct: slPct, entryPaise: price, lotSize: instrument.lotSize })
+      ? sizePosition({ capitalPaise: capital, riskPerTradePct: limits.risk_per_trade_pct, maxPositionPct: limits.max_position_pct, stopLossPct: slPct, entryPaise: price, lotSize: instrument.lotSize })
       : null;
     const qty = size?.qty ?? 0;
 
@@ -273,7 +290,7 @@ export class Engine {
     const live = this.live();
     const input: GateInput = {
       mode: this.mode, now, kind, killOn: this.kill().on, ...this.d.status(),
-      dayPnl: this.dayPnl(day), capitalPaise: toPaise(limits.capital_rupees), maxDailyLossPct: limits.max_daily_loss_pct, dayLossBreached: this.dayLossBreached(day),
+      dayPnl: this.dayPnl(day), capitalPaise: toPaise(limits.capital_rupees), maxDailyLossPct: limits.max_daily_loss_pct, dayLossBreached: this.lossReached(day) === 'DAY', longLoss: this.longLoss(day),
       tradesToday: today.length, maxTradesPerDay: limits.max_trades_per_day, openPositions: live.length, maxOpenPositions: limits.max_open_positions,
       busyOnUnderlying: live.some((p) => p.underlying === watch.underlying), lastExitOnUnderlying: Number.isFinite(lastExit) ? lastExit : null,
       quote, qty,
@@ -291,13 +308,13 @@ export class Engine {
     }
     this.say('RISK', 'ok', `${instrument.symbol}: all gates passed`);
     if (qty === 0) return this.skip({ ...detail, code: 'SIZE', reason: skippedText(why, 'the Sizer', 'size below one lot') }, 'SIZER', 'size below one lot');
-    this.say('SIZER', 'ok', `${instrument.symbol}: ${qty} (limited by ${size!.limitedBy === 'RISK' ? 'risk per trade' : 'position cap'})`);
+    this.say('SIZER', 'ok', `${instrument.symbol}: ${qty} (limited by ${size!.limitedBy === 'RISK' ? 'risk per trade' : 'position cap'}${capital < toPaise(limits.capital_rupees) ? `, on the ${formatRupees(capital)} left after losses` : ''})`);
 
     const limit = limitThrough(side, quote!, execution.entry_limit_offset_pct, instrument.tickPaise)!;
     const p: Position = {
       id: randomUUID(), mode: this.mode, day, instrument, underlying: watch.underlying, direction, side, state: 'ENTRY_PENDING',
       plannedQty: qty, filledQty: 0, exitedQty: 0, entryPaise: price!, exitPaise: null, stopPaise: levels!.stop, targetPaise: levels!.target,
-      stopPct: slPct, targetPct: tgPct, createdAt: now, openedAt: null, closedAt: null, exitReason: null, gross: null, charges: null, net: null,
+      stopPct: slPct, targetPct: tgPct, rules: rulesOf(s), createdAt: now, openedAt: null, closedAt: null, exitReason: null, gross: null, charges: null, net: null,
     };
     this.marks.set(instrument.id, quote!.ltp);
     this.journal({
@@ -485,19 +502,52 @@ export class Engine {
     }
   }
 
-  private lossKey = (day: string): string => `day-loss:${this.mode}:${day}`;
-  dayLossBreached(day: string): boolean {
-    return this.d.store.getKv<boolean>(this.lossKey(day)) === true;
+  /** D10: never more than the capital setting, and less after losses. REPLAY keeps its fixed amount (D11). */
+  private sizingCapital(setting: number): number {
+    if (this.mode === 'REPLAY') return setting;
+    const since = this.d.store.getKv<number>(capitalSinceKey(this.mode)) ?? 0;
+    return Math.max(0, Math.min(setting, setting + this.d.store.realised(this.mode, { closedAt: since })));
   }
-  private async checkDayLoss(): Promise<void> {
-    const day = istDate(this.d.now());
+
+  private lossStops(day: string): LossStop[] {
     const l = this.d.cfg().limits;
-    if (!this.dayLossBreached(day)) {
-      if (this.dayPnl(day) > dayLossFloor(toPaise(l.capital_rupees), l.max_daily_loss_pct)) return;
-      this.d.store.setKv(this.lossKey(day), true);
-      this.system('RISK', 'blocked', `The daily loss limit of ${l.max_daily_loss_pct}% was reached. Closing everything. No new trades until the next trading day.`, 'G3');
+    const capital = toPaise(l.capital_rupees);
+    const open = (): number => this.live().reduce((sum, p) => sum + this.openPnl(p).net, 0);
+    const stop = (id: LossId, word: string, key: string, pct: number, net: () => number, until: string): LossStop => ({
+      id, key, floor: lossFloor(capital, pct), net, name: `the ${word} loss limit of ${pct}%`, until,
+    });
+    const out = [stop('DAY', 'daily', `day-loss:${this.mode}:${day}`, l.max_daily_loss_pct, () => this.dayPnl(day), 'until the next trading day')];
+    const [week, total] = [l.max_weekly_loss_pct, l.max_total_loss_pct];
+    if (this.mode !== 'LIVE') return out;
+    const monday = weekStart(day);
+    if (week) out.push(stop('WEEK', 'weekly', `week-loss:${this.mode}:${monday}`, week, () => this.d.store.realised(this.mode, { day: monday }) + open(), 'until next week'));
+    if (total) out.push(stop('TOTAL', 'total', `total-loss:${this.mode}`, total, () => this.d.store.realised(this.mode) + open(), 'until the owner raises that limit on another day'));
+    return out;
+  }
+  /** Once reached, it holds: a later profit on an open trade does not lift it. The total one ends when the owner allows a larger loss. */
+  private holds(s: LossStop): boolean {
+    const saved = this.d.store.getKv<boolean | number>(s.key);
+    return typeof saved === 'number' ? s.floor >= saved : saved === true;
+  }
+  /** The longest loss stop that is on, or null. */
+  lossReached(day: string): LossId | null {
+    return this.lossStops(day).findLast((s) => this.holds(s))?.id ?? null;
+  }
+  private longLoss(day: string): string | null {
+    const s = this.lossStops(day).findLast((x) => x.id !== 'DAY' && (this.holds(x) || x.net() <= x.floor));
+    return s ? `${s.name} was reached, so no new trades ${s.until}` : null;
+  }
+  private async checkLosses(): Promise<void> {
+    let reached: LossStop | undefined;
+    for (const s of this.lossStops(istDate(this.d.now()))) {
+      if (!this.holds(s)) {
+        if (s.net() > s.floor) continue;
+        this.d.store.setKv(s.key, s.id === 'TOTAL' ? s.floor : true);
+        this.system('RISK', 'blocked', `${s.name.replace('the', 'The')} was reached. Closing everything. No new trades ${s.until}.`, 'G3');
+      }
+      reached ??= s;
     }
-    await this.flatten('DAILY_LOSS');
+    if (reached) await this.flatten(reached.id === 'DAY' ? 'DAILY_LOSS' : 'LOSS_LIMIT');
   }
 
   /** Turns the kill switch on at once, then closes everything as the next queued job. */

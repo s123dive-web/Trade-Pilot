@@ -32,6 +32,8 @@ export interface AppOptions {
   webRoot?: string;
   /** Lets a test list every route that exists. */
   onRoute?: (method: string, url: string) => void;
+  /** How often every page gets the state when nothing changes. */
+  beatMs?: number;
 }
 
 export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<FastifyInstance> {
@@ -94,13 +96,15 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
   app.get('/api/ws', { websocket: true }, (socket, req) => {
     let timer: NodeJS.Timeout | null = null;
     const push = (): void => {
+      // The beat calls this too. A timer left waiting would add one more sender every beat.
+      if (timer) clearTimeout(timer);
       timer = null;
       if (!loggedIn(req)) return socket.close(4401, 'session ended');
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(rt.state()));
     };
     const off = rt.onChange(() => (timer ??= setTimeout(push, PUSH_MS)));
     // A steady beat, so the browser can tell a quiet market from a dead server.
-    const beat = setInterval(push, 5000);
+    const beat = setInterval(push, o.beatMs ?? 5000);
     socket.on('close', () => {
       off();
       clearInterval(beat);

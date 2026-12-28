@@ -7,7 +7,7 @@ export type GateId = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'G7' | 'G8' | 'G9
 export const GATE_NAMES: Record<GateId, string> = {
   G1: 'Kill switch is off',
   G2: 'Session is valid and today is a trading day',
-  G3: 'Daily loss limit',
+  G3: 'Loss limits',
   G4: 'Trade and position counts',
   G5: 'No clash on this instrument',
   G6: 'Liquidity',
@@ -31,6 +31,8 @@ export interface GateInput {
   maxDailyLossPct: number;
   /** Stays true for the rest of the day once the limit is reached. */
   dayLossBreached: boolean;
+  /** Why the weekly or total loss limit stops new trades, or null. LIVE only. */
+  longLoss: string | null;
   tradesToday: number;
   maxTradesPerDay: number;
   openPositions: number;
@@ -73,8 +75,9 @@ const CHECKS: [GateId, Check][] = [
   [
     'G3',
     (i) => {
-      const ok = !i.dayLossBreached && i.dayPnl > dayLossFloor(i.capitalPaise, i.maxDailyLossPct);
-      return [ok, ok ? 'the daily loss limit is not reached' : `the daily loss limit of ${i.maxDailyLossPct}% was reached, so no new trades until the next trading day`];
+      const ok = !i.dayLossBreached && i.dayPnl > lossFloor(i.capitalPaise, i.maxDailyLossPct);
+      if (ok && i.longLoss) return [false, i.longLoss];
+      return [ok, ok ? 'no loss limit is reached' : `the daily loss limit of ${i.maxDailyLossPct}% was reached, so no new trades until the next trading day`];
     },
   ],
   [
@@ -140,8 +143,8 @@ const CHECKS: [GateId, Check][] = [
   ],
 ];
 
-export function dayLossFloor(capitalPaise: number, maxDailyLossPct: number): number {
-  return -Math.round((capitalPaise * maxDailyLossPct) / 100);
+export function lossFloor(capitalPaise: number, maxLossPct: number): number {
+  return -Math.round((capitalPaise * maxLossPct) / 100);
 }
 
 /** Runs the gates in order and stops at the first failure. */

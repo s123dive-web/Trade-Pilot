@@ -1,6 +1,9 @@
 // P6: the live switch and a LIVE trade in the browser, on the mock Kite server. No real order can leave this machine. All prices are made-up.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { LIVE_LIMITS, liveServer, STATIC_IP } from '../fixtures/live.ts';
+import { closedPosition, LIVE_LIMITS, liveServer, STATIC_IP } from '../fixtures/live.ts';
 import { logIn, shot } from './helpers.ts';
 
 let p: Awaited<ReturnType<typeof liveServer>>;
@@ -64,4 +67,34 @@ test('O7: seven checks, then the phrase, then a LIVE trade, a mismatch banner, a
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   await card.getByRole('button', { name: 'Go back to PAPER' }).click();
   await expect(page.locator('.badge')).toHaveText('PAPER');
+});
+
+test('D57: LIVE limits get stricter but not looser while LIVE is on, and the weekly loss limit shows on Today', async ({ page }) => {
+  await p.close();
+  const dir = mkdtempSync(join(tmpdir(), 'tp-backup-'));
+  p = await liveServer({ backupDir: dir });
+  url = await p.listen();
+  p.db.savePosition(closedPosition(1, '2026-12-21', { mode: 'LIVE', net: -1_600_000 }));
+  expect(await p.goLive()).toEqual({ ok: true });
+  await logIn(page, url);
+  await expect(page.getByText('Weekly loss limit reached')).toBeVisible();
+  await shot(page, 'live-week-loss');
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  const card = page.locator('.card', { hasText: 'No defaults: enter your own' });
+  await card.getByText('Show and change').click();
+  await card.getByLabel('Weekly loss limit').fill('50');
+  await card.getByLabel('Total loss limit').fill('10');
+  await card.getByRole('button', { name: 'Save LIVE limits' }).click();
+  await expect(card.getByText('Cannot be raised while LIVE is on. Enter 8 or less')).toBeVisible();
+  await card.getByLabel('Largest position').scrollIntoViewIfNeeded();
+  await shot(page, 'live-limits-refused');
+  await card.getByLabel('Weekly loss limit').fill('6');
+  await card.getByRole('button', { name: 'Save LIVE limits' }).click();
+  await expect(card.getByText('Saved', { exact: true })).toBeVisible();
+  expect(p.rt.getSettings().live).toMatchObject({ max_weekly_loss_pct: 6, max_total_loss_pct: 10 });
+  await page.getByRole('navigation').getByRole('link', { name: 'Connect' }).click();
+  await expect(page.getByText('Daily copy: ready')).toBeVisible();
+  await page.getByText(dir).evaluate((e, d) => (e.innerHTML = e.innerHTML.replace(d, 'data/backups')), dir); // the picture shows the usual folder
+  await shot(page, 'connect-backup', true);
+  rmSync(dir, { recursive: true });
 });

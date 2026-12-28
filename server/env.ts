@@ -1,4 +1,5 @@
 // Reads and checks the environment once at start. Values stay on the server (S2).
+import { join } from 'node:path';
 import { hideInLogs } from './log.ts';
 
 export interface Env {
@@ -14,6 +15,8 @@ export interface Env {
   port: number;
   publicOrigin: string | null;
   dataDir: string;
+  /** Where the daily copies of the database go (D58). */
+  backupDir: string;
   replayStepMs: number;
   /** Tests point these at a mock Kite server on this machine. */
   kiteApiRoot: string;
@@ -49,6 +52,7 @@ export function readEnv(e: NodeJS.ProcessEnv): Env {
     port: Number(e['PORT'] || 8080),
     publicOrigin: e['PUBLIC_ORIGIN'] || null,
     dataDir: e['DATA_DIR'] || './data',
+    backupDir: e['BACKUP_DIR'] || join(e['DATA_DIR'] || './data', 'backups'),
     replayStepMs: Number(e['REPLAY_STEP_MS'] || 600),
     kiteApiRoot: e['KITE_API_ROOT'] || 'https://api.kite.trade',
     kiteWsRoot: e['KITE_WS_ROOT'] || 'wss://ws.kite.trade',

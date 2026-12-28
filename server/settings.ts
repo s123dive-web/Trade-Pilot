@@ -15,26 +15,43 @@ const LIMIT_KEYS: (keyof Limits)[] = [
   'capital_rupees', 'risk_per_trade_pct', 'max_position_pct', 'max_daily_loss_pct', 'stop_loss_pct_options', 'target_pct_options',
   'stop_loss_pct_stocks', 'target_pct_stocks', 'max_open_positions', 'max_trades_per_day',
 ];
+/** Only LIVE has these (D57). */
+const LIVE_KEYS: (keyof Limits)[] = [...LIMIT_KEYS, 'max_weekly_loss_pct', 'max_total_loss_pct'];
+/** A higher value of one of these lets the app lose more. */
+const LOOSER_WHEN_HIGHER = LIVE_KEYS.filter((k) => !k.startsWith('stop_loss') && !k.startsWith('target'));
 
 export function defaultSettings(s: StrategyFile): Settings {
   const { square_off: _fixed, ...signal } = s.signal;
-  const live = Object.fromEntries(LIMIT_KEYS.map((k) => [k, k.startsWith('stop_loss') || k.startsWith('target') ? s.paper_limits[k] : null])) as Settings['live'];
+  const live = Object.fromEntries(LIVE_KEYS.map((k) => [k, k.startsWith('stop_loss') || k.startsWith('target') ? s.paper_limits[k] : null])) as Settings['live'];
   return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
 }
 
 export function loadSettings(db: Db, s: StrategyFile): Settings {
   const saved = db.getKv<Partial<Settings>>(KEY) ?? {};
   const base = defaultSettings(s);
-  return { ...base, ...saved };
+  // A limit that is newer than the saved values is empty, so L3 asks for it.
+  return { ...base, ...saved, live: { ...base.live, ...saved.live } };
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function checkLimits(v: Record<string, unknown>, allowNull: boolean): SettingErrors {
+/** While real money is in play today, a LIVE limit can only get stricter (D57). `when` says why. */
+export function looserLimits(now: Settings['live'], values: unknown, when: string): SettingErrors {
+  const v = isObject(values) ? values : {};
   const errors: SettingErrors = {};
-  for (const k of LIMIT_KEYS) {
+  for (const k of LIVE_KEYS) {
+    const [old, next] = [now[k], v[k]];
+    if (next === null) errors[k] = `Cannot be empty ${when}`;
+    else if (LOOSER_WHEN_HIGHER.includes(k) && old != null && typeof next === 'number' && next > old) errors[k] = `Cannot be raised ${when}. Enter ${old} or less`;
+  }
+  return errors;
+}
+
+function checkLimits(v: Record<string, unknown>, live: boolean): SettingErrors {
+  const errors: SettingErrors = {};
+  for (const k of live ? LIVE_KEYS : LIMIT_KEYS) {
     const n = v[k];
-    if (n === null && allowNull) continue;
+    if (n === null && live) continue;
     if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) errors[k] = 'Enter a number above 0';
     else if (k === 'capital_rupees' && n > 1e9) errors[k] = 'Enter ₹100 crore or less';
     // At 100% the stop-loss, or the target of a SHORT, would sit at a price of zero (D46).

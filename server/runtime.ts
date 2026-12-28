@@ -4,21 +4,23 @@ import { ClaudeClient, type AiClient } from '../ai/client.ts';
 import { DAILY_CEILING, Explainer, summaryKey, type DaySummary } from '../ai/explainer.ts';
 import { missingCharges } from '../core/costs.ts';
 import { toPaise } from '../core/money.ts';
-import { LIVE_PHRASE, liveChecks, MIN_PAPER_SESSIONS, MIN_PAPER_TRADES, phraseHolds, type LiveCheck } from '../core/live-gate.ts';
-import { dayLossFloor } from '../core/gates.ts';
+import { LIVE_PHRASE, liveChecks, MIN_PAPER_SESSIONS, MIN_PAPER_TRADES, phraseHolds, rulesOf, type LiveCheck, type PaperRecord } from '../core/live-gate.ts';
+import { lossFloor } from '../core/gates.ts';
 import { dayText } from '../core/reasons.ts';
 import { scan, waitingFor } from '../core/signals.ts';
-import { summarise, type Results } from '../core/results.ts';
+import { summarise, type ClosedTrade, type Results } from '../core/results.ts';
+import { stopPct, targetPct } from '../core/sizing.ts';
 import { CANDLE_MS, dayStatus, dayWords, SESSION_CLOSE, isSessionOpen, istDate, istMsOfDay, istTime, shortTime, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
 import type { Candle, Instrument, Limits, Mode, SignalConfig } from '../core/types.ts';
 import { KiteApi, KiteError } from '../brokers/kite/api.ts';
 import { KiteHttp } from '../brokers/kite/http.ts';
 import { PaperBroker } from '../brokers/paper.ts';
 import { ReplayBroker } from '../brokers/replay.ts';
-import { Engine, KILL_KEY, type KillState } from '../engine/engine.ts';
+import { capitalSinceKey, Engine, KILL_KEY, type KillState, type LossId } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
 import type { Agent, EngineConfig, JournalRow, Position, Watch } from '../engine/types.ts';
 import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, LiveInfo, ModeAnswer, ResultsPage, SettingErrors, Settings, StrategySets, Watching } from './api-types.ts';
+import { Backup } from './backup.ts';
 import { loadCharges, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
 import type { Env } from './env.ts';
@@ -28,7 +30,7 @@ import { log } from './log.ts';
 import { PriceFeed } from './price-feed.ts';
 import { Records } from './records.ts';
 import { validPostback } from './postback.ts';
-import { loadSettings, saveSection, saveStrategyValues, strategySets } from './settings.ts';
+import { loadSettings, looserLimits, saveSection, saveStrategyValues, strategySets } from './settings.ts';
 
 const AGENT_INFO: [Agent, string, string][] = [
   ['SCANNER', 'Scanner', 'Reads finished 15-minute candles and raises signals'],
@@ -40,6 +42,11 @@ const AGENT_INFO: [Agent, string, string][] = [
   ['EXPLAINER', 'Explainer', 'Rewrites reasons in plain English (AI, optional)'],
 ];
 const LABELS: Record<Mode, string> = { REPLAY: 'Made-up sample data', PAPER: 'Paper results, not real', LIVE: 'Real money' };
+const LOSS_TEXT: Record<LossId, Pick<Condition, 'title' | 'next' | 'goTo'>> = {
+  DAY: { title: 'Daily loss limit reached', next: 'Everything was closed. New trades can start on the next trading day.' },
+  WEEK: { title: 'Weekly loss limit reached', next: 'Everything was closed. New LIVE trades can start next week.' },
+  TOTAL: { title: 'Total loss limit reached', next: 'Everything was closed, and LIVE stays stopped. Look at the results before you decide anything. Only a higher total loss limit, set on another day, starts it again.', goTo: 'settings' },
+};
 const MODE_KEY = 'mode';
 const REPLAY_INDEX_KEY = 'replay-index';
 const IP_CHECK_KEY = 'ip-check';
@@ -47,6 +54,8 @@ const PHRASE_KEY = 'live-phrase';
 const PAPER_SEEN_KEY = 'paper-results-seen';
 const FEED_SIZE = 40;
 const CHECK_WAIT_MS = 2 * MINUTE;
+
+const closedTrade = (p: Position): ClosedTrade => ({ closedAt: p.closedAt!, day: p.day, net: p.net!, gross: p.gross!, charges: p.charges! });
 
 interface ReplayRig {
   engine: Engine;
@@ -73,6 +82,8 @@ export interface RuntimeDeps {
   tuned?: unknown;
   /** Tests pass a stand-in. null means no key. */
   ai?: AiClient | null;
+  /** Left out, no copies are made. */
+  backupDir?: string;
 }
 
 export class Runtime {
@@ -107,6 +118,7 @@ export class Runtime {
   private clock: NodeJS.Timeout | undefined;
   /** D54: what is kept for judging afterwards. */
   private readonly records: Records;
+  private readonly backup: Backup;
   private readonly ai: AiClient | null;
   readonly explainer: Explainer;
 
@@ -122,6 +134,7 @@ export class Runtime {
     this.settings = loadSettings(d.db, this.strategy);
     this.mode = d.db.getKv<Mode>(MODE_KEY) ?? 'REPLAY';
     this.records = new Records({ store: d.db, holidays: this.holidays, say: (text) => this.note(text) });
+    this.backup = new Backup({ store: d.db, dir: d.backupDir ?? null, say: (text) => this.note(text) });
     this.ai = d.ai !== undefined ? d.ai : d.env.anthropicKey ? new ClaudeClient({ apiKey: d.env.anthropicKey }) : null;
     this.explainer = new Explainer({ store: d.db, client: this.ai, settings: () => this.settings.ai, now: this.now, onChange: this.changed, onError: (err) => log('explainer', 'AI call failed', err) });
     const { kiteApiKey, kiteApiSecret, kiteApiRoot, kiteLoginUrl, dataKey } = d.env;
@@ -240,10 +253,13 @@ export class Runtime {
         options: () => this.feed?.options() ?? [],
       },
       cfg: (): EngineConfig => ({
-        signal: { ...this.settings.signal, square_off: this.strategy.signal.square_off }, gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges,
+        signal: this.signalConfig(), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges,
       }),
       onChange: this.changed, onJournal: (row: JournalRow) => this.onJournal(row), onError: (where: string, err: unknown) => log(`engine ${mode} ${where}`, 'step failed', err),
     };
+  }
+  private signalConfig(): SignalConfig {
+    return { ...this.settings.signal, square_off: this.strategy.signal.square_off };
   }
   private sessionStatus() {
     return { sessionValid: this.kite?.session.accessToken() != null, dayStatus: this.today() };
@@ -291,7 +307,7 @@ export class Runtime {
   }
   /** Display only: which names had no signal on the candle that just closed. The engine reports signals itself. */
   private recordCheck(w: Watch, candles: Candle[]): void {
-    const row = scan(candles, w.kind === 'STOCK', { ...this.settings.signal, square_off: this.strategy.signal.square_off }).at(-1);
+    const row = scan(candles, w.kind === 'STOCK', this.signalConfig()).at(-1);
     if (!row) return;
     const closed = row.ts + CANDLE_MS;
     if (this.check && this.check.closed !== closed) this.reportCheck(true);
@@ -327,6 +343,7 @@ export class Runtime {
 
   /** Runs once a second. */
   second(): void {
+    this.backup.second(this.now());
     this.records.second(this.now(), this.mode, () => this.openMarks());
     if (this.kite?.session.expire()) this.note('The Zerodha session ended at 06:00, as it does every day. Log in again to continue.');
     // O7: LIVE never survives 06:00 IST.
@@ -414,12 +431,30 @@ export class Runtime {
     return this.db.livePositions('LIVE').length > 0 ? 'LIVE' : this.db.livePositions('PAPER').length > 0 ? 'PAPER' : null;
   }
 
+  /** L4 (D56): PAPER trades count only when they were made the way LIVE would make them now. */
+  private paperRecord(): PaperRecord {
+    const filled = Object.fromEntries(Object.entries(this.settings.live).filter(([, v]) => v !== null));
+    const limits: Limits = { ...this.settings.paper, ...filled };
+    const rules = rulesOf(this.signalConfig());
+    const closed = this.db.positions('PAPER').filter((p) => p.state === 'CLOSED');
+    const same = closed.filter((p) => {
+      const kind = p.instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK';
+      return p.rules === rules && p.stopPct === stopPct(limits, kind) && p.targetPct === targetPct(limits, kind);
+    });
+    const { sessions, trades, net } = summarise(same.map(closedTrade));
+    return { sessions, trades, net, others: closed.length - same.length, seen: this.db.getKv(PAPER_SEEN_KEY) === this.liveRules() };
+  }
+  /** Everything LIVE would trade by, as one text. */
+  private liveRules(): string {
+    const { stop_loss_pct_options: a, target_pct_options: b, stop_loss_pct_stocks: c, target_pct_stocks: d } = this.settings.live;
+    return `${rulesOf(this.signalConfig())} options=${a}/${b} stocks=${c}/${d}`;
+  }
+
   /** O7, worked out from the server's own data every time. */
   private liveChecks(): LiveCheck[] {
-    const { trades, sessions } = this.resultsOf('PAPER');
     return liveChecks({
       now: this.now(), enabled: this.env.liveEnabled, charges: { missing: missingCharges(this.charges), verifiedOn: this.charges.verified_on }, limits: this.settings.live,
-      paper: { trades, sessions, seen: this.db.getKv(PAPER_SEEN_KEY) !== null }, staticIp: { recorded: this.settings.server.static_ip, check: this.db.getKv(IP_CHECK_KEY) },
+      paper: this.paperRecord(), staticIp: { recorded: this.settings.server.static_ip, check: this.db.getKv(IP_CHECK_KEY) },
       loggedIn: this.kite?.session.accessToken() != null, phraseAt: this.db.getKv<number>(PHRASE_KEY),
     });
   }
@@ -429,8 +464,8 @@ export class Runtime {
   }
   /** L4: the owner looked at the PAPER results. It counts only once there is enough to look at. */
   paperResultsSeen(): void {
-    const { trades, sessions } = this.resultsOf('PAPER');
-    if (trades >= MIN_PAPER_TRADES && sessions >= MIN_PAPER_SESSIONS) this.db.setKv(PAPER_SEEN_KEY, this.now());
+    const { trades, sessions } = this.paperRecord();
+    if (trades >= MIN_PAPER_TRADES && sessions >= MIN_PAPER_SESSIONS) this.db.setKv(PAPER_SEEN_KEY, this.liveRules());
   }
 
   async switchMode(mode: string, phrase?: unknown): Promise<ModeAnswer> {
@@ -484,18 +519,26 @@ export class Runtime {
     return this.settings;
   }
   changeSetting(section: string, values: unknown): { settings: Settings; errors: SettingErrors } {
-    if (section === 'live' && (this.mode === 'LIVE' || this.db.livePositions('LIVE').length > 0)) {
-      const empty = Object.entries((values ?? {}) as Record<string, unknown>).filter(([, v]) => v === null);
-      if (empty.length > 0) return { settings: this.settings, errors: Object.fromEntries(empty.map(([k]) => [k, 'Cannot be empty while LIVE is on'])) };
-    }
+    const when = section === 'live' ? this.liveInPlay() : null;
+    const looser = when ? looserLimits(this.settings.live, values, when) : {};
+    if (Object.keys(looser).length > 0) return { settings: this.settings, errors: looser };
+    const before = this.settings;
     const r = saveSection(this.db, this.strategy, section, values);
     if (Object.keys(r.errors).length === 0) {
       this.settings = r.settings;
+      if (r.settings.paper.capital_rupees !== before.paper.capital_rupees) this.db.setKv(capitalSinceKey('PAPER'), this.now());
+      if (r.settings.live.capital_rupees !== before.live.capital_rupees) this.db.setKv(capitalSinceKey('LIVE'), this.now());
       if (section === 'watchlist') this.feed?.reload();
       this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner changed the ${section} settings` });
       this.changed();
     }
     return r;
+  }
+  /** Why LIVE limits can only get stricter now, or null (D57). */
+  private liveInPlay(): string | null {
+    if (this.mode === 'LIVE') return 'while LIVE is on';
+    if (this.db.livePositions('LIVE').length > 0) return 'while a LIVE trade is open';
+    return this.db.positions('LIVE', istDate(this.now())).some((p) => p.state !== 'NOT_FILLED') ? 'today, because LIVE has traded today' : null;
   }
   /** One button, one set (D55). The browser names a set and the server fills in the values; `values` is only for Undo. */
   changeStrategy(use: unknown, values: unknown): { settings: Settings; errors: SettingErrors } {
@@ -550,7 +593,8 @@ export class Runtime {
     const kill = this.db.getKv<KillState>(KILL_KEY);
     if (kill?.on) out.push({ id: 'KILL_ON', tone: 'bad', title: `Kill switch on: ${kill.why}`, next: `${this.engine.live().length > 0 ? 'Open positions are being closed' : 'No position is open'}, and no new trade can start. Turn it off at the top when you are ready.` });
     const engineDay = istDate(this.mode === 'REPLAY' ? this.replay.clock.now() : this.now());
-    if (this.engine.dayLossBreached(engineDay)) out.push({ id: 'DAY_LOSS', tone: 'bad', title: 'Daily loss limit reached', next: 'Everything was closed. New trades can start on the next trading day.' });
+    const loss = this.engine.lossReached(engineDay);
+    if (loss) out.push({ id: `${loss}_LOSS`, tone: 'bad', ...LOSS_TEXT[loss] });
     const open = this.openMode();
     if (!this.paper && open) {
       out.push({
@@ -627,7 +671,7 @@ export class Runtime {
         losses: closed.filter((p) => p.net! < 0).length,
       },
       limits: {
-        net: engine.dayPnl(day), floor: dayLossFloor(capital, limits.max_daily_loss_pct ?? 0),
+        net: engine.dayPnl(day), floor: lossFloor(capital, limits.max_daily_loss_pct ?? 0),
         trades: all.filter((p) => p.day === day && p.state !== 'NOT_FILLED').length, maxTrades: limits.max_trades_per_day ?? 0,
       },
       watching: this.watching(),
@@ -663,7 +707,7 @@ export class Runtime {
       const seen = this.sample.slice(0, this.replay.driver.index);
       return seen.length === 0 ? [] : [this.watchLine(SAMPLE.symbol, seen, true, this.strategy.signal)];
     }
-    const signal = { ...this.settings.signal, square_off: this.strategy.signal.square_off };
+    const signal = this.signalConfig();
     return (this.feed?.watches ?? []).map((w) => {
       const list = this.feed!.candles.get(w.instrument.id) ?? [];
       const have = this.lines.get(w.underlying);
@@ -740,7 +784,7 @@ export class Runtime {
   }
 
   private resultsOf(mode: Mode): Results {
-    return summarise(this.db.positions(mode).filter((p) => p.state === 'CLOSED').map((p) => ({ closedAt: p.closedAt!, day: p.day, net: p.net!, gross: p.gross!, charges: p.charges! })));
+    return summarise(this.db.positions(mode).filter((p) => p.state === 'CLOSED').map(closedTrade));
   }
   results(): ResultsPage {
     return { paper: this.resultsOf('PAPER'), live: this.resultsOf('LIVE'), replay: this.resultsOf('REPLAY') };
@@ -780,6 +824,7 @@ export class Runtime {
       charges: this.chargesStatus(),
       holidays: this.holidaysStatus(),
       feed: this.mode !== 'REPLAY' && feed ? { ok: feed.connected, text: `${feed.statusText()}.`, stopped: [...feed.stopped.values()] } : { ok: null, text: 'Live prices are off in REPLAY.', stopped: [] },
+      backup: this.backup.status(),
     };
   }
 }

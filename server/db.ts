@@ -41,6 +41,9 @@ export interface Gap {
   to: number;
 }
 
+/** Where the encrypted Zerodha session is kept. */
+export const KITE_SESSION_KEY = 'kite-session';
+
 type Doc = { doc: string };
 /** Whole numbers only reach an INTEGER column. */
 const int = (n: number): bigint => BigInt(Math.round(n));
@@ -129,6 +132,12 @@ export class Db implements Store, SimBookStore {
   livePositions(mode: Mode): Position[] {
     return parse<Position>(this.db.prepare('SELECT doc FROM positions WHERE mode = ? AND live = 1 ORDER BY created_at, rowid').all(mode));
   }
+  realised(mode: Mode, from: { day?: string; closedAt?: number } = {}): number {
+    const row = this.db
+      .prepare("SELECT coalesce(sum(json_extract(doc, '$.net')), 0) AS net FROM positions WHERE mode = ? AND live = 0 AND day >= ? AND coalesce(json_extract(doc, '$.closedAt'), 0) >= ?")
+      .get(mode, from.day ?? '', int(from.closedAt ?? 0)) as { net: number };
+    return row.net;
+  }
 
   saveOrder(o: OrderRecord): void {
     this.db
@@ -188,6 +197,21 @@ export class Db implements Store, SimBookStore {
   clearReplay(): void {
     for (const table of ['journal', 'events', 'positions', 'orders', 'sim_orders']) this.db.exec(`DELETE FROM ${table} WHERE mode = 'REPLAY'`);
     this.db.exec("DELETE FROM kv WHERE key LIKE '%:REPLAY:%'");
+  }
+
+  /** A whole copy in a new file, without logins (S3): the Zerodha session and the owner's sessions stay behind. */
+  copyTo(path: string): void {
+    this.db.prepare('VACUUM INTO ?').run(path);
+    const copy = new DatabaseSync(path);
+    try {
+      copy.exec('DELETE FROM sessions');
+      copy.prepare('DELETE FROM kv WHERE key = ?').run(KITE_SESSION_KEY);
+      copy.exec('VACUUM'); // so the deleted rows are gone from the file too
+      const { integrity_check: found } = copy.prepare('PRAGMA integrity_check').get() as { integrity_check: string };
+      if (found !== 'ok') throw new Error('the copy is damaged');
+    } finally {
+      copy.close();
+    }
   }
 
   addSession(id: string, expiresAt: number): void {

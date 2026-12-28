@@ -17,6 +17,10 @@ const LIMITS: [keyof Settings['paper'], string][] = [
   ['stop_loss_pct_stocks', 'Stocks: stop-loss (%)'],
   ['target_pct_stocks', 'Stocks: target (%)'],
 ];
+/** LIVE stops for longer than a day too (D57). */
+const LIVE_LIMITS: [keyof Settings['live'], string][] = LIMITS.flatMap(([k, label]): [keyof Settings['live'], string][] =>
+  k === 'max_daily_loss_pct' ? [[k, label], ['max_weekly_loss_pct', 'Weekly loss limit (% of capital)'], ['max_total_loss_pct', 'Total loss limit (% of capital)']] : [[k, label]],
+);
 const SIGNAL: [keyof Settings['signal'], string][] = [
   ['ema_fast', 'Fast EMA (candles)'],
   ['ema_slow', 'Slow EMA (candles)'],
@@ -32,11 +36,11 @@ const SIGNAL: [keyof Settings['signal'], string][] = [
   ['entry_to', 'Last entry (IST)'],
 ];
 /** What the limits mean in rupees, so a percentage is never a surprise. */
-function limitsInShort(v: Settings['live']): string | null {
-  const { capital_rupees: capital, risk_per_trade_pct: risk, max_daily_loss_pct: day, max_position_pct: size } = v;
-  if (capital === null || risk === null || day === null || size === null) return null;
+function limitsInShort(v: Settings['paper'] | Settings['live']): string | null {
+  const { capital_rupees: capital, risk_per_trade_pct: risk, max_daily_loss_pct: day, max_position_pct: size, max_weekly_loss_pct: week, max_total_loss_pct: total } = v;
+  if (capital === null || risk === null || day === null || size === null || week === null || total === null) return null;
   const of = (pct: number) => formatRupees(capital * pct, 0);
-  return `With ${formatRupees(capital * 100, 0)}: each trade risks about ${of(risk)}, one position is ${of(size)} at most, and everything closes when the day is down ${of(day)}. A price that jumps past the stop-loss can lose more.`;
+  return `With ${formatRupees(capital * 100, 0)}: each trade risks about ${of(risk)}, one position is ${of(size)} at most, and everything closes when the day is down ${of(day)}${week && total ? `, the week ${of(week)}, or LIVE in all ${of(total)}` : ''}. After losses, new trades are sized on what is left. A price that jumps past the stop-loss can lose more.`;
 }
 
 export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () => void }) {
@@ -55,7 +59,9 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
             <p className="caption">Every position closes at 15:10 IST. That time cannot be changed.</p>
           </NumbersCard>
           <AiCard value={data.ai} onSaved={set} />
-          <NumbersCard title="LIVE limits" note="No defaults: enter your own" section="live" fields={LIMITS} value={data.live} onSaved={set} short={limitsInShort(data.live) ?? 'Not filled in yet. LIVE stays locked until every field has a value.'} />
+          <NumbersCard title="LIVE limits" note="No defaults: enter your own" section="live" fields={LIVE_LIMITS} value={data.live} onSaved={set} short={limitsInShort(data.live) ?? 'Not filled in yet. LIVE stays locked until every field has a value.'}>
+            <p className="caption">While LIVE is on, and for the rest of a day with a LIVE trade, you can make these limits stricter but not looser.</p>
+          </NumbersCard>
           <LiveSwitch mode={mode} />
         </>
       )}
@@ -299,6 +305,7 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
         {said ? said.note : 'Trades already open keep their stop-loss and target.'}
         {said?.undo && <button className="plain-button" disabled={busy} onClick={() => void use('own', said.before)}>Undo</button>}
       </div>
+      <p className="caption">Another set starts the PAPER count for LIVE again. Going back brings the old count back.</p>
       {problem && <Banner tone="warn" title="The values did not change">{problem}</Banner>}
       {!sets.tuned && <Banner tone="info" title="The tuned values cannot be used">config/strategy-tuned.json is missing or has a wrong value. The default values still work.</Banner>}
       {sets.tuned && t && (

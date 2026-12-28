@@ -12,7 +12,7 @@ export interface Settings {
   watchlist: { indices: IndexName[]; stocks: string[] };
   paper: Limits;
   /** No defaults with real money: null until the owner enters it (O3). */
-  live: { [K in keyof Limits]: number | null };
+  live: { [K in keyof Required<Limits>]: number | null };
   /** The square-off time is fixed, so it is not here. */
   signal: Omit<SignalConfig, 'square_off'>;
   ai: { enabled: boolean; model: string };
@@ -33,7 +33,7 @@ export type SettingErrors = Record<string, string>;
 
 export type Tone = 'info' | 'warn' | 'bad';
 export interface Condition {
-  id: 'KILL_ON' | 'DAY_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN' | 'FEED_PROBLEM' | 'CLOCK_WRONG' | 'NOT_COMPARED';
+  id: 'KILL_ON' | 'DAY_LOSS' | 'WEEK_LOSS' | 'TOTAL_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN' | 'FEED_PROBLEM' | 'CLOCK_WRONG' | 'NOT_COMPARED';
   tone: Tone;
   title: string;
   /** What to do next. */
@@ -156,6 +156,8 @@ export interface ConnectState {
   charges: FileStatus;
   holidays: FileStatus;
   feed: { ok: boolean | null; text: string; stopped: string[] };
+  /** The daily copy of the journal and results (D58). */
+  backup: FileStatus;
 }
 /** O7, for the live switch screen. */
 export interface LiveInfo {

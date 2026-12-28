@@ -85,6 +85,7 @@ You cannot log in to Zerodha, cannot reach a static IP, cannot rent a server and
 - `per_unit_risk = entry_price × stop_loss_pct / 100`
 - `qty = floor(risk_rupees / per_unit_risk)`, rounded down to a multiple of `lot_size` (stocks: lot_size 1)
 - Cap: `qty ≤ floor(capital × max_position_pct / 100 / entry_price)`, rounded down to a multiple of `lot_size`
+- `capital` here is the owner's capital setting, less what was lost since it was set, never more than the setting (D10). REPLAY always uses the setting.
 - If `qty` is 0, skip the trade with reason "size below one lot".
 - Exits: stop-loss at `stop_loss_pct` from entry, target at `target_pct` from entry, opposite signal on the same underlying, or time exit (O4-G8). Whichever comes first.
 
@@ -94,6 +95,8 @@ You cannot log in to Zerodha, cannot reach a static IP, cannot rent a server and
 | risk_per_trade_pct | 2 | No default. Owner must enter |
 | max_position_pct | 25 | No default. Owner must enter |
 | max_daily_loss_pct | 4 | No default. Owner must enter |
+| max_weekly_loss_pct | Not used | No default. Owner must enter |
+| max_total_loss_pct | Not used | No default. Owner must enter |
 | stop_loss_pct / target_pct, options | 25 / 50 | Copied from PAPER, owner confirms |
 | stop_loss_pct / target_pct, stocks | 0.75 / 1.5 | Copied from PAPER, owner confirms |
 | max_open_positions | 2 | No default. Owner must enter |
@@ -103,7 +106,7 @@ You cannot log in to Zerodha, cannot reach a static IP, cannot rent a server and
 A signal that fails any gate is skipped and logged with the gate ID.
 - G1 Kill switch is off.
 - G2 Session is valid (token present, not expired) and today is a known trading day (U8).
-- G3 Daily loss so far (realised + open, net of charges) is above `−max_daily_loss_pct` of capital. Once breached: exit all open positions, no new entries until the next trading day.
+- G3 Daily loss so far (realised + open, net of charges) is above `−max_daily_loss_pct` of capital. Once breached: exit all open positions, no new entries until the next trading day. LIVE has the same stop for the week (Monday to Sunday, `max_weekly_loss_pct`, until next week) and for all LIVE trades together (`max_total_loss_pct`, until the owner sets a larger one on another day). LIVE limits cannot be loosened while LIVE is on, a LIVE trade is open, or LIVE has traded today (D57).
 - G4 Trades taken today < `max_trades_per_day`; open positions < `max_open_positions`.
 - G5 No open position and no pending order on the same underlying; at least 30 minutes since the last exit on it.
 - G6 Liquidity: best bid and ask both present; spread ≤ 0.5% of last price for options, ≤ 0.1% for stocks; option last price ≥ ₹20.
@@ -132,7 +135,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - L1 Env flag `LIVE_TRADING_ENABLED=true` (default false).
 - L2 `config/charges.json` filled and `verified_on` within the last 90 days.
 - L3 All LIVE settings in O3 entered by the owner.
-- L4 PAPER has at least 10 trading sessions and 30 closed trades in the journal, and the owner has opened the PAPER results screen (net P&L, win rate, largest loss, longest losing run).
+- L4 PAPER made money after charges over at least 10 trading sessions and 30 closed trades, counting only trades made with the entry rules, stop-loss and target that LIVE would use now (D56), and the owner has opened the PAPER results screen (net P&L, win rate, largest loss, longest losing run).
 - L5 A static-IP self-check passed today: the server's outbound IP equals the IP the owner recorded in settings. Choose how the server learns its outbound IP in P4 and log the choice in `docs/DECISIONS.md`.
 - L6 Today's Kite login is done.
 - L7 The owner typed the phrase `TRADE REAL MONEY` on the live switch screen today. LIVE drops back to PAPER at 06:00 IST every day.

@@ -3,9 +3,10 @@ import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from '
 import { nextSixAm } from '../core/time.ts';
 import type { KiteApi } from '../brokers/kite/api.ts';
 import type { Store } from '../engine/types.ts';
+import { KITE_SESSION_KEY } from './db.ts';
 import { hideInLogs, maskId } from './log.ts';
 
-const KEY = 'kite-session';
+const KEY = KITE_SESSION_KEY;
 const LOGIN_MINUTES = 10;
 const AAD = Buffer.from('kite-access-token');
 

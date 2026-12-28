@@ -15,6 +15,11 @@ export function istDate(ts: number): string {
 export function istTime(ts: number): string {
   return new Date(ts + IST_OFFSET).toISOString().slice(11, 16);
 }
+/** The Monday of that day's week. */
+export function weekStart(date: string): string {
+  const ts = Date.parse(date);
+  return new Date(ts - ((new Date(ts).getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10);
+}
 export function istDateTime(ts: number): string {
   return `${istDate(ts)} ${istTime(ts)}`;
 }
