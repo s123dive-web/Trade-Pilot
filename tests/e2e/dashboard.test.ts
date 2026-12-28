@@ -86,6 +86,61 @@ test('kill switch: visible on every screen, one tap on, asks before off', async 
   expect(server.rt.state().kill.on).toBe(false);
 });
 
+test('Settings: one tap switches between the default and the tuned strategy values, with Undo (D55)', async ({ page }) => {
+  await logIn(page, url);
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  const card = page.locator('.card', { hasText: 'Strategy values' });
+  const at = async (name: string) => {
+    await card.evaluate((el) => (el as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center' }));
+    await shot(page, name);
+  };
+  const [byDefault, tuned] = [card.getByRole('button', { name: 'Use default values' }), card.getByRole('button', { name: 'Use tuned values' })];
+  await expect(card.getByText('In use: Default values')).toBeVisible();
+  await expect(byDefault).toHaveAttribute('aria-pressed', 'true');
+  await expect(card.getByText('not proven')).toBeVisible();
+  await at('settings-strategy-default');
+  // Half-typed text in another field survives the switch.
+  const paper = page.locator('.card', { hasText: 'PAPER limits' });
+  await paper.getByText('Show and change').click();
+  await paper.getByLabel('Trades per day').fill('3');
+  const start = structuredClone(server.rt.getSettings());
+  const top = (await tuned.boundingBox())!.y - (await card.boundingBox())!.y;
+  const height = (await card.boundingBox())!.height;
+  await tuned.click();
+  await expect(card.getByText('In use: Tuned values')).toBeVisible();
+  expect((await tuned.boundingBox())!.y - (await card.boundingBox())!.y).toBe(top);
+  expect((await card.boundingBox())!.height).toBe(height);
+  expect(server.rt.getSettings().signal).toMatchObject({ ema_fast: 15, ema_slow: 40 });
+  await expect(paper.getByLabel('Options: stop-loss')).toHaveValue('60');
+  await expect(paper.getByLabel('Trades per day')).toHaveValue('3');
+  await at('settings-strategy-tuned');
+  await card.getByRole('button', { name: 'Undo' }).click();
+  await expect(card.getByText('Put back.')).toBeVisible();
+  expect(server.rt.getSettings()).toEqual(start);
+  await card.getByText('Compare the two sets').click();
+  await expect(card.getByRole('row', { name: 'Fast EMA (candles) 9 15' })).toBeVisible();
+  await at('settings-strategy-compare');
+  await card.getByText('Compare the two sets').click();
+  await card.getByText('Show and change').click();
+  await card.getByLabel('Fast EMA').fill('7');
+  await card.getByRole('button', { name: 'Save Strategy values' }).click();
+  await expect(card.getByText('In use: Your own values')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Undo' })).toHaveCount(1);
+  await card.getByText('Show and change').click();
+  await at('settings-strategy-own');
+  await byDefault.click();
+  await expect(card.getByText('In use: Default values')).toBeVisible();
+  await card.getByText('Show and change').click();
+  await expect(card.getByLabel('Fast EMA')).toHaveValue('9');
+  await card.getByText('Show and change').click();
+  // The server refuses: the reason shows, and nothing changed.
+  await page.route('**/api/settings/strategy', (route) => route.fulfill({ status: 400, json: { errors: { use: 'The tuned values are not proven, so they cannot be picked while LIVE is on or a LIVE trade is open. Go back to PAPER first.' } } }));
+  await tuned.click();
+  await expect(card.getByText('Go back to PAPER first')).toBeVisible();
+  await expect(card.getByText('In use: Default values')).toBeVisible();
+  await at('settings-strategy-refused');
+});
+
 test('Settings: a bad value is explained next to its field, a good one is saved, PAPER and LIVE stay off', async ({ page }) => {
   await logIn(page, url);
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();

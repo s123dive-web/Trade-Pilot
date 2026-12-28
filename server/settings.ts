@@ -1,7 +1,7 @@
 // Owner settings, checked on the server (S6).
 import { parseHhmm } from '../core/time.ts';
 import type { Limits } from '../core/types.ts';
-import type { IndexName, SettingErrors, Settings } from './api-types.ts';
+import type { IndexName, SettingErrors, Settings, StrategySets, StrategyValues } from './api-types.ts';
 import type { StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
 
@@ -73,6 +73,43 @@ function checkSignal(v: Record<string, unknown>, squareOff: string): SettingErro
   if (parseHhmm(String(v['entry_from'])) > parseHhmm(String(v['entry_to']))) errors['entry_from'] = 'The start must not be after the end';
   if (parseHhmm(String(v['entry_to'])) >= parseHhmm(squareOff)) errors['entry_to'] = `Must be before ${squareOff}, when everything is closed`;
   return errors;
+}
+
+function checkStrategyValues(raw: unknown, s: StrategyFile): { values: StrategyValues; errors: SettingErrors } {
+  const v = isObject(raw) ? raw : {};
+  const signal = isObject(v['signal']) ? v['signal'] : {};
+  const paper = isObject(v['paper']) ? v['paper'] : {};
+  const base = defaultStrategyValues(s);
+  const values = {
+    signal: Object.fromEntries(Object.keys(base.signal).map((k) => [k, signal[k]])),
+    paper: Object.fromEntries(Object.keys(base.paper).map((k) => [k, paper[k]])),
+  } as unknown as StrategyValues;
+  return { values, errors: { ...checkSignal({ ...values.signal }, s.signal.square_off), ...checkLimits({ ...s.paper_limits, ...values.paper }, false) } };
+}
+function defaultStrategyValues(s: StrategyFile): StrategyValues {
+  const { stop_loss_pct_options, target_pct_options } = s.paper_limits;
+  return { signal: defaultSettings(s).signal, paper: { stop_loss_pct_options, target_pct_options } };
+}
+
+/** The two sets in config/. A tuned file that fails a check is left out, never half used. */
+export function strategySets(s: StrategyFile, tunedFile: unknown): StrategySets {
+  const sets: StrategySets = { default: defaultStrategyValues(s), tuned: null };
+  if (!isObject(tunedFile)) return sets;
+  const { values, errors } = checkStrategyValues(tunedFile, s);
+  const { tuned_on: tunedOn, about, limits } = tunedFile;
+  const isText = (x: unknown): x is string[] => Array.isArray(x) && x.length > 0 && x.every((t) => typeof t === 'string');
+  if (Object.keys(errors).length > 0 || typeof tunedOn !== 'string' || !isText(about) || !isText(limits)) return sets;
+  return { ...sets, tuned: { ...values, tunedOn, about, limits } };
+}
+
+/** Saves the entry rules and the two PAPER option limits in one write, so no trade can see half of a set. */
+export function saveStrategyValues(db: Db, strategy: StrategyFile, raw: unknown): { settings: Settings; errors: SettingErrors } {
+  const current = loadSettings(db, strategy);
+  const { values, errors } = checkStrategyValues(raw, strategy);
+  if (Object.keys(errors).length > 0) return { settings: current, errors };
+  const settings: Settings = { ...current, signal: values.signal, paper: { ...current.paper, ...values.paper } };
+  db.setKv(KEY, settings);
+  return { settings, errors: {} };
 }
 
 function checkWatchlist(v: Record<string, unknown>): SettingErrors {

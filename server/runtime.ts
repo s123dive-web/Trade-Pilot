@@ -18,8 +18,8 @@ import { ReplayBroker } from '../brokers/replay.ts';
 import { Engine, KILL_KEY, type KillState } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
 import type { Agent, EngineConfig, JournalRow, Position, Watch } from '../engine/types.ts';
-import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, LiveInfo, ModeAnswer, ResultsPage, SettingErrors, Settings, Watching } from './api-types.ts';
-import { loadCharges, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, type StrategyFile } from './config.ts';
+import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, LiveInfo, ModeAnswer, ResultsPage, SettingErrors, Settings, StrategySets, Watching } from './api-types.ts';
+import { loadCharges, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
 import type { Env } from './env.ts';
 import { KiteSession } from './kite-session.ts';
@@ -28,7 +28,7 @@ import { log } from './log.ts';
 import { PriceFeed } from './price-feed.ts';
 import { Records } from './records.ts';
 import { validPostback } from './postback.ts';
-import { loadSettings, saveSection } from './settings.ts';
+import { loadSettings, saveSection, saveStrategyValues, strategySets } from './settings.ts';
 
 const AGENT_INFO: [Agent, string, string][] = [
   ['SCANNER', 'Scanner', 'Reads finished 15-minute candles and raises signals'],
@@ -69,6 +69,8 @@ export interface RuntimeDeps {
   steady?: () => number;
   charges?: ReturnType<typeof loadCharges>;
   holidays?: HolidayFile;
+  /** Stands in for config/strategy-tuned.json in tests. */
+  tuned?: unknown;
   /** Tests pass a stand-in. null means no key. */
   ai?: AiClient | null;
 }
@@ -77,6 +79,7 @@ export class Runtime {
   readonly env: Env;
   readonly db: Db;
   readonly strategy: StrategyFile;
+  readonly strategySets: StrategySets;
   private readonly now: () => number;
   /** Only goes up, also when the clock of the day is changed (D51). */
   private readonly steady: () => number;
@@ -113,6 +116,7 @@ export class Runtime {
     this.now = d.now ?? Date.now;
     this.steady = d.steady ?? d.now ?? (() => performance.now());
     this.strategy = loadStrategy();
+    this.strategySets = strategySets(this.strategy, d.tuned === undefined ? loadTuned() : d.tuned);
     this.charges = d.charges ?? loadCharges();
     this.holidays = d.holidays ?? loadHolidays();
     this.settings = loadSettings(d.db, this.strategy);
@@ -489,6 +493,21 @@ export class Runtime {
       this.settings = r.settings;
       if (section === 'watchlist') this.feed?.reload();
       this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner changed the ${section} settings` });
+      this.changed();
+    }
+    return r;
+  }
+  /** One button, one set (D55). The browser names a set and the server fills in the values; `values` is only for Undo. */
+  changeStrategy(use: unknown, values: unknown): { settings: Settings; errors: SettingErrors } {
+    const refuse = (why: string) => ({ settings: this.settings, errors: { use: why } });
+    if (use !== 'default' && use !== 'tuned' && use !== 'own') return refuse('There is no such set of values.');
+    if (use === 'tuned' && (this.mode === 'LIVE' || this.db.livePositions('LIVE').length > 0)) return refuse('The tuned values are not proven, so they cannot be picked while LIVE is on or a LIVE trade is open. Go back to PAPER first.');
+    if (use === 'tuned' && !this.strategySets.tuned) return refuse('config/strategy-tuned.json is missing or has a wrong value. Nothing was changed.');
+    const r = saveStrategyValues(this.db, this.strategy, use === 'own' ? values : this.strategySets[use]);
+    if (Object.keys(r.errors).length === 0) {
+      this.settings = r.settings;
+      const what = use === 'own' ? 'went back to the earlier strategy values' : `switched to the ${use} strategy values`;
+      this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner ${what}` });
       this.changed();
     }
     return r;

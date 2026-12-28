@@ -18,6 +18,16 @@ export interface Settings {
   ai: { enabled: boolean; model: string };
   server: { static_ip: string };
 }
+/** What one button in Settings changes together (D55). LIVE limits and all other PAPER limits stay as they are. */
+export interface StrategyValues {
+  signal: Settings['signal'];
+  paper: Pick<Limits, 'stop_loss_pct_options' | 'target_pct_options'>;
+}
+export interface StrategySets {
+  default: StrategyValues;
+  /** null when config/strategy-tuned.json cannot be used. */
+  tuned: (StrategyValues & { tunedOn: string; about: string[]; limits: string[] }) | null;
+}
 /** Field name to what is wrong with it. */
 export type SettingErrors = Record<string, string>;
 

@@ -104,6 +104,17 @@ describe('O7 live gate: each item alone keeps LIVE shut', () => {
     expect(again.rt.liveInfo().checks[6]!.pass).toBe(false);
     expect(await again.rt.switchMode('LIVE')).toMatchObject({ ok: false });
   });
+  it('D55: the tuned values cannot be picked while LIVE is on, the default ones can, and LIVE limits never change', async () => {
+    const s = await live();
+    expect(await s.goLive()).toMatchObject({ ok: true });
+    const before = structuredClone(s.rt.getSettings());
+    expect(s.rt.changeStrategy('tuned', undefined).errors).toHaveProperty('use');
+    expect(s.rt.getSettings()).toEqual(before);
+    expect(s.rt.changeStrategy('default', undefined).errors).toEqual({});
+    await s.rt.switchMode('PAPER');
+    expect(s.rt.changeStrategy('tuned', undefined).errors).toEqual({});
+    expect(s.rt.getSettings().live).toEqual(before.live);
+  });
   it('S6: a LIVE limit cannot be emptied while LIVE is on', async () => {
     const s = await live();
     await s.goLive();

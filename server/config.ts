@@ -17,6 +17,14 @@ export interface StrategyFile {
   paper_limits: Limits;
 }
 export const loadStrategy = (): StrategyFile => readJson('config/strategy.json') as StrategyFile;
+/** The owner's second set of strategy values (D55). null when the file is missing or broken: the default set still works. */
+export function loadTuned(): unknown {
+  try {
+    return readJson('config/strategy-tuned.json');
+  } catch {
+    return null;
+  }
+}
 export const loadReplayCharges = (): ChargesFile => readJson('config/charges.replay-fixture.json') as ChargesFile;
 export const loadCharges = (): ChargesFile => readJson('config/charges.json') as ChargesFile;
 
