@@ -156,11 +156,30 @@ describe('D55 two sets of strategy values', () => {
     for (const payload of [{}, { use: 'best' }, { use: 'own' }, { use: '__proto__' }]) expect((await use(payload)).statusCode).toBe(400);
     expect(rt.getSettings()).toEqual(own);
   });
+  it('D59: own values typed over a set end the daily switch, other PAPER limits do not, and nobody can set it by hand', async () => {
+    const { use, put, rt } = await open();
+    expect((await use({ use: 'switch' })).json().settings.strategy).toEqual({ switchDaily: true });
+    expect((await put('strategy', { switchDaily: false })).statusCode).toBe(400);
+    const { paper, signal } = rt.getSettings();
+    await put('paper', { ...paper, max_trades_per_day: 3 });
+    // Values read before the switch and saved after it are still one of the two sets.
+    await put('paper', { ...rt.getSettings().paper, stop_loss_pct_options: 25, target_pct_options: 50 });
+    await put('signal', signal);
+    expect(rt.getSettings()).toMatchObject({ strategy: { switchDaily: true }, paper: { max_trades_per_day: 3 } });
+    await put('signal', { ...signal, ema_fast: 7 });
+    expect(rt.getSettings()).toMatchObject({ strategy: { switchDaily: false }, signal: { ema_fast: 7 } });
+    await use({ use: 'switch' });
+    await put('paper', { ...rt.getSettings().paper, stop_loss_pct_options: 33 });
+    expect(rt.getSettings()).toMatchObject({ strategy: { switchDaily: false }, paper: { stop_loss_pct_options: 33 } });
+    await use({ use: 'switch' });
+    await use({ use: 'default' });
+    expect(rt.getSettings().strategy.switchDaily).toBe(false);
+  });
   it('a broken tuned file is left out whole, and the default set still works', async () => {
     for (const tuned of [null, 'text', {}, { ...tunedFile, about: [] }, { ...tunedFile, signal: { ...tunedFile.signal, entry_to: '15:30' } }, { ...tunedFile, paper: {} }]) {
       const { get, use } = await open({ tuned });
       expect((await get('/api/settings/strategy')).tuned).toBeNull();
-      expect((await use({ use: 'tuned' })).statusCode).toBe(400);
+      for (const it of ['tuned', 'switch']) expect((await use({ use: it })).statusCode).toBe(400);
       expect((await use({ use: 'default' })).statusCode).toBe(200);
     }
   });

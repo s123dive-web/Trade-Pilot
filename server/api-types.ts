@@ -15,6 +15,8 @@ export interface Settings {
   live: { [K in keyof Required<Limits>]: number | null };
   /** The square-off time is fixed, so it is not here. */
   signal: Omit<SignalConfig, 'square_off'>;
+  /** D59: tuned values until their last entry, then default values once the morning's trades have closed. `signal` and the PAPER option limits then hold what is in use right now. */
+  strategy: { switchDaily: boolean };
   ai: { enabled: boolean; model: string };
   server: { static_ip: string };
 }

@@ -3,7 +3,8 @@
   "tuned_on": "2026-12-28",
   "about": [
     "The tuned values are not proven and may be plain luck: the same search on shuffled results found something as good in 22 of 40 tries. Try them in PAPER only.",
-    "They are the best of about 11.7 lakh combinations tried on past NIFTY and SENSEX option prices, Nov 2021 to Nov 2026."
+    "They are the best of about 11.7 lakh combinations tried on past NIFTY and SENSEX option prices, Nov 2021 to Nov 2026.",
+    "Moving on to the default values after 11:00 did worse in the same test: those later trades lost ₹161 each on average, for one lot, after charges."
   ],
   "limits": [
     "BANKNIFTY and stocks will use the new entry rules too. They were not tested with them.",
