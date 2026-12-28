@@ -46,8 +46,20 @@ export function Money({ paise, signed = false }: { paise: number; signed?: boole
   );
 }
 
+/** A paper plane on gold. The same drawing as public/icon.svg. */
 export function Logo() {
-  return <span className="logo"><Icon name="results" size={22} /></span>;
+  return (
+    <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <defs>
+        <linearGradient id="logo-gold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#fff0b0" /><stop offset="0.45" stopColor="#f3cf4e" /><stop offset="1" stopColor="#c98a1b" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="9" fill="url(#logo-gold)" />
+      <path d="M26 6 5.5 14.7l8.7 3.1z" fill="#1a1403" />
+      <path d="M26 6l-8.7 20.5-3.1-8.7z" fill="#5c430c" />
+    </svg>
+  );
 }
 export function Brand() {
   return <span className="brand">Trade<b>Pilot</b></span>;
