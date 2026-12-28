@@ -80,6 +80,9 @@ Newest questions first come from the owner; the rest are choices made while buil
 | D69 | S11: how it holds | Only the PAPER engine is given the test settings. A LIVE start with a test on is refused by L4. A test that got into the saved settings another way leaves an open LIVE trade alone and stops new ones. | `server/runtime.ts`, `engine/engine.ts` |
 | D70 | G11: reading the circuit limits | Read when a stock signal has reached the gates, for all watched stocks in one request, and used again for 60 seconds. If a request fails, an earlier answer counts until it is 15 minutes old. Both limits must be known, also the one on the other side: half an answer is not trusted. A stock without a fixed limit may therefore be skipped every time (U10). The limits of a trade that passes are shown in Activity. | `server/price-feed.ts`, `core/gates.ts` |
 | D71 | Old tests changed for change request 1 | G11 adds an entry to the list of gates and a read-only `GET /quote` to the requests PAPER may make (O1.4). The settings answer now holds the rupee figures too. The tests that list these were extended. No expected number was changed. | `tests/unit/gates.test.ts`, `paper.test.ts`, `live-gate.test.ts`, `server.test.ts` |
+| D72 | New look (owner, 28 Dec 2026) | The owner sent a picture of a black and gold dashboard and approved a list of 10 changes and a mock-up. Near-black cards with thin lines, gold as the one accent, numbers in JetBrains Mono, which replaced Space Grotesk. Profit stays green: the owner confirmed it, because gold already means "look here". Not copied: the other product's name, logo and profit claim, its spinning wheels, and volume bars, because an index has no volume. |
+| D73 | Layout by width | Under 700 px one column and one chart at a time. From 700 px (open foldable, tablet) the numbers in one row and two columns. From 1200 px the numbers in the top bar and the agents on the left. The big chart takes the height left beside the log and session cards. The owner has a OnePlus Open, so its closed and open sizes, taken as about 400 × 890 and 810 × 870 (guessed from a screenshot, not measured), are in the end-to-end test. |
+| D74 | Averages and counts on Today | The server sends the averages, worked out by the same `ema` as the signals. A contract's chart has none, because the rules read its index. The counts come from the journal, for the same time as the four numbers. Display only: the engine reads none of it. |
 
 ## Versions and docs read (U7), 26 Dec 2026
 | Library | Version | Read |
@@ -89,7 +92,7 @@ Newest questions first come from the owner; the rest are choices made while buil
 | Fastify, and its cookie, static, websocket and rate-limit plugins | 5.12.10; 11.1.6, 11.0.0, 11.3.8, 11.3.1 | plugin READMEs, hook order for WebSocket auth |
 | ws | 8.23.4 | README |
 | React, Vite | 19.3.1, 8.4.6 | installed types |
-| lightweight-charts | 5.4.0 | v5 guide: `addSeries`, `createPriceLine`, `createSeriesMarkers`, time zone notes |
+| lightweight-charts | 5.4.0 | v5 guide: `addSeries`, `createPriceLine`, time zone notes. Series primitives and `useMediaCoordinateSpace` for the tags, 28 Dec 2026 through Context7, names checked in the installed types |
 | Vitest, Playwright | 5.1.2, 1.63.0 | Playwright is pinned to the browser build in the test container |
 | @anthropic-ai/sdk | 1.25.0 | TypeScript README, error classes |
 | Caddy | 2.11.9 | caddyserver.com docs: automatic HTTPS, `reverse_proxy`, `request_body`, install on Ubuntu |

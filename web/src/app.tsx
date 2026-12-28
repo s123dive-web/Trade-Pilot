@@ -8,8 +8,10 @@ import { KiteReturn } from './screens/kite-return.tsx';
 import { Login } from './screens/login.tsx';
 import { ResultsScreen } from './screens/results.tsx';
 import { SettingsScreen } from './screens/settings.tsx';
-import { Today } from './screens/today.tsx';
-import { Banner, Failed, Icon, Loading, type IconName } from './ui.tsx';
+import { Numbers, Today } from './screens/today.tsx';
+import { shortTime } from '../../core/time.ts';
+import { Banner, Brand, Failed, Icon, Loading, Logo, type IconName } from './ui.tsx';
+import { useWide } from './width.ts';
 
 const TABS = ['today', 'journal', 'results', 'connect', 'settings'] as const;
 export type Tab = (typeof TABS)[number];
@@ -48,7 +50,7 @@ export function App() {
   if (kiteReturn) return <KiteReturn onDone={backFromKite} />;
   return (
     <>
-      <Header state={state} />
+      <Header state={state} connected={connected} />
       <main>
         {state && !connected && (
           <Banner tone="warn" title="Connection to the server lost">
@@ -80,7 +82,20 @@ export function App() {
   );
 }
 
-function Header({ state }: { state: AppState | null }) {
+/** One word for what the app is doing. The banners say what to do about it. */
+function doing(state: AppState, connected: boolean): { word: string; lit: boolean } {
+  const { replay, conditions } = state;
+  if (!connected) return { word: 'no connection', lit: false };
+  if (state.kill.on) return { word: 'stopped', lit: false };
+  if (replay) return replay.running ? { word: 'playing', lit: true } : { word: replay.index >= replay.total ? 'finished' : 'ready', lit: false };
+  if (conditions.some((c) => c.id === 'MARKET_CLOSED')) return { word: 'market closed', lit: false };
+  if (conditions.some((c) => c.tone !== 'info')) return { word: 'needs a look', lit: false };
+  return { word: 'running', lit: true };
+}
+
+function Header({ state, connected }: { state: AppState | null; connected: boolean }) {
+  const wide = useWide();
+  const now = state && doing(state, connected);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -99,15 +114,27 @@ function Header({ state }: { state: AppState | null }) {
   return (
     <header className="top">
       <div className="bar">
-        <span className="brand">TradePilot</span>
-        {state && <span className={`badge ${state.mode.toLowerCase()}`}>{state.mode}</span>}
+        <div className="who">
+          <Logo />
+          <Brand />
+          {state && <span className={`badge ${state.mode.toLowerCase()}`}>{state.mode}</span>}
+        </div>
+        {state && now && (
+          <p className="doing">
+            <i className={now.lit ? 'lit' : ''} />
+            <span>{now.word}</span>
+            {/* In REPLAY this is the time of the sample day, so it waits for the first candle. */}
+            {(!state.replay || state.replay.index > 0) && <time>{shortTime(state.now)}</time>}
+            <span className="mode-label">{state.label}</span>
+          </p>
+        )}
+        {state && wide && <Numbers state={state} />}
         {/* D17: on is one tap, off asks first. */}
         <button className={`kill ${on ? 'on' : ''}`} disabled={busy} aria-pressed={on} onClick={() => (on ? setAsking(true) : void kill(true))}>
           <Icon name="stop" size={18} />
           {busy ? 'Working…' : on ? 'Kill switch is ON' : 'Kill switch'}
         </button>
       </div>
-      {state && <p className="mode-label">{state.label}</p>}
       {asking && on && (
         <div className="ask" role="dialog" aria-label="Turn the kill switch off">
           <p>Turn the kill switch off? New trades can start again.</p>

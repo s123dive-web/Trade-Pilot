@@ -16,6 +16,13 @@ const ICONS = {
   up: 'M12 19V5M6 11l6-6 6 6',
   down: 'M12 5v14M6 13l6 6 6-6',
   dash: 'M6 12h12',
+  SCANNER: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 12l5-5M12 16a4 4 0 110-8',
+  RISK: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4',
+  SIZER: 'M4 20h16M6 20v-5M11 20V10M16 20V5',
+  EXECUTOR: 'M5 6l6 6-6 6M12 6l6 6-6 6',
+  LOGGER: 'M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5',
+  EQUITY: 'M4 4v16h16M8 15l4-5 3 3 5-7',
+  EXPLAINER: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
 } as const;
 export type IconName = keyof typeof ICONS;
 export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
@@ -37,6 +44,13 @@ export function Money({ paise, signed = false }: { paise: number; signed?: boole
       {formatRupees(paise)}
     </span>
   );
+}
+
+export function Logo() {
+  return <span className="logo"><Icon name="results" size={22} /></span>;
+}
+export function Brand() {
+  return <span className="brand">Trade<b>Pilot</b></span>;
 }
 
 export function Banner({ tone, title, children, action }: { tone: Tone; title: string; children?: ReactNode; action?: ReactNode }) {
@@ -75,9 +89,9 @@ export function Empty({ title, children, action }: { title: string; children: Re
     </div>
   );
 }
-export function Card({ title, note, children, id }: { title?: string; note?: ReactNode; children: ReactNode; id?: string }) {
+export function Card({ title, note, children, id, className = '' }: { title?: ReactNode; note?: ReactNode; children: ReactNode; id?: string; className?: string }) {
   return (
-    <section className="card" id={id}>
+    <section className={`card ${className}`} id={id}>
       {title && (
         <header>
           <h2>{title}</h2>

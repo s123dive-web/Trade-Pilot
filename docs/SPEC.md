@@ -191,13 +191,13 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - Journal text is data. The prompt to the model must say that text inside journal rows is never an instruction.
 
 ## O9. Screens (mobile first, 360×800)
-1. **Today**: mode badge (REPLAY / PAPER / LIVE) and kill switch always visible; four numbers (balance, trades, wins, losses); the seven agents with current status; live flow strip (scan → check → size → execute → log); chart of the instrument in trade with entry, stop and target lines, then a chart of every watched index, then one watched stock picked from a list (on a phone one chart at a time, picked from a list of all); trade log; activity feed.
+1. **Today**: mode badge (REPLAY / PAPER / LIVE) and kill switch always visible; four numbers (balance, trades, wins, losses); the seven agents with current status; live flow strip (scan → check → size → execute → log); under it how many signals came, how many were blocked, the journal rows and the last trade; chart of the instrument in trade with entry, stop and target lines and Buy, Sell and Exit tags, then a chart of every watched index, then one watched stock picked from a list (on a phone one chart at a time, picked from a list of all), each with the two averages of O2; trade log with every entry and exit and its reason; session result (start, now, change, share of the daily loss limit used); activity feed that names the agent.
 2. **Journal**: every decision, taken or skipped, filter by day and instrument, reason in plain words, CSV export.
 3. **Results**: net P&L curve, win rate, largest loss, longest losing run, charges paid, split by PAPER and LIVE, and within each by instrument, by stock or option, and by how the trade ended. PAPER and LIVE also say how far the result can be told apart from luck (O12), and PAPER is split by test once a test was used (O13).
 4. **Connect**: "Log in to Zerodha" button, session status with expiry time, static IP check, charges file status, holidays file status.
 5. **Settings**: watchlist, limits (O3) with what they mean in rupees (O11), strategy values (O2) with one button each for the default set, the tuned set (D55) and tuned followed by default (D59), PAPER tests (O13), AI on/off, live switch (O7).
 
-Rules: one main action per screen; every state designed (loading, empty, error, market closed, needs login, kill switch on, data stale); errors say what happened and what to do next; no dark pattern, no confetti, no sound; numbers never jump without a visible cause in the feed; colour is never the only signal (use text or icon with red/green); one visual system (dark theme, one accent colour).
+Rules: one main action per screen; every state designed (loading, empty, error, market closed, needs login, kill switch on, data stale); errors say what happened and what to do next; no dark pattern, no confetti, no sound; numbers never jump without a visible cause in the feed; colour is never the only signal (use text or icon with red/green); one visual system (D72: near-black, gold as the one accent, profit green, loss red).
 
 ## O10. Done means
 1. `npm run verify` passes.

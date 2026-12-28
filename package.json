@@ -32,7 +32,7 @@
   },
   "devDependencies": {
     "@fontsource-variable/inter": "6.0.0",
-    "@fontsource-variable/space-grotesk": "6.0.0",
+    "@fontsource-variable/jetbrains-mono": "6.0.1",
     "@playwright/test": "1.63.0",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",

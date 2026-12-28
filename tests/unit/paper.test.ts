@@ -1,5 +1,6 @@
 // O1 item 4: PAPER on a mock Kite server. All prices are made-up.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { scan } from '../../core/signals.ts';
 import { fromIst, istDateTime, istTime } from '../../core/time.ts';
 import { BANKNIFTY_TOKEN, niftyCandles, paperServer } from '../fixtures/paper.ts';
 
@@ -88,6 +89,22 @@ describe('PAPER on live prices', () => {
     expect(s.charts.map((c) => c.symbol)).toEqual(['NIFTY26D2924000CE', 'MADEUP', 'NIFTY', 'BANKNIFTY', 'SENSEX']);
     expect(s.charts.slice(0, 2).map((c) => c.levels)).toEqual(s.open.map(({ entry, stop, target }) => ({ entry, stop, target })));
     expect(s.charts.slice(2).every((c) => c.levels === null && c.marks.length === 0)).toBe(true);
+    // The averages are the ones the rules compared, over the days before too. A contract has none, because the rules read its index.
+    expect(s.charts[0]!.averages).toBeNull();
+    const cfg = { ...p.rt.getSettings().signal, square_off: '15:10' };
+    for (const [chart, isStock] of [[s.charts[2]!, false], [s.charts[1]!, true]] as const) {
+      const all = p.rt['feed']!.candles.get(p.rt['feed']!.watches.find((w) => w.underlying === chart.symbol)!.instrument.id)!;
+      const rows = scan(all, isStock, cfg).slice(-chart.candles.length);
+      expect(chart.averages).toMatchObject({ fast: { n: cfg.ema_fast }, slow: { n: cfg.ema_slow } });
+      expect(chart.averages!.fast.at).toHaveLength(chart.candles.length);
+      rows.forEach((r, i) => {
+        expect(chart.averages!.fast.at[i]! / 100).toBeCloseTo(r.emaFast!, 1);
+        expect(chart.averages!.slow.at[i]! / 100).toBeCloseTo(r.emaSlow!, 1);
+      });
+    }
+    // NIFTY and MADEUP were taken. BANKNIFTY and SENSEX are the same bet as NIFTY, so G5 blocked them.
+    await vi.waitFor(() => expect(p.rt.state().flow).toEqual({ signals: 4, blocked: 2, rows: 4 }), { timeout: 5000 });
+    expect(p.rt.state().open.every((o) => o.openedAt !== null)).toBe(true);
     expect(p.kite.writes()).toEqual([]);
   }, 30_000);
 

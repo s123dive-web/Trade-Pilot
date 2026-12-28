@@ -1,10 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { formatRupees } from '../../../core/money.ts';
 import { CANDLE_MS, dayWords, isSessionOpen, istDate, istMsOfDay, istTime, MINUTE, SESSION_OPEN, shortTime } from '../../../core/time.ts';
 import { EXIT_WORDS } from '../../../core/reasons.ts';
 import type { AgentState, AppState, ChartData } from '../../../server/api-types.ts';
 import { api } from '../api.ts';
 import { CandleChart } from '../chart.tsx';
 import { Card, Empty, Icon, Money, type IconName } from '../ui.tsx';
+import { usePhone, useWide } from '../width.ts';
 
 const FLOW = [
   ['SCANNER', 'Scan'],
@@ -16,138 +18,228 @@ const FLOW = [
 const WORDS: Record<AgentState, [string, IconName]> = { idle: ['Idle', 'dash'], ok: ['OK', 'check'], blocked: ['Blocked', 'cross'], working: ['Working', 'up'], off: ['Off', 'dash'] };
 
 export function Today({ state }: { state: AppState }) {
-  const { numbers: n, replay, limits, charts } = state;
+  const { charts, stockCharts } = state;
   const phone = usePhone();
+  const wide = useWide();
+  const first = charts[0];
+  const agents = <Agents state={state} jobs={wide} />;
   return (
     <div className="today">
       <h1 className="hidden">Today</h1>
-      <div className="column">
-        <Now state={state} />
-        <div>
-          <dl className="tiles">
-            <div><dt>{state.mode === 'REPLAY' ? 'Virtual balance' : state.mode === 'PAPER' ? 'Paper balance' : 'Your LIVE capital plus results'}</dt><dd><Money paise={n.balance} /></dd></div>
-            <div><dt>Trades</dt><dd className="num">{n.trades}</dd></div>
-            <div><dt>Wins</dt><dd className="num">{n.wins}</dd></div>
-            <div><dt>Losses</dt><dd className="num">{n.losses}</dd></div>
-          </dl>
-          <p className="caption">{state.period}. Balance, wins and losses count closed trades only, after charges.{state.mode === 'LIVE' && ' This is not your Zerodha balance.'}</p>
-        </div>
-        {!replay && <DayLimits limits={limits} />}
-        {charts.length === 0 && state.stockCharts.length === 0 && (
-          <Card title="Chart">
-            <Empty title="No candles yet">{replay ? 'Play the sample days to fill the chart.' : 'The chart fills when a watched instrument has prices.'}</Empty>
-          </Card>
-        )}
-        {phone ? <PickedChart charts={[...charts, ...state.stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} what="Chart to show" memory="tradepilot-chart" /> : charts.map((c) => (
-          <Card key={c.symbol} title={`${c.symbol}, 15 minutes`} note={c.candles.length > 0 ? `Last candle ${shortTime(c.candles.at(-1)!.ts)}` : null}>
-            {c.candles.length > 0 ? (
-              // One of several charts is smaller, unless it is the one in a trade.
-              <CandleChart data={c} small={charts.length > 1 && c.levels === null} />
-            ) : (
-              <NoCandles now={state.now} />
+      {!wide && <Numbers state={state} />}
+      {wide && <div className="side">{agents}<WatchList state={state} /></div>}
+      <div className="body">
+        <div className="pair">
+          <div className="column">
+            <Now state={state} />
+            {charts.length === 0 && stockCharts.length === 0 && (
+              <Card title="Chart">
+                <Empty title="No candles yet">{state.replay ? 'Play the sample days to fill the chart.' : 'The chart fills when a watched instrument has prices.'}</Empty>
+              </Card>
             )}
-          </Card>
-        ))}
-        {!phone && <PickedChart charts={state.stockCharts} now={state.now} what="Stock to show" memory="tradepilot-stock" />}
-      </div>
-
-      <div className="column">
-        <Card title="Closed trades" note={state.period}>
-          {state.closed.length === 0 && <Empty title="None yet">Every signal, taken or skipped, is in the <a href="#journal">Journal</a> with its reason.</Empty>}
-          <ul className="trades">
-            {state.closed.map((p) => (
-              <li key={p.id}>
-                <div><strong>{p.symbol}</strong><span>{shortTime(p.openedAt)} to {istTime(p.closedAt)}</span></div>
-                <div><span>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />, out at <Money paise={p.exit} /></span><Money paise={p.net} signed /></div>
-                <small>Closed because {EXIT_WORDS[p.why] ?? p.why}. Net of charges.</small>
-              </li>
-            ))}
-          </ul>
-        </Card>
-
-        <Card title="Activity">
-          {state.feed.length === 0 && <Empty title="Nothing yet">Every step of every agent shows up here.</Empty>}
-          <ol className="feed scroll" tabIndex={0} aria-label="Activity, newest first">
-            {state.feed.map((e, i) => {
-              const day = istDate(e.ts);
-              const newDay = i === 0 || istDate(state.feed[i - 1]!.ts) !== day;
-              return (
-                <li key={e.id}>
-                  {newDay && <h3>{dayWords(day)}</h3>}
-                  <time>{istTime(e.ts)}</time>
-                  <span>{e.text}</span>
-                </li>
-              );
-            })}
-          </ol>
-        </Card>
-
-        {state.watching.length > 0 && (
-          <Card title="Watching" note="After the last finished candle">
-            <ul className="watching scroll" tabIndex={0} aria-label="Watching">
-              {state.watching.map((w) => (
-                <li key={w.name}>
-                  <div><strong>{w.name}</strong>{w.close !== null && <span><Money paise={w.close} /> at {istTime(w.ts! + CANDLE_MS)}</span>}</div>
-                  <small>{w.text}.</small>
-                </li>
-              ))}
-            </ul>
-          </Card>
+            {phone ? <PickedChart charts={[...charts, ...stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} what="Chart to show" memory="tradepilot-chart" /> : first && <ChartCard key={first.symbol} chart={first} now={state.now} tall />}
+          </div>
+          <div className="column">
+            <Flow state={state} />
+            <TradeLog state={state} />
+            <Session state={state} />
+          </div>
+        </div>
+        {!wide && agents}
+        <Activity state={state} />
+        {!phone && charts.length + stockCharts.length > 1 && (
+          <div className="more">
+            {charts.slice(1).map((c) => <ChartCard key={c.symbol} chart={c} now={state.now} />)}
+            <PickedChart charts={stockCharts} now={state.now} what="Stock to show" memory="tradepilot-stock" />
+          </div>
         )}
-
-        <Card title="Agents">
-          <ol className="flow" aria-label="Flow of the last signal">
-            {FLOW.map(([id, word]) => {
-              const a = state.agents.find((x) => x.id === id)!;
-              return (
-                <li key={id} className={a.state}>
-                  <Icon name={WORDS[a.state][1]} size={16} />
-                  <span>{word}</span>
-                  <small>{WORDS[a.state][0]}</small>
-                </li>
-              );
-            })}
-          </ol>
-          <AgentSteps folded={phone}>
-            <ul className="agents">
-              {state.agents.map((a) => (
-                <li key={a.id} className={a.state}>
-                  <div><strong>{a.name}</strong><span className="state"><Icon name={WORDS[a.state][1]} size={14} />{WORDS[a.state][0]}</span></div>
-                  <p>{a.text}</p>
-                </li>
-              ))}
-            </ul>
-          </AgentSteps>
-          <details>
-            <summary>What each agent does</summary>
-            <dl className="jobs">
-              {state.agents.map((a) => <div key={a.id}><dt>{a.name}</dt><dd>{a.job}</dd></div>)}
-            </dl>
-          </details>
-        </Card>
+        {!wide && <WatchList state={state} />}
       </div>
     </div>
   );
 }
 
-function AgentSteps({ folded, children }: { folded: boolean; children: ReactNode }) {
-  return folded ? <details><summary>The last step of each agent</summary>{children}</details> : children;
+/** The four numbers of O9. In the top bar where there is room, and first on Today elsewhere. */
+export function Numbers({ state }: { state: AppState }) {
+  const { numbers: n, mode } = state;
+  return (
+    <dl className="tiles">
+      <div><dt>{mode === 'REPLAY' ? 'Virtual balance' : mode === 'PAPER' ? 'Paper balance' : 'Your LIVE capital plus results'}</dt><dd><Money paise={n.balance} /></dd></div>
+      <div><dt>Trades</dt><dd className="num">{n.trades}</dd></div>
+      <div className="won"><dt>Wins</dt><dd className="num">{n.wins}</dd></div>
+      <div className="lost"><dt>Losses</dt><dd className="num">{n.losses}</dd></div>
+    </dl>
+  );
+}
+
+function Flow({ state }: { state: AppState }) {
+  const { flow, closed } = state;
+  const holding = state.open.some((p) => p.state !== 'ENTRY_PENDING');
+  const checked = state.agents.find((a) => a.id === 'RISK')!.ts;
+  return (
+    <Card title="Live flow" note={checked !== null && `Last signal ${shortTime(checked)}`}>
+      <ol className="flow" aria-label="Flow of the last signal">
+        {FLOW.map(([id, word]) => {
+          const a = state.agents.find((x) => x.id === id)!;
+          const holds = id === 'EXECUTOR' && holding && a.state !== 'blocked';
+          return (
+            <li key={id} className={holds ? 'working' : a.state}>
+              <i><Icon name={id} size={18} /></i>
+              <span>{word}</span>
+              <small>{holds ? 'Holding' : <><Icon name={WORDS[a.state][1]} size={12} />{WORDS[a.state][0]}</>}</small>
+            </li>
+          );
+        })}
+      </ol>
+      <dl className="counts">
+        <div><dt>Signals</dt><dd>{flow.signals}</dd></div>
+        <div><dt>Blocked</dt><dd>{flow.blocked}</dd></div>
+        <div><dt>Journal</dt><dd>{flow.rows} {flow.rows === 1 ? 'row' : 'rows'}</dd></div>
+        <div><dt>Last trade</dt><dd className={closed[0] ? (closed[0].net > 0 ? 'good' : closed[0].net < 0 ? 'bad' : '') : ''}>{closed[0] ? `${closed[0].net > 0 ? '+' : ''}${formatRupees(closed[0].net, 0)}` : 'none'}</dd></div>
+      </dl>
+    </Card>
+  );
+}
+
+/** Every entry and exit, newest first, each with its reason. */
+function TradeLog({ state }: { state: AppState }) {
+  const { closed, open, period, replay } = state;
+  const why = (direction: string) => `${direction} signal, all gates passed.`;
+  const rows = [
+    ...open.flatMap((p) => (p.openedAt === null ? [] : [{ key: `${p.id} in`, ts: p.openedAt, exit: false, symbol: p.symbol, right: <span className="tag quiet">OPEN</span>, text: <>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />. {why(p.direction)}</> }])),
+    ...closed.flatMap((p) => [
+      { key: `${p.id} out`, ts: p.closedAt, exit: true, symbol: p.symbol, right: <Money paise={p.net} signed />, text: <>Out at <Money paise={p.exit} /> because {EXIT_WORDS[p.why] ?? p.why}. Net of charges.</> },
+      { key: `${p.id} in`, ts: p.openedAt, exit: false, symbol: p.symbol, right: null, text: <>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />. {why(p.direction)}</> },
+    ]),
+  ].sort((a, b) => b.ts - a.ts);
+  return (
+    <Card title="Trade log" note={`${closed.length} closed, ${period.toLowerCase()}`}>
+      {rows.length === 0 && <Empty title="None yet">Every signal, taken or skipped, is in the <a href="#journal">Journal</a> with its reason.</Empty>}
+      {rows.length > 0 && (
+        <ol className="log scroll" tabIndex={0} aria-label="Trade log, newest first">
+          {rows.map((r) => (
+            <li key={r.key}>
+              <time>{istTime(r.ts)}{replay && <span>{shortTime(r.ts).split(',')[0]}</span>}</time>
+              <span className={r.exit ? 'tag exit' : 'tag'}>{r.exit ? 'EXIT' : 'ENTER'}</span>
+              <strong>{r.symbol}</strong>
+              <span>{r.right}</span>
+              <small>{r.text}</small>
+            </li>
+          ))}
+        </ol>
+      )}
+    </Card>
+  );
+}
+
+function Session({ state }: { state: AppState }) {
+  const { limits: l, numbers: n, replay } = state;
+  const change = state.closed.reduce((sum, p) => sum + p.net, 0);
+  const used = l.floor < 0 ? Math.max(0, Math.min(100, (l.net / l.floor) * 100)) : 0;
+  return (
+    <Card title="Session result" note={state.period}>
+      <dl className="figures session">
+        <div><dt>Start</dt><dd><Money paise={n.balance - change} /></dd></div>
+        <div><dt>Now, closed trades</dt><dd className="gold"><Money paise={n.balance} /></dd></div>
+        <div><dt>Change</dt><dd><Money paise={change} signed /></dd></div>
+        {!replay && (
+          <>
+            <div><dt>Result with open trades</dt><dd><Money paise={l.net} signed /></dd></div>
+            <div><dt>Everything closes at</dt><dd><Money paise={l.floor} signed /></dd></div>
+            <div><dt>Trades used</dt><dd>{l.trades} of {l.maxTrades}</dd></div>
+          </>
+        )}
+      </dl>
+      {(!replay || replay.day) && (
+        <div className="used">
+          <progress className="loss" max={100} value={used} aria-label="Daily loss limit used" />
+          <small>{used.toFixed(0)}% of the daily loss limit used{replay?.day && ` on ${dayWords(replay.day)}`}</small>
+        </div>
+      )}
+      <small>Balance, wins and losses count closed trades only, after charges.{state.mode === 'LIVE' && ' This is not your Zerodha balance.'}</small>
+    </Card>
+  );
+}
+
+function Activity({ state: { feed } }: { state: AppState }) {
+  return (
+    <Card title="Activity" note={feed.length > 0 && 'Newest first'}>
+      {feed.length === 0 && <Empty title="Nothing yet">Every step of every agent shows up here.</Empty>}
+      <ol className="feed scroll" tabIndex={0} aria-label="Activity, newest first">
+        {feed.map((e, i) => {
+          const day = istDate(e.ts);
+          const newDay = i === 0 || istDate(feed[i - 1]!.ts) !== day;
+          return (
+            <li key={e.id}>
+              {newDay && <h3>{dayWords(day)}</h3>}
+              <time>{istTime(e.ts)}</time>
+              <b>{e.agent}</b>
+              <span>{e.text}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </Card>
+  );
+}
+
+function WatchList({ state: { watching } }: { state: AppState }) {
+  if (watching.length === 0) return null;
+  return (
+    <Card title="Watching" note="After the last finished candle">
+      <ul className="watching scroll" tabIndex={0} aria-label="Watching">
+        {watching.map((w) => (
+          <li key={w.name}>
+            <div><strong>{w.name}</strong>{w.close !== null && <span><Money paise={w.close} /> at {istTime(w.ts! + CANDLE_MS)}</span>}</div>
+            <small>{w.text}.</small>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function Agents({ state: { agents }, jobs }: { state: AppState; jobs: boolean }) {
+  const off = agents.filter((a) => a.state === 'off').length;
+  return (
+    <Card title="Agents" note={`${agents.length - off} on, ${off} off`}>
+      <ul className="agents">
+        {agents.map((a) => (
+          <li key={a.id} className={a.state}>
+            <Icon name={a.id} size={24} />
+            <div>
+              <strong>{a.name}</strong>
+              {jobs && <small>{a.job}</small>}
+            </div>
+            <span className={`tag ${a.state === 'off' || a.state === 'idle' ? 'quiet' : ''}`}><Icon name={WORDS[a.state][1]} size={12} />{WORDS[a.state][0]}</span>
+            <p>{a.text}</p>
+          </li>
+        ))}
+      </ul>
+      {!jobs && (
+        <details>
+          <summary>What each agent does</summary>
+          <dl className="jobs">
+            {agents.map((a) => <div key={a.id}><dt>{a.name}</dt><dd>{a.job}</dd></div>)}
+          </dl>
+        </details>
+      )}
+    </Card>
+  );
 }
 
 function NoCandles({ now }: { now: number }) {
   return <Empty title="No candles yet">{istMsOfDay(now) < (SESSION_OPEN + 15) * MINUTE ? 'The first candle of the day closes at 09:30.' : 'Candles show here as soon as they load.'}</Empty>;
 }
 
-const PHONE = '(max-width: 699px)';
-function usePhone(): boolean {
-  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches);
-  useEffect(() => {
-    const query = window.matchMedia(PHONE);
-    const look = () => setPhone(query.matches);
-    query.addEventListener('change', look);
-    return () => query.removeEventListener('change', look);
-  }, []);
-  return phone;
+function ChartCard({ chart: c, now, tall = false, pick }: { chart: ChartData; now: number; tall?: boolean; pick?: ReactNode }) {
+  const last = c.candles.at(-1);
+  return (
+    <Card className={tall ? 'fill' : ''} title={<>{c.levels || c.marks.length > 0 ? 'Trade details' : 'Chart'} <b>{c.symbol}</b></>} note={`15 min${last ? `, last candle ${shortTime(last.ts)}` : ''}`}>
+      {pick}
+      {last ? <CandleChart data={c} small={!tall && c.levels === null} /> : <div className="chart small"><NoCandles now={now} /></div>}
+    </Card>
+  );
 }
 
 /** One chart at a time, picked by the owner: every chart on a phone, the watched stocks elsewhere. This browser remembers the choice. */
@@ -161,8 +253,9 @@ function PickedChart({ charts, now, what, memory }: { charts: ChartData[]; now: 
     localStorage.setItem(memory, symbol);
   };
   return (
-    <Card title={`${c.symbol}, 15 minutes`} note={c.candles.length > 0 ? `Last candle ${shortTime(c.candles.at(-1)!.ts)}` : null}>
-      {charts.length > 1 && (
+    <ChartCard
+      chart={c} now={now}
+      pick={charts.length > 1 && (
         <label>
           {what}
           <select value={c.symbol} onChange={(e) => pick(e.target.value)}>
@@ -170,8 +263,7 @@ function PickedChart({ charts, now, what, memory }: { charts: ChartData[]; now: 
           </select>
         </label>
       )}
-      {c.candles.length > 0 ? <CandleChart data={c} small={c.levels === null} /> : <div className="chart small"><NoCandles now={now} /></div>}
-    </Card>
+    />
   );
 }
 
@@ -282,20 +374,5 @@ function Playing({ replay }: { replay: NonNullable<AppState['replay']> }) {
       <progress max={replay.total} value={replay.index} aria-label="Sample candles played" />
       <small>{replay.day && `${dayWords(replay.day)}, `}{replay.index} of {replay.total} candles</small>
     </div>
-  );
-}
-
-function DayLimits({ limits: l }: { limits: AppState['limits'] }) {
-  const used = l.floor < 0 ? Math.max(0, Math.min(100, (l.net / l.floor) * 100)) : 0;
-  return (
-    <Card title="Limits today">
-      <dl className="figures">
-        <div><dt>Result so far, open trades included</dt><dd><Money paise={l.net} signed /></dd></div>
-        <div><dt>Everything closes at</dt><dd><Money paise={l.floor} signed /></dd></div>
-        <div><dt>Trades used</dt><dd>{l.trades} of {l.maxTrades}</dd></div>
-      </dl>
-      <progress className="loss" max={100} value={used} aria-label="Daily loss limit used" />
-      <small>{used.toFixed(0)}% of the daily loss limit used</small>
-    </Card>
   );
 }

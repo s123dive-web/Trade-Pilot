@@ -7,6 +7,7 @@ import { toPaise } from '../core/money.ts';
 import { LIVE_PHRASE, liveChecks, MIN_PAPER_SESSIONS, MIN_PAPER_TRADES, phraseHolds, rulesOf, type LiveCheck, type PaperRecord } from '../core/live-gate.ts';
 import { lossFloor } from '../core/gates.ts';
 import { dayText } from '../core/reasons.ts';
+import { ema } from '../core/indicators.ts';
 import { scan, waitingFor } from '../core/signals.ts';
 import { changes, LIMITS, listChanges, LIVE_LIMITS, SIGNAL, TESTS } from '../core/setting-names.ts';
 import { howSure } from '../core/how-sure.ts';
@@ -781,6 +782,7 @@ export class Runtime {
         net: engine.dayPnl(day), floor: lossFloor(capital, limits.max_daily_loss_pct ?? 0),
         trades: all.filter((p) => p.day === day && p.state !== 'NOT_FILLED').length, maxTrades: limits.max_trades_per_day ?? 0,
       },
+      flow: this.flowCounts(replay ? undefined : day),
       watching: this.watching(),
       watchlist: replay ? 1 : this.settings.watchlist.indices.length + this.settings.watchlist.stocks.length,
       kill: engine.kill(),
@@ -790,7 +792,7 @@ export class Runtime {
         const pnl = engine.openPnl(p);
         return {
           id: p.id, symbol: p.instrument.symbol, direction: p.direction, side: p.side, state: p.state, qty: p.filledQty || p.plannedQty,
-          entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise, last: this.lastPrice(p), ...pnl,
+          entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise, last: this.lastPrice(p), ...pnl, openedAt: p.openedAt,
         };
       }),
       closed: closed
@@ -806,6 +808,12 @@ export class Runtime {
         ? { index: this.replay.driver.index, total: this.sample.length, running: this.replayLoop !== null, day: this.replay.driver.index > 0 ? istDate(this.sample[this.replay.driver.index - 1]!.ts) : null }
         : null,
     };
+  }
+
+  private flowCounts(day?: string): AppState['flow'] {
+    const rows = this.db.journal({ mode: this.mode, ...(day && { day }) });
+    const blocked = rows.filter((r) => r.kind === 'SKIPPED').length;
+    return { signals: rows.filter((r) => r.kind === 'TAKEN').length + blocked, blocked, rows: rows.length };
   }
 
   /** Worked out from the candles on hand, so it is right after a restart too. The engine never reads this. */
@@ -843,7 +851,7 @@ export class Runtime {
   private charts(live: Position[], closed: Position[]): ChartData[] {
     if (this.mode === 'REPLAY') {
       const seen = this.sample.slice(0, this.replay.driver.index);
-      return seen.length === 0 ? [] : [this.chartOf(SAMPLE.symbol, SAMPLE, seen, live, closed)];
+      return seen.length === 0 ? [] : [this.chartOf(SAMPLE.symbol, SAMPLE, seen, seen, live, closed)];
     }
     const { feed } = this;
     const titles = new Map<Instrument, string>();
@@ -855,15 +863,20 @@ export class Runtime {
     // After a restart the candles of a finished contract are gone, and an empty chart would stay empty.
     if (live.length === 0 && last && feed?.candles.has(last.id)) add(last, last.symbol);
     for (const w of feed?.watches ?? []) if (w.kind === 'INDEX') add(w.instrument, w.underlying);
-    return [...titles].map(([i, title]) => this.chartOf(title, i, this.todaysCandles(feed?.candles.get(i.id)), live, closed));
+    return [...titles].map(([i, title]) => this.feedChart(title, i, live, closed));
   }
   /** Every watched stock, for the picker. One in a trade is here too, so the list has no gaps. */
   private stockCharts(live: Position[], closed: Position[]): ChartData[] {
     const { feed } = this;
     if (this.mode === 'REPLAY' || !feed) return [];
-    return feed.watches.filter((w) => w.kind === 'STOCK').map((w) => this.chartOf(w.underlying, w.instrument, this.todaysCandles(feed.candles.get(w.instrument.id)), live, closed));
+    return feed.watches.filter((w) => w.kind === 'STOCK').map((w) => this.feedChart(w.underlying, w.instrument, live, closed));
   }
-  private chartOf(title: string, i: Instrument, seen: Candle[], live: Position[], closed: Position[]): ChartData {
+  private feedChart(title: string, i: Instrument, live: Position[], closed: Position[]): ChartData {
+    const all = this.feed?.candles.get(i.id) ?? [];
+    return this.chartOf(title, i, all, this.todaysCandles(all), live, closed);
+  }
+  /** `seen` is the end of `all`. The averages need the days before it too. */
+  private chartOf(title: string, i: Instrument, all: Candle[], seen: Candle[], live: Position[], closed: Position[]): ChartData {
     const p = live.find((x) => x.instrument.symbol === i.symbol);
     // A fill at a candle's close belongs to that candle, so step back a moment before rounding.
     const candleOf = (ts: number) => seen.findLast((c) => c.ts < ts)?.ts ?? seen[0]!.ts;
@@ -877,7 +890,15 @@ export class Runtime {
       candles: seen.map(({ ts, open, high, low, close }) => ({ ts, open, high, low, close })),
       levels: p ? { entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise } : null,
       marks: marks.sort((a, b) => a.ts - b.ts),
+      averages: this.mode === 'REPLAY' || this.feed?.watches.some((w) => w.instrument.id === i.id) ? this.averages(all, seen.length) : null,
     };
+  }
+
+  private averages(all: Candle[], last: number): ChartData['averages'] {
+    const { ema_fast, ema_slow } = this.mode === 'REPLAY' ? this.strategy.signal : this.signalConfig();
+    const closes = all.map((c) => c.close);
+    const line = (n: number) => ({ n, at: ema(closes, n).slice(all.length - last).map((v) => (v === null ? null : Math.round(v))) });
+    return { fast: line(ema_fast), slow: line(ema_slow) };
   }
 
   private todaysCandles(list: Candle[] = []): Candle[] {

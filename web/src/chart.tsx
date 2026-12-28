@@ -1,31 +1,45 @@
 import {
-  CandlestickSeries, createChart, createSeriesMarkers, LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp,
+  CandlestickSeries, createChart, LineSeries, LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
 import { useEffect, useRef } from 'react';
 import { istTime, shortTime } from '../../core/time.ts';
 import type { ChartData } from '../../server/api-types.ts';
+import { ChartTags } from './chart-tags.ts';
 
 const seconds = (ms: number) => (ms / 1000) as UTCTimestamp;
-const UP = '#53c556';
-const DOWN = '#eb6263';
+// The same colours as in styles.css. A canvas cannot read them from there.
+const CARD = '#0d0f11';
+const GOLD = '#f3cf4e';
+const RED = '#e5484d';
+const STOP = '#ff7a80';
+const TARGET = '#53c556';
+const FAST = '#4aa3df';
+const SLOW = '#d8d4ca';
 
 export function CandleChart({ data, small }: { data: ChartData; small: boolean }) {
   const box = useRef<HTMLDivElement>(null);
-  const made = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'>; marks: ISeriesMarkersPluginApi<Time>; lines: IPriceLine[] } | null>(null);
+  const made = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'>; fast: ISeriesApi<'Line'>; slow: ISeriesApi<'Line'>; tags: ChartTags; lines: IPriceLine[] } | null>(null);
 
   useEffect(() => {
     const chart = createChart(box.current!, {
       autoSize: true,
-      layout: { background: { color: '#172030' }, textColor: '#a9b4c6', fontFamily: 'Inter Variable, sans-serif', fontSize: 11 },
-      grid: { vertLines: { visible: false }, horzLines: { color: '#243044' } },
-      rightPriceScale: { borderVisible: false },
+      layout: { background: { color: CARD }, textColor: '#a3a29b', fontFamily: 'JetBrains Mono Variable, monospace', fontSize: 11 },
+      grid: { vertLines: { visible: false }, horzLines: { color: '#1e2023' } },
+      // Room above and below for the tags.
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.14, bottom: 0.14 } },
       timeScale: { borderVisible: false, timeVisible: true, rightOffsetPixels: 48, tickMarkFormatter: (t: Time, kind: number) => (kind <= 2 ? shortTime(Number(t) * 1000).split(',')[0]! : istTime(Number(t) * 1000)) },
       localization: { locale: 'en-IN', timeFormatter: (t: Time) => `${shortTime(Number(t) * 1000)} IST` },
       handleScroll: { vertTouchDrag: false },
     });
     // Hollow up candles and filled down candles, so the two differ without colour.
-    const series = chart.addSeries(CandlestickSeries, { upColor: '#172030', downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN });
-    made.current = { chart, series, marks: createSeriesMarkers(series, []), lines: [] };
+    const series = chart.addSeries(CandlestickSeries, { upColor: CARD, downColor: RED, borderUpColor: GOLD, borderDownColor: RED, wickUpColor: GOLD, wickDownColor: RED });
+    // One line is dashed, so the two differ without colour as well.
+    const quiet = { lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false } as const;
+    const fast = chart.addSeries(LineSeries, { ...quiet, color: FAST });
+    const slow = chart.addSeries(LineSeries, { ...quiet, color: SLOW, lineStyle: LineStyle.Dashed });
+    const tags = new ChartTags();
+    series.attachPrimitive(tags);
+    made.current = { chart, series, fast, slow, tags, lines: [] };
     return () => {
       made.current = null;
       chart.remove();
@@ -41,16 +55,23 @@ export function CandleChart({ data, small }: { data: ChartData; small: boolean }
     if (!m) return;
     const data = JSON.parse(shape) as ChartData;
     m.series.setData(data.candles.map((c) => ({ time: seconds(c.ts), open: c.open / 100, high: c.high / 100, low: c.low / 100, close: c.close / 100 })));
-    m.marks.setMarkers(
-      data.marks.map((x) => ({ time: seconds(x.ts), position: x.side === 'BUY' ? 'belowBar' : 'aboveBar', shape: x.exit ? 'circle' : x.side === 'BUY' ? 'arrowUp' : 'arrowDown', color: '#f2b340', text: x.exit ? '' : x.side === 'BUY' ? 'Buy' : 'Sell' })),
+    const line = (at: (number | null)[] = []) => data.candles.flatMap((c, i) => (at[i] == null ? [] : [{ time: seconds(c.ts), value: at[i] / 100 }]));
+    m.fast.setData(line(data.averages?.fast.at));
+    m.slow.setData(line(data.averages?.slow.at));
+    m.tags.set(
+      data.marks.flatMap((x) => {
+        const c = data.candles.find((k) => k.ts === x.ts);
+        const below = x.side === 'BUY';
+        return c ? [{ time: seconds(x.ts), price: (below ? c.low : c.high) / 100, below, exit: x.exit, text: x.exit ? 'Exit' : below ? 'Buy' : 'Sell' }] : [];
+      }),
     );
     for (const l of m.lines) m.series.removePriceLine(l);
     const l = data.levels;
     m.lines = l
       ? [
-          m.series.createPriceLine({ price: l.target / 100, color: UP, lineWidth: 1, lineStyle: LineStyle.Dashed, title: 'Target' }),
-          m.series.createPriceLine({ price: l.entry / 100, color: '#f2b340', lineWidth: 1, lineStyle: LineStyle.Solid, title: 'Entry' }),
-          m.series.createPriceLine({ price: l.stop / 100, color: DOWN, lineWidth: 1, lineStyle: LineStyle.Dotted, title: 'Stop' }),
+          m.series.createPriceLine({ price: l.target / 100, color: TARGET, lineWidth: 1, lineStyle: LineStyle.Dashed, title: 'Target', axisLabelTextColor: '#0b0b0b' }),
+          m.series.createPriceLine({ price: l.entry / 100, color: GOLD, lineWidth: 1, lineStyle: LineStyle.Solid, title: 'Entry', axisLabelTextColor: '#0b0b0b' }),
+          m.series.createPriceLine({ price: l.stop / 100, color: STOP, lineWidth: 1, lineStyle: LineStyle.Dotted, title: 'Stop', axisLabelTextColor: '#0b0b0b' }),
         ]
       : [];
     // Lines do not count towards the price range by themselves, so widen it to keep all three in view.
@@ -72,7 +93,10 @@ export function CandleChart({ data, small }: { data: ChartData; small: boolean }
   return (
     <>
       <div className={small ? 'chart small' : 'chart'} ref={box} role="img" aria-label={`15-minute candles of ${data.symbol}${data.levels ? ' with entry, stop and target lines' : ''}`} />
-      {data.marks.length > 0 && <small>Arrow: entry. Dot: exit. Filled candles closed lower.</small>}
+      <small className="legend">
+        {data.averages && <><span className="fast">Fast average ({data.averages.fast.n})</span><span className="slow">Slow average ({data.averages.slow.n})</span></>}
+        <span>Filled candles closed lower</span>
+      </small>
     </>
   );
 }
