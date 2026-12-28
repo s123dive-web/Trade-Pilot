@@ -160,7 +160,11 @@ export interface AiInfo {
   models: { id: string; name: string }[];
   problem: string | null;
 }
-export type ModeResults = Results & { splits: Splits };
+export type ModeResults = Results & {
+  splits: Splits;
+  /** Every closed trade in closing order, one for each point of the curve. */
+  list: { ts: number; symbol: string; reason: string; net: number }[];
+};
 /** O12. Never for REPLAY. */
 export interface Sure {
   all: HowSure | null;

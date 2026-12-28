@@ -105,7 +105,6 @@ test('O12: how sure, for too few, losing, below 95% and 95% or more; then by tes
   const trade = (net: number, o: { test?: string } = {}) => server.db.savePosition(closedPosition(n++, '2026-11-02', { net, gross: net + 5000, charges: 5000, ...o }));
   const show = async (text: string, name: string) => {
     await page.reload();
-    await page.getByRole('button', { name: 'PAPER' }).click();
     const card = page.locator('.card', { hasText: 'How sure is this?' });
     await expect(card).toContainText(text);
     await expect(card).toContainText('A rough guide: it treats every trade as alike.');
@@ -134,11 +133,17 @@ test('O12: how sure, for too few, losing, below 95% and 95% or more; then by tes
   trade(-42_814, { test: 'vwap-exit' });
   trade(69_686, { test: 'pause 11:30-13:00' });
   await page.reload();
-  await page.getByRole('button', { name: 'PAPER' }).click();
   const split = page.locator('section', { hasText: 'By test' }).last();
   await expect(split).toContainText('VWAP exit, stocks');
   await expect(split).toContainText('Midday pause, 11:30 to 13:00');
   await expect(split).toContainText('No test');
   await expect(page.getByText('Days with a test and days without are different days, so a difference can be luck.')).toBeVisible();
   await middle(page, split, 'results-by-test');
+  // Everything is on the page at once: nothing to open, on a phone or a laptop.
+  await expect(page.locator('main details, main .tabs')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Trade by trade, newest first' }).getByRole('listitem')).toHaveCount(n);
+  for (const [width, height] of [[360, 800], [400, 890], [810, 870], [1440, 900], [1920, 1080]] as const) {
+    await page.setViewportSize({ width, height });
+    await shot(page, `results-paper-${width}`, true);
+  }
 });

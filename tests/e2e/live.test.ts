@@ -31,6 +31,11 @@ test('O7: seven checks, then the phrase, then a LIVE trade, a mismatch banner, a
   expect(p.rt.liveInfo().checks.filter((c) => !c.pass).map((c) => c.id)).toEqual(['L4', 'L7']);
   await page.getByRole('navigation').getByRole('link', { name: 'Results' }).click();
   await expect(page.getByText('Longest losing run')).toBeVisible();
+  // Being on the page is not enough: the figures must have been on the screen.
+  await page.waitForTimeout(300);
+  expect(p.rt.liveInfo().ready).toBe(false);
+  await page.getByText('Longest losing run').scrollIntoViewIfNeeded();
+  await page.getByText('Deepest fall from a high').scrollIntoViewIfNeeded();
   await expect.poll(() => p.rt.liveInfo().ready).toBe(true);
 
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();

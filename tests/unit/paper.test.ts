@@ -42,7 +42,10 @@ describe('PAPER on live prices', () => {
     const rows = p.db.journal({ mode: 'PAPER' });
     expect(rows.map((r) => [r.kind, r.signal, istDateTime(r.ts).slice(11)]).reverse()).toEqual([['TAKEN', 'LONG', '13:45'], ['EXITED', 'LONG', '15:10']]);
     expect(p.db.livePositions('PAPER')).toEqual([]);
-    expect(p.rt.results().paper).toMatchObject({ trades: 1, sessions: 1 });
+    const figures = p.rt.results().paper;
+    expect(figures).toMatchObject({ trades: 1, sessions: 1 });
+    // One line for each point of the curve, with what was traded.
+    expect(figures.list).toEqual([{ ts: figures.curve[0]!.ts, symbol: 'MADEUP', reason: 'TIME', net: figures.net }]);
     // The proof: only logins and reads.
     expect(p.kite.writes()).toEqual([]);
     expect(new Set(p.kite.requests.map((r) => `${r.method} ${r.path.replace(/\d+/, 'N')}`))).toEqual(
