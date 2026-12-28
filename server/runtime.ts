@@ -26,6 +26,7 @@ import { KiteSession } from './kite-session.ts';
 import { openLiveBroker } from './live.ts';
 import { log } from './log.ts';
 import { PriceFeed } from './price-feed.ts';
+import { Records } from './records.ts';
 import { validPostback } from './postback.ts';
 import { loadSettings, saveSection } from './settings.ts';
 
@@ -101,6 +102,8 @@ export class Runtime {
   private check: { closed: number; names: Set<string>; quiet: string[]; short: string[] } | null = null;
   private readonly lines = new Map<string, { candles: Candle[]; settings: Settings['signal']; line: Watching }>();
   private clock: NodeJS.Timeout | undefined;
+  /** D54: what is kept for judging afterwards. */
+  private readonly records: Records;
   private readonly ai: AiClient | null;
   readonly explainer: Explainer;
 
@@ -114,6 +117,7 @@ export class Runtime {
     this.holidays = d.holidays ?? loadHolidays();
     this.settings = loadSettings(d.db, this.strategy);
     this.mode = d.db.getKv<Mode>(MODE_KEY) ?? 'REPLAY';
+    this.records = new Records({ store: d.db, holidays: this.holidays, say: (text) => this.note(text) });
     this.ai = d.ai !== undefined ? d.ai : d.env.anthropicKey ? new ClaudeClient({ apiKey: d.env.anthropicKey }) : null;
     this.explainer = new Explainer({ store: d.db, client: this.ai, settings: () => this.settings.ai, now: this.now, onChange: this.changed, onError: (err) => log('explainer', 'AI call failed', err) });
     const { kiteApiKey, kiteApiSecret, kiteApiRoot, kiteLoginUrl, dataKey } = d.env;
@@ -136,6 +140,7 @@ export class Runtime {
     await this.replay.engine.recover();
     await this.paper?.engine.recover();
     await this.live?.engine.recover();
+    this.records.started(this.now(), this.mode);
     this.clock = setInterval(() => this.second(), 1000);
     // A replay that a restart cut short goes on by itself.
     if (this.mode === 'REPLAY' && this.replay.driver.index > 0 && !this.replay.driver.done) this.playReplay();
@@ -273,6 +278,7 @@ export class Runtime {
       // Only the engine of the current mode may open a trade.
       onCandles: (w, candles) => {
         if (this.mode === 'REPLAY') return;
+        this.records.candles(w.underlying, candles);
         this.recordCheck(w, candles);
         void this.engine.onCandles(w, candles);
       },
@@ -317,6 +323,7 @@ export class Runtime {
 
   /** Runs once a second. */
   second(): void {
+    this.records.second(this.now(), this.mode, () => this.openMarks());
     if (this.kite?.session.expire()) this.note('The Zerodha session ended at 06:00, as it does every day. Log in again to continue.');
     // O7: LIVE never survives 06:00 IST.
     if (this.mode === 'LIVE' && !phraseHolds(this.db.getKv<number>(PHRASE_KEY), this.now())) {
@@ -331,6 +338,16 @@ export class Runtime {
     if (this.live && (this.mode === 'LIVE' || this.live.engine.live().length > 0)) void this.live.engine.onTimer();
     const day = istDate(this.now());
     if (this.paper && this.mode !== 'REPLAY' && istMsOfDay(this.now()) >= SESSION_CLOSE * MINUTE && !this.db.getKv(summaryKey(this.mode, day))) this.summariseDay(this.mode, day);
+  }
+  /** D54: every filled open trade that has a price, as if it were closed at that price. */
+  private openMarks(): { positionId: string; last: number; quoteTs: number; gross: number; net: number }[] {
+    return [this.paper?.engine, this.live?.engine].filter((e) => e !== undefined).flatMap((e) =>
+      e.live().filter((p) => p.filledQty > p.exitedQty).flatMap((p) => {
+        const q = this.feed?.quote(p.instrument.id);
+        const { gross, net } = e.openPnl(p);
+        return q ? [{ positionId: p.id, last: q.ltp, quoteTs: q.ts, gross, net }] : [];
+      }),
+    );
   }
   private today(): DayStatus {
     return dayStatus(this.now(), this.holidays);
