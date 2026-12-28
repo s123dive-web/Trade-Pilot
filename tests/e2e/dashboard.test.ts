@@ -39,7 +39,7 @@ test('O1.3: the three sample days play end to end, and every journal row has a r
   await expect(log.first()).toContainText(/15:10.*EXIT.*₹344\.69.*because it was 15:10/);
   await expect(log.last()).toContainText(/13:45.*ENTER.*Bought 32 at ₹1,524\.07\. LONG signal, all gates passed/);
   await expect(page.locator('.counts')).toHaveText('Signals3Blocked0Journal6 rowsLast trade−₹345');
-  await expect(page.locator('.session')).toHaveText(/Start₹2,00,000\.00Now, closed trades₹1,99,792\.53Change−₹207\.47/);
+  await expect(page.locator('.session')).toHaveText(/Result after charges−₹207\.47Start₹2,00,000\.00Now, closed trades₹1,99,792\.53/);
   await expect(page.locator('.doing')).toContainText('finished');
   await expect(page.locator('.agents li')).toHaveCount(7);
   await expect(page.getByText('Made-up sample data').first()).toBeVisible();
@@ -315,6 +315,12 @@ test('every screen fits small phones, foldables, laptops and large monitors', as
       await noSideScroll(page);
       await expect(page.getByRole('button', { name: 'Kill switch' })).toBeInViewport();
     }
+    // The result of the day is the largest number on the page, on one line, inside its card.
+    const big = await page.locator('.session .big-one dd').evaluate((el) => {
+      const e = el as unknown as { scrollWidth: number; clientWidth: number };
+      return e.scrollWidth <= e.clientWidth;
+    });
+    expect(big).toBe(true);
     // The next step is on the first screen without scrolling. A phone on its side is too low for that.
     if (height > 480) await expect(page.getByRole('link', { name: 'Set up PAPER' })).toBeInViewport();
     if ([400, 810, 820, 1440, 1920].includes(width)) await shot(page, `today-${width}`);
