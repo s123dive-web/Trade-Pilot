@@ -274,7 +274,7 @@ Closes a few stock trades that are in profit and getting weak, whatever their ta
 ## O16. Paper on historical data
 The last 10 market days, played through the PAPER engine with the PAPER settings as they are now. Asked for by the owner on 29 Dec 2026, to see how the strategies work (D87).
 1. Three runs, each with the full PAPER capital: the default values, the tuned values, and both together with one capital and one set of limits, as in D78. When the tuned values cannot be used, only the default run is made.
-2. It uses the engine of PAPER itself, with records of its own in memory and its own clock. Gates, sizes, limits, charges, opposite signals, the hourly profit check and the exit at 15:10 are the same code. The kill switch starts every day off.
+2. It uses the engine of PAPER itself, with records of its own in memory and its own clock. Gates, sizes, limits, charges, opposite signals, the hourly profit check and the exit at 15:10 are the same code. The kill switch starts every day off. Past circuit limits are not known, so G11 (O14) never stops a trade here.
 3. A check is made one minute after its 15-minute candle closed, and the trade opens at the price of that minute. One-minute prices decide between stop-loss and target. When one minute holds both, the stop-loss counts.
 4. Past bid and ask prices do not exist here. Half a gap is taken on each side, from `config/history.json`, and the page shows it.
 5. Past prices are read from Kite, read only, and kept in `history.db`, apart from the app's database. The option contracts near the price of each day are kept too, because Kite removes them after their expiry.

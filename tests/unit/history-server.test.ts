@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MINUTE } from '../../core/time.ts';
 import type { Candle } from '../../core/types.ts';
 import type { HistoryPage } from '../../server/api-types.ts';
+import { HistoryStore } from '../../server/history-store.ts';
 import { sampleCandles } from '../fixtures/load.ts';
 import { NIFTY_TOKEN, niftyCandles, paperServer, STOCK_TOKEN } from '../fixtures/paper.ts';
 
@@ -33,7 +34,7 @@ async function setUp(at: string, day = '2026-12-23') {
     }
     throw new Error('it did not finish');
   };
-  return { ...p, page, run, done };
+  return { ...p, page, run, done, path: join(dir, 'history.db') };
 }
 
 describe('O16 in the server', () => {
@@ -76,6 +77,14 @@ describe('O16 in the server', () => {
     const asked = p.kite.requests.length;
     p.rt.second();
     expect((await p.page()).state).toBe('IDLE');
+    expect(p.kite.requests.slice(asked).filter((q) => q.path.includes('/minute'))).toEqual([]);
+
+    // Prices that are saved but were never played, as after scripts/save-history.ts: it plays them by itself.
+    const store = new HistoryStore(p.path);
+    store.setKv('result', null);
+    store.close();
+    p.rt.second();
+    expect((await p.done()).result?.runs).toHaveLength(3);
     expect(p.kite.requests.slice(asked).filter((q) => q.path.includes('/minute'))).toEqual([]);
 
     // A changed setting is pointed out, and a new run uses it.

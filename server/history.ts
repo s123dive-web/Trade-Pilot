@@ -5,7 +5,7 @@ import { DAY, istMsOfDay, istWeekday, MINUTE } from '../core/time.ts';
 import { KiteError, type KiteApi } from '../brokers/kite/api.ts';
 import type { HistoryPage, HistoryResult, HistoryUsed, ModeAnswer } from './api-types.ts';
 import { loadPastExpiries } from './config.ts';
-import { saveHistory, windowDays, type SaveReport } from './history-save.ts';
+import { saveHistory, windowDays } from './history-save.ts';
 import { HistoryStore } from './history-store.ts';
 import type { HistoryAnswer, HistoryJobInput } from './history-worker.ts';
 
@@ -51,12 +51,12 @@ export class History {
     this.store = new HistoryStore(d.path);
   }
 
-  /** Once a second. Saves the prices of a day once after its close, and plays the days again. */
+  /** Once a second. Saves the prices of a day once after its close, and plays the days again. It goes by the last result, so prices saved another way are still played. */
   second(): void {
     const now = this.d.now();
     if (this.busy() || marketTime(now) || now < this.nextTry) return;
     if (this.state === 'WAITING') return this.start(true);
-    if (!this.d.accessToken() || (this.store.getKv<SaveReport & { at: number }>('saved')?.at ?? 0) >= lastClose(now)) return;
+    if (!this.d.accessToken() || (this.store.getKv<HistoryResult>('result')?.ranAt ?? 0) >= lastClose(now)) return;
     this.start(false);
   }
   /** The owner asked for a new run. */
@@ -127,7 +127,10 @@ export class History {
     }
     this.set('RUNNING');
     const answer = await this.play({ path: this.d.path, used, rest: this.d.rest(), now: this.d.now() });
-    if (!answer.ok) this.problem = answer.why;
+    if (!answer.ok) {
+      this.problem = answer.why;
+      this.nextTry = this.d.now() + RETRY_MS;
+    }
   }
   private play(input: HistoryJobInput): Promise<HistoryAnswer> {
     return new Promise((ok, fail) => {

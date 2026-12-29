@@ -134,6 +134,7 @@ function Figures({ r, real }: { r: HistoryResult; real: HistoryPage['real'] }) {
             <li>{count(days.length, 'day')} is a small sample. A good or bad result here can be luck.</li>
             <li>Your watchlist is the one of today. Names picked because they moved a lot lately make these days look better than they were.</li>
             <li>A trade opens about one minute after its 15-minute candle closes. If stop and target were both touched in the same minute, the stop counts.</li>
+            <li>Past circuit limits are not known, so a stock close to its limit is not skipped here as it would be in PAPER.</li>
             <li>It never changes your PAPER trades, places no order, and does not count towards LIVE.</li>
           </ul>
         </Card>
