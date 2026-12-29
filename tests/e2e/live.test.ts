@@ -86,7 +86,6 @@ test('D57: LIVE limits get stricter but not looser while LIVE is on, and the wee
   await shot(page, 'live-week-loss');
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   const card = page.locator('.card', { hasText: 'No defaults: enter your own' });
-  await card.getByText('Show and change').click();
   await card.getByLabel('Weekly loss limit').fill('50');
   await card.getByLabel('Total loss limit').fill('10');
   await card.getByRole('button', { name: 'Save LIVE limits' }).click();
