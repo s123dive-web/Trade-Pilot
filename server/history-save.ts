@@ -1,6 +1,6 @@
 // Saves past prices from Zerodha for "Paper on historical data" (O16). Reads only: it knows no order function.
 import { toPaise } from '../core/money.ts';
-import { DAY, dayWords, isSessionOpen, istDate, istMsOfDay, MINUTE, SESSION_CLOSE } from '../core/time.ts';
+import { DAY, dayWords, fromIst, isSessionOpen, istDate, istMsOfDay, MINUTE, SESSION_CLOSE } from '../core/time.ts';
 import type { Candle, Instrument } from '../core/types.ts';
 import { KiteError, type KiteApi, type RawCandle } from '../brokers/kite/api.ts';
 import { INDEX_ROWS, readInstruments } from '../brokers/kite/instruments.ts';
@@ -10,6 +10,10 @@ import type { HistoryStore, Step } from './history-store.ts';
 export const WINDOW_DAYS = 10;
 /** Ten market days and holidays, and before them five more for the indicators. */
 const DAYS_BACK = 35;
+/** Before the first day of a longer run (D88): at least five market days for the indicators. */
+const WARM_UP_DAYS = 21;
+/** Kite answers at most 60 days of one-minute prices in one request. */
+const DAYS_A_REQUEST = 60;
 /** A whole market day in one-minute and in 15-minute prices. */
 export const PER_DAY: Record<Step, number> = { minute: 375, '15minute': 25 };
 /** Strikes kept beyond the lowest and highest index price of the day. */
@@ -24,6 +28,8 @@ export interface SaveDeps {
   store: HistoryStore;
   watch: { stocks: string[]; indices: string[] };
   pastExpiries: Record<string, Record<string, string>>;
+  /** First day of a longer run, for the script only (D88). Without it: the last ten market days. */
+  from?: string;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   say: (text: string) => void;
@@ -45,7 +51,19 @@ export function marketDays(store: HistoryStore, step: Step): string[] {
   const index = store.named(CALENDAR);
   return index ? store.days(index.id, step).filter((d) => d.count === PER_DAY[step]).map((d) => d.day) : [];
 }
-export const windowDays = (store: HistoryStore): string[] => marketDays(store, 'minute').slice(-WINDOW_DAYS);
+export const windowDays = (store: HistoryStore, from?: string): string[] => {
+  const days = marketDays(store, 'minute');
+  return from ? days.filter((d) => d >= from) : days.slice(-WINDOW_DAYS);
+};
+/** A long stretch in pieces that Kite answers. */
+export function pieces(from: string, to: string): [string, string][] {
+  const list: [string, string][] = [];
+  for (let at = fromIst(from, '00:00'); at <= fromIst(to, '00:00'); at += DAYS_A_REQUEST * DAY) {
+    const end = istDate(at + (DAYS_A_REQUEST - 1) * DAY);
+    list.push([istDate(at), end < to ? end : to]);
+  }
+  return list;
+}
 const readable = (raw: RawCandle[]): Candle[] =>
   raw
     .map(([at, open, high, low, close, volume]) => ({ ts: Date.parse(at), open: toPaise(open), high: toPaise(high), low: toPaise(low), close: toPaise(close), volume }))
@@ -55,7 +73,7 @@ export async function saveHistory(d: SaveDeps): Promise<SaveReport> {
   const report: SaveReport = { days: [], lost: [], failed: [] };
   const today = istDate(d.now());
   const last = istMsOfDay(d.now()) >= SETTLED ? today : istDate(d.now() - DAY);
-  const first = istDate(d.now() - DAYS_BACK * DAY);
+  const first = istDate(d.from ? fromIst(d.from, '00:00') - WARM_UP_DAYS * DAY : d.now() - DAYS_BACK * DAY);
 
   const patient = async <T>(what: () => Promise<T>): Promise<T> => {
     for (let n = 1; ; n++) {
@@ -67,12 +85,13 @@ export async function saveHistory(d: SaveDeps): Promise<SaveReport> {
       }
     }
   };
-  /** Reads one instrument in one request and saves each day apart. A day without a trade in an option is saved as empty. */
+  /** Reads one instrument, in one request where Kite allows it, and saves each day apart. A day without a trade in an option is saved as empty. */
   const read = async (i: Instrument, step: Step, from: string, to: string, asked: string[]): Promise<void> => {
     if (d.stop?.()) throw new Error('stopped');
     if (asked.length > 0 && asked.every((day) => d.store.bars(i.id, step, day) !== null)) return;
     try {
-      const all = readable(await patient(() => d.api.candles(i.token, `${from} 09:15:00`, `${to} 15:30:00`, d.token, step)));
+      const all: Candle[] = [];
+      for (const [a, b] of pieces(from, to)) all.push(...readable(await patient(() => d.api.candles(i.token, `${a} 09:15:00`, `${b} 15:30:00`, d.token, step))));
       const byDay = new Map<string, Candle[]>(asked.map((day) => [day, []]));
       for (const c of all) byDay.set(istDate(c.ts), [...(byDay.get(istDate(c.ts)) ?? []), c]);
       // A stock or an index trades every minute, so an empty day of one is not an answer yet.
@@ -103,7 +122,7 @@ export async function saveHistory(d: SaveDeps): Promise<SaveReport> {
     await read(i, 'minute', first, last, [last]);
     await read(i, '15minute', first, last, [last]);
   }
-  report.days = windowDays(d.store);
+  report.days = windowDays(d.store, d.from);
   d.say(`Market days: ${report.days.join(', ')}`);
 
   // Options first: they are the prices that disappear.

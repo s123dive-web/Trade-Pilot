@@ -16,10 +16,12 @@ export interface HistoryJobInput {
   /** Everything the sets do not say: gates, order rules, charges. */
   rest: Pick<EngineConfig, 'gates' | 'execution' | 'charges'>;
   now: number;
+  /** First day of a longer run (D88). Without it: the last ten market days. */
+  from?: string;
 }
 export type HistoryAnswer = { ok: true } | { ok: false; why: string };
 
-function pricesOf(store: HistoryStore, used: HistoryUsed): { prices: PastPrices; unknown: string[] } {
+function pricesOf(store: HistoryStore, used: HistoryUsed, from?: string): { prices: PastPrices; unknown: string[] } {
   const kept = new Map<string, Candle[] | null>();
   const read = (step: Step) => (id: string, day: string): Candle[] | null => {
     const key = `${step} ${day} ${id}`;
@@ -39,7 +41,7 @@ function pricesOf(store: HistoryStore, used: HistoryUsed): { prices: PastPrices;
     const expiry = store.nearest(name, day);
     return expiry ? store.options(name, expiry) : [];
   });
-  return { prices: { days: windowDays(store), known: marketDays(store, '15minute'), watches, minutes: read('minute'), quarters: read('15minute'), options }, unknown };
+  return { prices: { days: windowDays(store, from), known: marketDays(store, '15minute'), watches, minutes: read('minute'), quarters: read('15minute'), options }, unknown };
 }
 
 function runOf(id: HistoryRunId, sets: RuleSet[], days: string[], out: HistoryOutcome): HistoryRun {
@@ -62,11 +64,11 @@ function runOf(id: HistoryRunId, sets: RuleSet[], days: string[], out: HistoryOu
   };
 }
 
-export async function runHistory({ path, used, rest, now }: HistoryJobInput): Promise<HistoryAnswer> {
+export async function runHistory({ path, used, rest, now, from }: HistoryJobInput): Promise<HistoryAnswer> {
   const started = performance.now();
   const store = new HistoryStore(path);
   try {
-    const { prices, unknown } = pricesOf(store, used);
+    const { prices, unknown } = pricesOf(store, used, from);
     if (prices.days.length === 0) return { ok: false, why: 'There are no saved prices yet.' };
     const byName = (name: string) => used.sets.filter((s) => s.name === name);
     // Tuned first, as PAPER does it side by side (D78).

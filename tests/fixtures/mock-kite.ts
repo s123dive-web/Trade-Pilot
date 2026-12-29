@@ -255,7 +255,11 @@ export async function mockKite() {
       if (history) {
         if (state.trouble) return no(res, state.trouble.status, state.trouble.error_type, 'Made-up trouble');
         const [token, asked] = [Number(history[1]), Date.now()];
-        const candles = ((history[2] === 'minute' ? state.minutes : state.candles).get(token) ?? []).filter((c) => c.ts <= state.now());
+        const [from, to] = ['from', 'to'].map((k) => Date.parse(`${url.searchParams.get(k)!.replace(' ', 'T')}+05:30`)) as [number, number];
+        // Kite's own limits: 60 days of one-minute prices and 200 days of 15-minute ones in one request.
+        if (to - from > (history[2] === 'minute' ? 60 : 200) * 86_400_000) return no(res, 400, 'InputException', 'interval exceeds max limit');
+        const between = (ts: number) => ts >= from && ts <= to;
+        const candles = ((history[2] === 'minute' ? state.minutes : state.candles).get(token) ?? []).filter((c) => c.ts <= state.now() && between(c.ts));
         const shown = state.editCandles(candles);
         const answer = () => {
           state.historyLog.push({ token, asked, answered: Date.now() });

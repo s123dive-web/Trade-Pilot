@@ -282,6 +282,7 @@ The last 10 market days, played through the PAPER engine with the PAPER settings
 7. Reading and playing wait while the market is open (weekdays 09:00 to 15:45). After each close the app does both once by itself when there is a Zerodha login. "Run again" does it at any other time. It plays in a thread of its own.
 8. It never changes a PAPER or LIVE trade, a setting or a result, places no order, and does not count for L4 (S11).
 9. Everything is labelled "Simulated on past prices, not real" (S8). The page says that 10 days is a small sample and that the watchlist is the one of today.
+10. The owner can ask for a longer run (D88). `scripts/save-history.ts --days N` saves its prices in a file of its own, `history-N.db`, and `scripts/play-history.ts` plays it with the same engine and writes the trades. It is not in the app, and the 10 days on Results stay as they are.
 
 </objectives>
 
@@ -304,7 +305,7 @@ Safety (N2, O4, O6, O7) → correctness (O2, O3, O5, sample data) → scope (N3)
 - S11 A PAPER test never changes a REPLAY or LIVE trade.
 
 ## N3. Do not build
-Other users or sign-up; option selling; futures; overnight or delivery positions; averaging down or martingale; crypto; other brokers; copy trading; tips or signals for anyone else; push/email/SMS alerts; a native app; back-testing on downloaded history beyond the REPLAY of sample files and the last 10 market days of O16. No search for better values on those days.
+Other users or sign-up; option selling; futures; overnight or delivery positions; averaging down or martingale; crypto; other brokers; copy trading; tips or signals for anyone else; push/email/SMS alerts; a native app; back-testing on downloaded history beyond the REPLAY of sample files and the past days of O16. No search for better values on those days.
 
 ## N4. Sample data and answer key
 - `sample-data/candles_15m_SAMPLE.csv`: 3 days × 25 candles of made-up stock prices.

@@ -4,7 +4,7 @@ import { KiteApi } from '../../brokers/kite/api.ts';
 import { KiteHttp } from '../../brokers/kite/http.ts';
 import { fromIst, MINUTE } from '../../core/time.ts';
 import type { Candle } from '../../core/types.ts';
-import { saveHistory } from '../../server/history-save.ts';
+import { pieces, saveHistory, windowDays } from '../../server/history-save.ts';
 import { HistoryStore } from '../../server/history-store.ts';
 import { mockKite } from '../fixtures/mock-kite.ts';
 
@@ -30,8 +30,8 @@ async function setUp() {
   kite.state.minutes.set(601, flat('2026-12-22', 3, 1, 15_000));
   const api = new KiteApi(new KiteHttp({ root: kite.env.KITE_API_ROOT, apiKey: kite.apiKey, now: () => now, steady: () => performance.now() }));
   const { accessToken } = await api.login(kite.newRequestToken(), kite.apiSecret);
-  const run = (pastExpiries: Record<string, Record<string, string>>) =>
-    saveHistory({ api, token: accessToken, store, watch: { stocks: ['MADEUP'], indices: ['NIFTY'] }, pastExpiries, now: () => now, sleep: async () => {}, say: () => {} });
+  const run = (pastExpiries: Record<string, Record<string, string>>, from?: string) =>
+    saveHistory({ api, token: accessToken, store, watch: { stocks: ['MADEUP'], indices: ['NIFTY'] }, pastExpiries, ...(from ? { from } : {}), now: () => now, sleep: async () => {}, say: () => {} });
   return { kite, store, run };
 }
 
@@ -73,4 +73,24 @@ describe('O16: past prices', () => {
     expect(kite.requests.slice(before).filter((q) => q.path.includes('historical')).map((q) => q.path)).toEqual(['/instruments/historical/111/minute']);
     expect(store.bars('NSE:MADEUP', 'minute', '2026-12-18')).toHaveLength(375);
   }, 30_000);
+
+  it('D88: a longer run asks in pieces Kite answers, and plays every whole market day from its first one', async () => {
+    const { kite, store, run } = await setUp();
+    const days = ['2026-06-24', '2026-07-03', '2026-08-31', '2026-09-01', '2026-11-02', ...DAYS];
+    for (const token of [256265, 111]) {
+      kite.state.minutes.set(token, days.flatMap((d) => flat(d, 375, 1, 2_400_000)));
+      kite.state.candles.set(token, days.flatMap((d) => flat(d, 25, 15, 2_400_000)));
+    }
+    const r = await run({}, '2026-07-02');
+    expect(r.failed).toEqual([]);
+    expect(r.days).toEqual(days.slice(1));
+    expect(windowDays(store, '2026-07-02')).toEqual(days.slice(1));
+    for (const day of days) expect(store.bars('NSE:MADEUP', 'minute', day)).toHaveLength(375);
+    expect(kite.writes()).toEqual([]);
+  }, 30_000);
+
+  it('D88: the pieces cover every day once', () => {
+    expect(pieces('2026-12-01', '2026-12-29')).toEqual([['2026-12-01', '2026-12-29']]);
+    expect(pieces('2026-06-11', '2026-12-29')).toEqual([['2026-06-11', '2026-08-09'], ['2026-08-10', '2026-10-08'], ['2026-10-09', '2026-12-07'], ['2026-12-08', '2026-12-29']]);
+  });
 });
