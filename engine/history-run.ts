@@ -1,0 +1,179 @@
+// O16: plays past market days through the PAPER engine, minute by minute, on a clock of its own.
+// It has no network and no file. Every rule, gate, size, stop, target, exit and charge is the engine's, not a copy.
+import { roundToTick } from '../core/money.ts';
+import { CANDLE_MS, candleClose, fromIst, MINUTE, SESSION_CLOSE, SESSION_OPEN } from '../core/time.ts';
+import type { Candle, Instrument, Quote } from '../core/types.ts';
+import { PaperBroker } from '../brokers/paper.ts';
+import { Engine } from './engine.ts';
+import { MemoryStore } from './memory-store.ts';
+import type { EngineConfig, JournalRow, MarketData, Position, Watch } from './types.ts';
+
+/** A check comes about a minute after its candle closed, as in PAPER (D14). */
+const CHECK_AFTER_MS = MINUTE;
+const CANDLES_A_DAY = ((SESSION_CLOSE - SESSION_OPEN) * MINUTE) / CANDLE_MS;
+
+export interface PastPrices {
+  /** Market days to play, oldest first. */
+  days: string[];
+  /** Every market day known, also those before the first one played, for the indicators. */
+  known: string[];
+  /** In the order the app checks them. */
+  watches: Watch[];
+  minutes(id: string, day: string): Candle[] | null;
+  quarters(id: string, day: string): Candle[] | null;
+  /** The options that could be bought that day. Empty when Zerodha has none any more. */
+  options(day: string): Instrument[];
+}
+export interface HistoryOptions {
+  prices: PastPrices;
+  cfg: EngineConfig;
+  /** How far the bid and the ask are taken to be from the last price, in percent. */
+  halfSpreadPct: { stocks: number; options: number };
+}
+export interface HistoryOutcome {
+  positions: Position[];
+  journal: JournalRow[];
+  /** Signals on an index whose option has no saved price. */
+  noPrice: JournalRow[];
+  /** Checks that could not be made, because a candle is missing. */
+  notChecked: { underlying: string; day: string }[];
+  errors: string[];
+}
+
+export async function playHistory({ prices, cfg, halfSpreadPct }: HistoryOptions): Promise<HistoryOutcome> {
+  const out: HistoryOutcome = { positions: [], journal: [], noPrice: [], notChecked: [], errors: [] };
+  const store = new MemoryStore();
+  let now = 0;
+  /** Only the order guard reads it: its one request a second is waited for without moving the clock of the day. */
+  let steady = 0;
+  let day = '';
+  let chain: Instrument[] = [];
+  const known = new Map<string, Instrument>(prices.watches.map((w) => [w.instrument.id, w.instrument]));
+  /** The price of each instrument now. Set by the player only, so an engine never sees a later one. */
+  const at = new Map<string, Quote>();
+  const minutes = new Map<string, Map<number, Candle>>();
+
+  const minuteOf = (id: string, ts: number): Candle | undefined => {
+    let bars = minutes.get(id);
+    if (!bars) {
+      bars = new Map((prices.minutes(id, day) ?? []).map((c) => [c.ts, c]));
+      minutes.set(id, bars);
+    }
+    return bars.get(ts);
+  };
+  const quoteAt = (i: Instrument, price: number): Quote => {
+    if (i.kind === 'INDEX') return { bid: null, ask: null, ltp: price, ts: now };
+    const half = (price * (i.kind === 'OPTION' ? halfSpreadPct.options : halfSpreadPct.stocks)) / 100;
+    const bid = Math.max(i.tickPaise, roundToTick(price - half, i.tickPaise, 'nearest'));
+    return { bid, ask: Math.max(bid + i.tickPaise, roundToTick(price + half, i.tickPaise, 'nearest')), ltp: price, ts: now };
+  };
+  const market: MarketData = {
+    quote: (id) => at.get(id) ?? null,
+    async ensureQuote(i) {
+      known.set(i.id, i);
+      const bar = minuteOf(i.id, now - (now % MINUTE));
+      // Without a trade in this minute the last price is old, and the engine refuses an old price (G9).
+      if (bar) at.set(i.id, quoteAt(i, bar.open));
+      return at.get(i.id) ?? null;
+    },
+    options: () => chain,
+    // Past circuit limits are not known. These are wide enough to let every stock through (O16).
+    circuit: async () => ({ upper: Number.MAX_SAFE_INTEGER, lower: 1, ts: now }),
+  };
+  const broker = new PaperBroker(store, () => now);
+  const engine = new Engine({
+    mode: 'PAPER', store, broker, simTick: (id, q) => broker.onTick(id, q), market, now: () => now, steady: () => steady,
+    sleep: async (ms) => {
+      steady += Math.ceil(ms);
+    },
+    cfg: () => cfg, status: () => ({ sessionValid: true, dayStatus: { kind: 'TRADING' } }),
+    onJournal: (row) => {
+      out.journal.push(row);
+      if (row.kind !== 'SKIPPED' || !row.underlying) return;
+      const bought = chain.find((o) => o.symbol === row.symbol);
+      const lost = row.code === 'CONTRACT' ? chain.every((o) => o.underlying !== row.underlying) : (row.code === 'G6' || row.code === 'G9') && bought && !minuteOf(bought.id, now - (now % MINUTE));
+      if (lost) out.noPrice.push(row);
+    },
+    onError: (where, err) => out.errors.push(`${where}: ${(err as Error).message}`),
+  });
+  const tick = async (i: Instrument, price: number): Promise<void> => {
+    const q = quoteAt(i, price);
+    at.set(i.id, q);
+    await engine.onTick(i.id, q);
+  };
+  const held = (): Instrument[] => [...new Map(engine.live().map((p) => [p.instrument.id, p.instrument])).values()];
+  const tickOpens = async (ts: number): Promise<void> => {
+    for (const i of held()) {
+      const bar = minuteOf(i.id, ts);
+      if (bar) await tick(i, bar.open);
+    }
+  };
+
+  /** Completed candles of today and up to `warmup` earlier market days, without a hole, as the app hands them to the engine. */
+  const candlesFor = (w: Watch, close: number): Candle[] | null => {
+    const today = (prices.quarters(w.instrument.id, day) ?? []).filter((c) => candleClose(c.ts) <= close);
+    const open = fromIst(day, '09:15');
+    if (today.length !== (close - open) / CANDLE_MS || !today.every((c, n) => c.ts === open + n * CANDLE_MS)) return null;
+    const list = [...today];
+    const earlier = prices.known.filter((d) => d < day).slice(-cfg.signal.warmup_trading_days).reverse();
+    for (const d of earlier) {
+      const past = prices.quarters(w.instrument.id, d);
+      if (!past || past.length !== CANDLES_A_DAY) break;
+      list.unshift(...past);
+    }
+    return list;
+  };
+
+  /** Inside one minute only its lowest and highest price are known. If a stop and a target both lie in it, the stop counts. */
+  const insideMinute = async (ts: number): Promise<void> => {
+    const hits = engine.live().filter((p) => p.state === 'OPEN').flatMap((p) => {
+      const bar = minuteOf(p.instrument.id, ts);
+      if (!bar) return [];
+      const long = p.side === 'BUY';
+      const stop = long ? bar.low <= p.stopPaise : bar.high >= p.stopPaise;
+      const target = long ? bar.high >= p.targetPaise : bar.low <= p.targetPaise;
+      return stop || target ? [{ p, stop, both: stop && target, price: stop ? p.stopPaise : p.targetPaise }] : [];
+    });
+    // Stops first. A trade whose target is in the same minute goes before the rest, or their prices could give it the target.
+    hits.sort((a, b) => Number(b.stop) - Number(a.stop) || Number(b.both) - Number(a.both) || Math.abs(a.price - a.p.entryPaise) - Math.abs(b.price - b.p.entryPaise));
+    for (const { p, price } of hits) {
+      const still = () => engine.live().some((x) => x.id === p.id);
+      // The first tick reaches the price, and the order it sets off is filled by the next one.
+      for (let n = 0; n < 2 && still(); n += 1) await tick(p.instrument, price);
+    }
+  };
+
+  for (day of prices.days) {
+    minutes.clear();
+    at.clear();
+    chain = prices.options(day);
+    const open = fromIst(day, '09:15');
+    // PAPER would stay stopped until the owner turns the switch off. Here every day starts with it off.
+    if (engine.kill().on) await engine.setKill(false, 'a new day in the simulation');
+    const holes = new Set<string>();
+    for (let ts = open; ts < open + CANDLES_A_DAY * CANDLE_MS; ts += MINUTE) {
+      now = ts;
+      steady += MINUTE;
+      await tickOpens(ts);
+      const close = ts - CHECK_AFTER_MS;
+      if (close > open && (close - open) % CANDLE_MS === 0) {
+        for (const w of prices.watches) {
+          const candles = candlesFor(w, close);
+          if (candles) await engine.onCandles(w, candles);
+          else holes.add(w.underlying);
+        }
+      }
+      await engine.onTimer();
+      await engine.idle();
+      // Orders of this minute meet the next price, which is taken to be the same one.
+      now = ts + 1000;
+      await tickOpens(ts);
+      now = ts + MINUTE - 1000;
+      await insideMinute(ts);
+    }
+    await engine.idle();
+    out.notChecked.push(...[...holes].map((underlying) => ({ underlying, day })));
+  }
+  out.positions = store.positions('PAPER');
+  return out;
+}

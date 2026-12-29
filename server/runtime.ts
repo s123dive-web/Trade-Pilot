@@ -25,11 +25,12 @@ import { ReplayBroker } from '../brokers/replay.ts';
 import { capitalSinceKey, Engine, KILL_KEY, type KillState, type LossId } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
 import type { Agent, EngineConfig, JournalRow, Position, RuleSet, Watch } from '../engine/types.ts';
-import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, LiveInfo, ModeAnswer, ModeResults, ResultsPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
+import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, HistoryPage, HistoryUsed, LiveInfo, ModeAnswer, ModeResults, ResultsPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
 import { Backup } from './backup.ts';
-import { loadCharges, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
+import { loadCharges, loadHalfSpread, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
 import type { Env } from './env.ts';
+import { History } from './history.ts';
 import { KiteSession } from './kite-session.ts';
 import { openLiveBroker } from './live.ts';
 import { log } from './log.ts';
@@ -114,6 +115,8 @@ export interface RuntimeDeps {
   ai?: AiClient | null;
   /** Left out, no copies are made. */
   backupDir?: string;
+  /** Where past prices are kept (O16). Left out, that section is off. */
+  historyPath?: string;
 }
 
 export class Runtime {
@@ -156,6 +159,7 @@ export class Runtime {
   /** D54: what is kept for judging afterwards. */
   private readonly records: Records;
   private readonly backup: Backup;
+  private readonly history: History | null;
   private readonly ai: AiClient | null;
   readonly explainer: Explainer;
 
@@ -187,6 +191,10 @@ export class Runtime {
     if (this.mode === 'LIVE' && !this.live) this.setMode('PAPER');
     if (this.mode === 'PAPER' && !this.paper) this.mode = 'REPLAY';
     this.replay = this.buildReplay(d.db.getKv<number>(REPLAY_INDEX_KEY) ?? 0);
+    this.history = ready && d.historyPath ? new History({
+      path: d.historyPath, now: this.now, api: this.kite?.api ?? null, accessToken: () => this.kite?.session.accessToken() ?? null, used: () => this.historyUsed(),
+      rest: () => ({ gates: this.strategy.gates, execution: this.paperExecution, charges: this.charges }), onChange: this.changed, onError: (what, err) => log('history', `${what}: failed`, err),
+    }) : null;
   }
 
   /** Call once after construction. Recovers open work before anything else (O6 Restart). */
@@ -202,6 +210,7 @@ export class Runtime {
   async stop(): Promise<void> {
     clearInterval(this.clock);
     this.explainer.clear();
+    await this.history?.stop();
     await this.stopReplay();
     await this.settle();
     this.feed?.stop();
@@ -308,11 +317,27 @@ export class Runtime {
   /** D78: both sets, or none while one set is in use. The tuned set goes first, because it takes no trades after its last entry. */
   private sideBySide(): RuleSet[] {
     const { tuned, default: base } = this.strategySets;
-    if (!this.saved.strategy.both || !tuned) return [];
-    const of = (name: string, v: StrategyValues): RuleSet => ({
-      name, signal: { ...v.signal, square_off: this.strategy.signal.square_off }, limits: { ...this.saved.paper, ...v.paper },
-    });
-    return [of('tuned', tuned), of('default', base)];
+    return this.saved.strategy.both && tuned ? [this.ruleSet('tuned', tuned), this.ruleSet('default', base)] : [];
+  }
+  private ruleSet<N extends string>(name: N, v: StrategyValues): RuleSet & { name: N } {
+    return { name, signal: { ...v.signal, square_off: this.strategy.signal.square_off }, limits: { ...this.saved.paper, ...v.paper } };
+  }
+  /** O16: the PAPER settings as they are now, whichever set is in use today. */
+  private historyUsed(): HistoryUsed {
+    const { tuned, default: base } = this.strategySets;
+    return {
+      watchlist: this.saved.watchlist, sets: [...(tuned ? [this.ruleSet('tuned', tuned)] : []), this.ruleSet('default', base)],
+      tests: this.saved.tests, profitCheck: this.saved.profitCheck.enabled, halfSpreadPct: loadHalfSpread(),
+    };
+  }
+  historyPage(): HistoryPage | null {
+    return this.history?.page((day) => {
+      const closed = this.db.positions('PAPER', day).filter((p) => p.state === 'CLOSED');
+      return { trades: closed.length, net: closed.reduce((n, p) => n + (p.net ?? 0), 0) };
+    }) ?? null;
+  }
+  runHistory(): ModeAnswer {
+    return this.history?.run() ?? { ok: false, why: 'This part is off, because config/charges.json is not filled in.' };
   }
   /** Which of the two sets a trade was made with, from the rules stored on it. */
   private setOf(p: Position): string {
@@ -431,6 +456,7 @@ export class Runtime {
     this.guard('records', () => this.records.second(this.now(), this.mode, () => this.openMarks()));
     this.guard('candle check', () => this.reportCheck());
     this.guard('daily switch', () => this.reportPart());
+    this.guard('past prices', () => this.history?.second());
     this.guard('day summary', () => {
       const day = istDate(this.now());
       if (this.paper && this.mode !== 'REPLAY' && istMsOfDay(this.now()) >= SESSION_CLOSE * MINUTE && !this.db.getKv(summaryKey(this.mode, day))) this.summariseDay(this.mode, day);

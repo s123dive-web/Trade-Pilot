@@ -1,0 +1,5 @@
+{
+  "_what": "What 'Paper on historical data' (O16) has to assume, because past bid and ask prices are not sold by anyone we use. Percent of the price, on each side of the last price.",
+  "source": "Measured on this app's own PAPER signals of 28 and 29 Dec 2026: the whole gap was 0.02% on average over 33 stock signals and 0.33% over 4 option signals. Both are rounded up here, to 0.04% and 0.4% for the whole gap.",
+  "half_spread_pct": { "stocks": 0.02, "options": 0.2 }
+}

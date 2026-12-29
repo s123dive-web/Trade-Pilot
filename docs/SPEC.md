@@ -194,7 +194,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 1. **Today**: mode badge (REPLAY / PAPER / LIVE) and kill switch always visible; four numbers (balance, trades, wins, losses); the seven agents with current status; live flow strip (scan → check → size → execute → log); under it how many signals came, how many were blocked, the journal rows and the last trade; chart of the instrument in trade with entry, stop and target lines and Buy, Sell and Exit tags, then a chart of every watched index, then one watched stock picked from a list (on a phone one chart at a time, picked from a list of all), each with the two averages of O2; trade log with every entry and exit and its reason; session result (start, now, change, share of the daily loss limit used); activity feed that names the agent. The result of the day is the largest number on the page. On a day with trades the session result is on top and every open trade is a box beside and below it, then every closed trade in its own part, highest result first; every other section comes under them (D81). On wide screens every chart is on the left, with column widths of 33%, 40% and 27% (D75).
    **Charts** (D80): next to Today in the menu, a chart of every watched name and of every contract in a trade, all at once, trades first, with a list of names that leads to each chart. The charts on Today are not affected.
 2. **Journal**: every decision, taken or skipped, filter by day and instrument, reason in plain words, CSV export. One time line for each day with its result; the numbers and the gates of each row are on the page, and a list says which checks stopped how many signals (D79).
-3. **Results**: every mode on one page with nothing to open (D76), the mode that is on first; net P&L curve, win rate, largest loss, longest losing run, charges paid, split by PAPER and LIVE, and within each by instrument, by stock or option, and by how the trade ended; every closed trade with its own result. PAPER and LIVE also say how far the result can be told apart from luck (O12), and PAPER is split by test once a test was used (O13) and by strategy values once the tuned set was used (D78): then the curve also has a line for the default and one for the tuned values, and each of the two has its own wins and losses (D86). Once the hourly profit check closed a trade, a card compares it with leaving the trade alone (O15).
+3. **Results**: every mode on one page with nothing to open (D76), the mode that is on first; net P&L curve, win rate, largest loss, longest losing run, charges paid, split by PAPER and LIVE, and within each by instrument, by stock or option, and by how the trade ended; every closed trade with its own result. PAPER and LIVE also say how far the result can be told apart from luck (O12), and PAPER is split by test once a test was used (O13) and by strategy values once the tuned set was used (D78): then the curve also has a line for the default and one for the tuned values, and each of the two has its own wins and losses (D86). Once the hourly profit check closed a trade, a card compares it with leaving the trade alone (O15). At the bottom stands "Paper on historical data" (O16).
 4. **Connect**: the next step on top and the way to live prices under it as four stops (D79); "Log in to Zerodha" button, session status with expiry time, static IP check, charges file status, holidays file status.
 5. **Settings**: watchlist, limits (O3) with what they mean in rupees (O11), strategy values (O2) with one button each for the default set, the tuned set (D55) tuned followed by default (D59) and both side by side (D78), the hourly profit check (O15), PAPER tests (O13), AI on/off, live switch (O7). Every value is on the page without opening anything, virtual money first and real money in a part of its own (D79).
 
@@ -271,6 +271,18 @@ Closes a few stock trades that are in profit and getting weak, whatever their ta
 8. Results compares each closed trade with leaving it alone, worked out from the saved 15-minute candles: where the stop-loss, the target, an opposite signal or 15:10 would have ended it. With stop-loss and target in one candle the stop-loss counts. Unknown stays "not known yet".
 9. Settings has one switch, `profitCheck.enabled`, on by default. A trade gets its mark when it opens and keeps it, so the switch never changes an open trade.
 
+## O16. Paper on historical data
+The last 10 market days, played through the PAPER engine with the PAPER settings as they are now. Asked for by the owner on 29 Dec 2026, to see how the strategies work (D87).
+1. Three runs, each with the full PAPER capital: the default values, the tuned values, and both together with one capital and one set of limits, as in D78. When the tuned values cannot be used, only the default run is made.
+2. It uses the engine of PAPER itself, with records of its own in memory and its own clock. Gates, sizes, limits, charges, opposite signals, the hourly profit check and the exit at 15:10 are the same code. The kill switch starts every day off.
+3. A check is made one minute after its 15-minute candle closed, and the trade opens at the price of that minute. One-minute prices decide between stop-loss and target. When one minute holds both, the stop-loss counts.
+4. Past bid and ask prices do not exist here. Half a gap is taken on each side, from `config/history.json`, and the page shows it.
+5. Past prices are read from Kite, read only, and kept in `history.db`, apart from the app's database. The option contracts near the price of each day are kept too, because Kite removes them after their expiry.
+6. An index signal without a saved option price makes no trade. The page lists it as "no option price available". A price is never estimated (N6). A missing candle is listed as well.
+7. Reading and playing wait while the market is open (weekdays 09:00 to 15:45). After each close the app does both once by itself when there is a Zerodha login. "Run again" does it at any other time. It plays in a thread of its own.
+8. It never changes a PAPER or LIVE trade, a setting or a result, places no order, and does not count for L4 (S11).
+9. Everything is labelled "Simulated on past prices, not real" (S8). The page says that 10 days is a small sample and that the watchlist is the one of today.
+
 </objectives>
 
 <notes>
@@ -292,7 +304,7 @@ Safety (N2, O4, O6, O7) → correctness (O2, O3, O5, sample data) → scope (N3)
 - S11 A PAPER test never changes a REPLAY or LIVE trade.
 
 ## N3. Do not build
-Other users or sign-up; option selling; futures; overnight or delivery positions; averaging down or martingale; crypto; other brokers; copy trading; tips or signals for anyone else; push/email/SMS alerts; a native app; back-testing on downloaded history beyond the REPLAY of sample files (version 2).
+Other users or sign-up; option selling; futures; overnight or delivery positions; averaging down or martingale; crypto; other brokers; copy trading; tips or signals for anyone else; push/email/SMS alerts; a native app; back-testing on downloaded history beyond the REPLAY of sample files and the last 10 market days of O16. No search for better values on those days.
 
 ## N4. Sample data and answer key
 - `sample-data/candles_15m_SAMPLE.csv`: 3 days × 25 candles of made-up stock prices.
@@ -404,6 +416,7 @@ The owner asked on 28 Dec 2026 for P8 to P12 in one go, without the stops (D64).
 | O13 item 8 | P11 | VWAP exit cases |
 | O14 | P12 | circuit cases on the mock |
 | O15 | after P12 | `tests/unit/profit-check.test.ts`, `tests/e2e/profit-check.test.ts` |
+| O16 | after P12 | `tests/unit/history-save.test.ts`, `tests/unit/history-run.test.ts`, `tests/unit/history-server.test.ts`, `tests/e2e/history.test.ts` |
 | S11 | P10, P11 | REPLAY and LIVE unchanged with a test on |
 | N8 items 1 to 8 | P8 to P12 | named in each phase report |
 

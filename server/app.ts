@@ -158,6 +158,8 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
     rt.paperResultsSeen();
     return { ok: true };
   });
+  app.get('/api/history', async () => rt.historyPage());
+  app.post('/api/history/run', async (_req, reply) => answer(reply, rt.runHistory()));
   app.get('/api/live', async () => rt.liveInfo());
   app.get('/api/connect', async () => rt.connect());
   app.get('/api/ai', async () => rt.aiInfo());

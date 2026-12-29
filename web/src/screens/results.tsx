@@ -10,6 +10,7 @@ import type { ModeResults, Results, ResultsPage, Sure } from '../../../server/ap
 import { api, useApi } from '../api.ts';
 import { Curve } from '../curve.tsx';
 import { Card, Empty, Failed, Loading, Money } from '../ui.tsx';
+import { PastDays } from './history.tsx';
 
 const VIEWS = {
   replay: ['REPLAY', 'Made-up sample data', 'Play the sample days from the Today screen.', '#today', 'Open Today'],
@@ -47,6 +48,7 @@ export function ResultsScreen({ version, mode }: { version: number; mode: Mode }
           })}
         </div>
       )}
+      <PastDays />
     </div>
   );
 }

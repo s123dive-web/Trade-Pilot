@@ -3,7 +3,7 @@ import type { GateId } from '../core/gates.ts';
 import type { LiveCheck } from '../core/live-gate.ts';
 import type { HowSure } from '../core/how-sure.ts';
 import type { LimitsInRupees } from '../core/limits-in-rupees.ts';
-import type { Results, Splits } from '../core/results.ts';
+import type { Part, Results, Splits } from '../core/results.ts';
 import type { Direction, Limits, Mode, PaperTests, Side, SignalConfig } from '../core/types.ts';
 import type { Agent, AgentState, JournalRow, PositionState } from '../engine/types.ts';
 
@@ -184,6 +184,64 @@ export interface ResultsPage {
   paper: ModeResults & { sure: Sure };
   live: ModeResults & { sure: Sure };
   replay: ModeResults;
+}
+
+/** O16. Which rules a run used. */
+export type HistoryRunId = 'default' | 'tuned' | 'both';
+export interface HistoryTrade {
+  openedAt: number;
+  closedAt: number;
+  symbol: string;
+  underlying: string;
+  kind: 'STOCK' | 'OPTION';
+  side: Side;
+  set: 'default' | 'tuned';
+  qty: number;
+  entry: number;
+  exit: number;
+  net: number;
+  reason: string;
+  note: string | null;
+}
+export type HistoryRun = Omit<Results, 'curve'> & {
+  id: HistoryRunId;
+  kinds: Part[];
+  /** One for every market day, also one without a trade. */
+  days: { day: string; trades: number; net: number }[];
+  /** In closing order. */
+  list: HistoryTrade[];
+};
+export interface HistoryResult {
+  ranAt: number;
+  days: string[];
+  /** Without "tuned" and "both" when the tuned values cannot be used. */
+  runs: HistoryRun[];
+  /** Index signals without a saved option price: not traded, and never estimated. */
+  noPrice: { underlying: string; day: string; signals: number }[];
+  /** Names with a missing candle that day, so at least one check was not made. */
+  notChecked: { underlying: string; day: string }[];
+  used: HistoryUsed;
+  tookMs: number;
+}
+/** The settings a run was made with. */
+export interface HistoryUsed {
+  watchlist: { indices: string[]; stocks: string[] };
+  sets: { name: 'default' | 'tuned'; signal: SignalConfig; limits: Limits }[];
+  tests: PaperTests;
+  profitCheck: boolean;
+  halfSpreadPct: { stocks: number; options: number };
+}
+export interface HistoryPage {
+  /** WAITING: asked for while the market is open. */
+  state: 'IDLE' | 'WAITING' | 'SAVING' | 'RUNNING';
+  result: HistoryResult | null;
+  /** The settings are not the ones of this result any more. */
+  changed: boolean;
+  /** Why the last try gave nothing new, and what to do. */
+  problem: string | null;
+  loggedIn: boolean;
+  /** What PAPER really did on the same days. Only days with a closed trade. */
+  real: { day: string; trades: number; net: number }[];
 }
 
 export interface FileStatus {
