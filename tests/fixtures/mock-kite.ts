@@ -84,6 +84,8 @@ export async function mockKite() {
   const state = {
     lists: structuredClone(LISTS),
     candles: new Map<number, Candle[]>(),
+    /** One-minute prices, for "Paper on historical data" (O16). */
+    minutes: new Map<number, Candle[]>(),
     /** Set to answer every historical request with this trouble. */
     trouble: null as null | { status: number; error_type: string },
     /** A historical request for this token is answered this many milliseconds late. */
@@ -249,11 +251,11 @@ export async function mockKite() {
       if (url.pathname === '/orders') return send(res, 200, { status: 'success', data: state.orders });
       if (url.pathname === '/portfolio/positions') return send(res, 200, { status: 'success', data: { net: positions(), day: [] } });
       if (url.pathname === '/user/margins') return send(res, 200, { status: 'success', data: { equity: { enabled: true, net: state.margin }, commodity: { enabled: false, net: 0 } } });
-      const history = /^\/instruments\/historical\/(\d+)\/15minute$/.exec(url.pathname);
+      const history = /^\/instruments\/historical\/(\d+)\/(15minute|minute)$/.exec(url.pathname);
       if (history) {
         if (state.trouble) return no(res, state.trouble.status, state.trouble.error_type, 'Made-up trouble');
         const [token, asked] = [Number(history[1]), Date.now()];
-        const candles = (state.candles.get(token) ?? []).filter((c) => c.ts <= state.now());
+        const candles = ((history[2] === 'minute' ? state.minutes : state.candles).get(token) ?? []).filter((c) => c.ts <= state.now());
         const shown = state.editCandles(candles);
         const answer = () => {
           state.historyLog.push({ token, asked, answered: Date.now() });

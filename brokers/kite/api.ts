@@ -50,12 +50,12 @@ export class KiteApi {
     const res = await this.http.send(`/instruments/${exchange}`, { headers: this.http.auth(accessToken) }, 60_000);
     return res.text();
   }
-  async candles(token: number, from: string, to: string, accessToken: string): Promise<RawCandle[]> {
+  async candles(token: number, from: string, to: string, accessToken: string, interval: 'minute' | '15minute' = '15minute'): Promise<RawCandle[]> {
     const turn = this.historyTurn.then(() => new Promise((r) => setTimeout(r, HISTORY_GAP_MS)));
     const mine = this.historyTurn;
     this.historyTurn = turn;
     await mine;
-    const data = await this.http.json(await this.http.send(`/instruments/historical/${token}/15minute?${new URLSearchParams({ from, to })}`, { headers: this.http.auth(accessToken) }));
+    const data = await this.http.json(await this.http.send(`/instruments/historical/${token}/${interval}?${new URLSearchParams({ from, to })}`, { headers: this.http.auth(accessToken) }));
     const rows = isObject(data) ? data['candles'] : null;
     if (!Array.isArray(rows)) throw new KiteError('DATA', 'The answer had no candles');
     const good = rows.every((r) => Array.isArray(r) && typeof r[0] === 'string' && !Number.isNaN(Date.parse(r[0])) && [1, 2, 3, 4, 5].every((i) => typeof r[i] === 'number' && Number.isFinite(r[i]) && r[i] >= 0));
