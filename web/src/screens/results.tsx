@@ -6,7 +6,7 @@ import { EXIT_WORDS } from '../../../core/reasons.ts';
 import { shortTime } from '../../../core/time.ts';
 import type { Part } from '../../../core/results.ts';
 import type { Mode } from '../../../core/types.ts';
-import type { ModeResults, ResultsPage, Sure } from '../../../server/api-types.ts';
+import type { ModeResults, Results, ResultsPage, Sure } from '../../../server/api-types.ts';
 import { api, useApi } from '../api.ts';
 import { Curve } from '../curve.tsx';
 import { Card, Empty, Failed, Loading, Money } from '../ui.tsx';
@@ -72,7 +72,7 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function Figures({ view, r }: { view: View; r: ModeResults & { sure?: Sure } }) {
   const [name, label] = VIEWS[view];
   const facts = useSeen(view === 'paper', r.trades);
-  const even = r.trades - r.wins - r.losses;
+  const others = r.sets ? r.list.filter((t) => t.set === 'other') : [];
   const money = (v: number | null) => (v === null ? 'None' : <Money paise={v} signed />);
   return (
     <section className="mode" aria-label={`${name} results`}>
@@ -89,16 +89,13 @@ function Figures({ view, r }: { view: View; r: ModeResults & { sure?: Sure } }) 
             <div><dt>Charges paid</dt><dd><Money paise={-r.charges} signed /></dd></div>
             <div><dt>Per trade</dt><dd><Money paise={Math.round(r.net / r.trades)} signed /></dd></div>
           </dl>
-          <Curve points={r.curve} />
+          <Curve r={r} />
+          {others.length > 0 && <small>{count(others.length, 'trade')} made with other values, <Money paise={others.reduce((n, t) => n + t.net, 0)} signed />, {others.length === 1 ? 'is' : 'are'} only in the line of all trades.</small>}
         </Card>
         <div ref={facts}>
           <Card title="Wins and losses" note={label}>
-            <p><strong className="num">{r.winRatePct?.toFixed(0)}%</strong> win rate: {r.wins} won, {r.losses} lost{even > 0 && `, ${even} even`}</p>
-            <div className="share" aria-hidden="true">
-              {r.wins > 0 && <i className="won" style={{ flex: r.wins }} />}
-              {even > 0 && <i style={{ flex: even }} />}
-              {r.losses > 0 && <i className="lost" style={{ flex: r.losses }} />}
-            </div>
+            <Wins r={r} />
+            {r.sets && <BySet r={r} sets={r.sets} />}
             <dl className="facts">
               <div><dt>Average win</dt><dd>{money(r.averageWin)}</dd></div>
               <div><dt>Average loss</dt><dd>{money(r.averageLoss)}</dd></div>
@@ -146,6 +143,47 @@ function Figures({ view, r }: { view: View; r: ModeResults & { sure?: Sure } }) 
   );
 }
 
+function Wins({ r }: { r: Results }) {
+  const even = r.trades - r.wins - r.losses;
+  return (
+    <>
+      <p><strong className="num">{r.winRatePct?.toFixed(0)}%</strong> win rate: <span>{r.wins} won, {r.losses} lost{even > 0 && `, ${even} even`}</span></p>
+      <div className="share" aria-hidden="true">
+        {r.wins > 0 && <i className="won" style={{ flex: r.wins }} />}
+        {even > 0 && <i style={{ flex: even }} />}
+        {r.losses > 0 && <i className="lost" style={{ flex: r.losses }} />}
+      </div>
+    </>
+  );
+}
+
+/** D86: the wins and losses of the default and the tuned values, side by side. */
+function BySet({ r, sets }: { r: ModeResults; sets: NonNullable<ModeResults['sets']> }) {
+  const both = [['default', 'Default', sets.default], ['tuned', 'Tuned', sets.tuned]] as const;
+  const money = (v: number | null) => (v === null ? 'None' : <Money paise={v} signed />);
+  return (
+    <div className="versus">
+      {both.map(([id, name, one]) => (
+        <section key={id} className={id} aria-label={`${name} values`}>
+          <h3>{name} values</h3>
+          {one.trades === 0 ? <p>No closed trades yet.</p> : (
+            <>
+              <Wins r={one} />
+              <dl>
+                <div><dt>Net result</dt><dd><Money paise={one.net} signed /></dd></div>
+                <div><dt>Average win</dt><dd>{money(one.averageWin)}</dd></div>
+                <div><dt>Average loss</dt><dd>{money(one.averageLoss)}</dd></div>
+                <div><dt>Largest loss</dt><dd>{money(one.largestLoss)}</dd></div>
+              </dl>
+            </>
+          )}
+        </section>
+      ))}
+      <h3>All {count(r.trades, 'trade')}</h3>
+    </div>
+  );
+}
+
 /** The numbers of the curve, newest first, with what each trade was. */
 function TradeList({ r, label }: { r: ModeResults; label: string }) {
   return (
@@ -155,7 +193,7 @@ function TradeList({ r, label }: { r: ModeResults; label: string }) {
           <li key={i} className={t.booked ? 'wide' : undefined}>
             <strong>{t.symbol}</strong>
             <Money paise={t.net} signed />
-            <small>{shortTime(t.ts)}, {EXIT_WORDS[t.reason] ?? t.reason}{t.note && `: ${t.note}`}</small>
+            <small>{shortTime(t.ts)}, {EXIT_WORDS[t.reason] ?? t.reason}{r.sets && t.set && `, ${SETS[t.set]?.toLowerCase()}`}{t.note && `: ${t.note}`}</small>
             {t.booked && <small>If left alone: {t.booked.leftAlone === null ? 'not known yet' : <>about <Money paise={t.booked.leftAlone} signed /></>}</small>}
             <small>Total <span className="num">{formatRupees(r.curve[i]!.net, 0)}</span></small>
           </li>

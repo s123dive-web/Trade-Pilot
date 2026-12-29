@@ -116,7 +116,12 @@ describe('D78 in the running app', () => {
     expect(p.rt.state().watching[0]!.text).toMatch(/^Default rules: .+\. Tuned rules: SHORT signal on this candle$/);
     await p.rt.setKill(true);
     await vi.waitFor(() => expect(p.rt.state().closed).toHaveLength(2), WAIT);
-    expect(p.rt.results().paper.splits.set!.map((x) => [x.name, x.trades]).sort()).toEqual([['default', 1], ['tuned', 1]]);
+    const results = p.rt.results().paper;
+    expect(results.splits.set!.map((x) => [x.name, x.trades]).sort()).toEqual([['default', 1], ['tuned', 1]]);
+    // D86: each set has its own figures, and together they are the figures of all trades.
+    const { default: base, tuned } = results.sets!;
+    expect([base.trades, tuned.trades, base.net + tuned.net, base.wins + tuned.wins, base.losses + tuned.losses]).toEqual([1, 1, results.net, results.wins, results.losses]);
+    expect(results.list.map((t) => t.set).sort()).toEqual(['default', 'tuned']);
     expect(p.kite.writes()).toEqual([]);
   }, 40_000);
   it('its values are locked, other PAPER limits are not, and a PAPER test cannot run at the same time', async () => {

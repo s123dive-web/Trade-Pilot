@@ -957,8 +957,10 @@ export class Runtime {
   private resultsOf(mode: Mode): ModeResults {
     const closed = this.closedPositions(mode).sort((a, b) => a.closedAt! - b.closedAt!);
     const trades = closed.map((p) => ({ ...closedTrade(p), ...(mode === 'PAPER' ? { set: this.setOf(p) } : {}) }));
-    const list = closed.map((p, i) => ({ ts: trades[i]!.closedAt, symbol: p.instrument.symbol, reason: trades[i]!.reason, net: trades[i]!.net, note: noteOf(p), booked: p.exitReason === 'PROFIT_CHECK' ? { leftAlone: this.leftAlone(p) } : null }));
-    return { ...summarise(trades), splits: splits(trades), list };
+    const list = closed.map((p, i) => ({ set: mode === 'PAPER' ? this.setOf(p) : null, ts: trades[i]!.closedAt, symbol: p.instrument.symbol, reason: trades[i]!.reason, net: trades[i]!.net, note: noteOf(p), booked: p.exitReason === 'PROFIT_CHECK' ? { leftAlone: this.leftAlone(p) } : null }));
+    const ofSet = (set: string) => summarise(trades.filter((_, i) => list[i]!.set === set));
+    const sets = list.some((t) => t.set === 'tuned') ? { sets: { default: ofSet('default'), tuned: ofSet('tuned') } } : {};
+    return { ...summarise(trades), splits: splits(trades), list, ...sets };
   }
   /** O15 item 8. In paise after charges, or null while it is not known. */
   private leftAlone(p: Position): number | null {

@@ -220,13 +220,22 @@ summary { cursor: pointer; min-height: 44px; display: list-item; align-content: 
 .used { display: grid; gap: 4px; }
 .figures small { font-weight: 400; }
 .curve figcaption { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.curve svg { width: 100%; display: block; touch-action: pan-y; overflow: visible; }
+.plot svg { width: 100%; display: block; touch-action: pan-y; overflow: visible; }
 .curve polyline { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .plot { margin-block: 10px; }
 .dot { position: absolute; inset: 0 64px 0 0; pointer-events: none; }
 .plot b { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--accent); border: 2px solid var(--card); }
+.curve .default, .versus .default { --set: #3987e5; }
+.curve .tuned, .versus .tuned { --set: #e08cf0; }
+.curve polyline:is(.default, .tuned) { stroke: var(--set); }
+.curve:has(.legend3) polyline.all { stroke-width: 3; }
+.plot b:is(.default, .tuned) { background: var(--set); }
+.legend3 { display: grid; gap: 4px; margin-top: 8px; }
+.legend3 li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13px; }
+.legend3 li::before { content: ''; height: 3px; border-radius: 2px; background: var(--set, var(--accent)); }
+.legend3 span { color: var(--muted); }
 .curve .zero { stroke: var(--muted); stroke-dasharray: 3 3; opacity: 0.6; }
-.curve line { vector-effect: non-scaling-stroke; }
+.plot line { vector-effect: non-scaling-stroke; }
 .curve .cross { stroke: var(--muted); opacity: 0.6; }
 .plain-button { background: transparent; border-color: transparent; color: var(--accent); }
 .empty .button, .empty button { margin-top: 10px; }
@@ -427,6 +436,14 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
 .share i { border-radius: 3px; background: var(--edge); min-width: 3px; }
 .share .won { background: var(--good); }
 .share .lost { background: var(--bad); }
+.versus { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.versus > h3 { grid-column: 1 / -1; }
+.versus section { display: grid; gap: 8px; align-content: start; border: 1px solid var(--line); border-top: 3px solid var(--set); border-radius: 14px; background: var(--raised); padding: 10px 12px; }
+.versus p { font-size: 13px; }
+.versus p span { display: block; font-size: 12px; }
+.versus dl { display: grid; gap: 4px; }
+.versus dt { color: var(--muted); font-size: 12px; }
+.versus dd { font-weight: 600; font-size: 14px; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .facts div { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .facts dd { font-size: 15px; }
