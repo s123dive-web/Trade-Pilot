@@ -80,7 +80,7 @@ test('O1.3: the three sample days play end to end, and every journal row has a r
 
 test('kill switch: visible on every screen, one tap on, asks before off', async ({ page }) => {
   await logIn(page, url);
-  for (const tab of ['Journal', 'Results', 'Connect', 'Settings', 'Today']) {
+  for (const tab of ['Charts', 'Journal', 'Results', 'Connect', 'Settings', 'Today']) {
     await page.getByRole('navigation').getByRole('link', { name: tab }).click();
     await expect(page.getByRole('button', { name: 'Kill switch' })).toBeInViewport();
     await expect(page.locator('.badge')).toBeInViewport();
@@ -337,7 +337,7 @@ test('every screen fits small phones, foldables, laptops and large monitors', as
   await playAll(page);
   for (const [width, height] of [[320, 640], [400, 890], [412, 915], [915, 412], [744, 1133], [810, 870], [870, 810], [820, 900], [1024, 768], [1200, 800], [1440, 900], [1920, 1080], [2560, 1440]] as const) {
     await page.setViewportSize({ width, height });
-    for (const tab of ['Journal', 'Results', 'Connect', 'Settings', 'Today']) {
+    for (const tab of ['Charts', 'Journal', 'Results', 'Connect', 'Settings', 'Today']) {
       await page.getByRole('navigation').getByRole('link', { name: tab }).click();
       await expect(page.locator('main h1')).toHaveText(tab);
       await expect(page.locator('[aria-label^="Loading"]')).toHaveCount(0);

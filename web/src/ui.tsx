@@ -4,6 +4,7 @@ import { formatRupees } from '../../core/money.ts';
 
 const ICONS = {
   today: 'M4 19V10M10 19V5M16 19v-7M22 19H2',
+  charts: 'M7 3v4M7 15v5M4 7h6v8H4zM17 4v5M17 17v4M14 9h6v8h-6z',
   journal: 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h3',
   results: 'M3 17l6-6 4 4 8-9M15 6h6v6',
   connect: 'M9 15l6-6M8 11l-2 2a4 4 0 006 6l2-2M16 13l2-2a4 4 0 00-6-6l-2 2',

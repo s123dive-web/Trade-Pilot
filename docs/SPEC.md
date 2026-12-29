@@ -192,6 +192,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 
 ## O9. Screens (mobile first, 360×800)
 1. **Today**: mode badge (REPLAY / PAPER / LIVE) and kill switch always visible; four numbers (balance, trades, wins, losses); the seven agents with current status; live flow strip (scan → check → size → execute → log); under it how many signals came, how many were blocked, the journal rows and the last trade; chart of the instrument in trade with entry, stop and target lines and Buy, Sell and Exit tags, then a chart of every watched index, then one watched stock picked from a list (on a phone one chart at a time, picked from a list of all), each with the two averages of O2; trade log with every entry and exit and its reason; session result (start, now, change, share of the daily loss limit used); activity feed that names the agent. The result of the day is the largest number on the page. On wide screens the open trade and every chart are on the left and the session result is on top in the middle, with column widths of 33%, 40% and 27% (D75).
+   **Charts** (D80): next to Today in the menu, a chart of every watched name and of every contract in a trade, all at once, trades first, with a list of names that leads to each chart. The charts on Today are not affected.
 2. **Journal**: every decision, taken or skipped, filter by day and instrument, reason in plain words, CSV export. One time line for each day with its result; the numbers and the gates of each row are on the page, and a list says which checks stopped how many signals (D79).
 3. **Results**: every mode on one page with nothing to open (D76), the mode that is on first; net P&L curve, win rate, largest loss, longest losing run, charges paid, split by PAPER and LIVE, and within each by instrument, by stock or option, and by how the trade ended; every closed trade with its own result. PAPER and LIVE also say how far the result can be told apart from luck (O12), and PAPER is split by test once a test was used (O13) and by strategy values once the tuned set was used (D78).
 4. **Connect**: the next step on top and the way to live prices under it as four stops (D79); "Log in to Zerodha" button, session status with expiry time, static IP check, charges file status, holidays file status.
@@ -335,7 +336,7 @@ Create the repo layout (N5), `CLAUDE.md` (N1, N2, N3, N6), `docs/DECISIONS.md`, 
 Pipeline of agents, position state machine, `ReplayBroker`, SQLite journal, kill switch, restart recovery. End-to-end test: three sample days produce the three answer-key signals, each either traded or skipped with a gate ID, and every open position is closed by 15:10.
 
 ## P3. Dashboard — STOP after
-All five screens (O9) on REPLAY data with every state. Playwright screenshots at 360×800. Owner login (S5).
+All screens (O9) on REPLAY data with every state. Playwright screenshots at 360×800. Owner login (S5).
 
 ## P4. Zerodha connection and PAPER — STOP after
 `KiteBroker` read side: login flow (C3 item 4), instruments dump (U1, U2), WebSocket ticks, token storage (S3), Connect screen. `PaperBroker` on live ticks. All tested against a mock Kite server that you write from the docs. Update `docs/OWNER_CHECKLIST.md` with the manual real-account steps.
