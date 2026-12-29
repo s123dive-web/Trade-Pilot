@@ -11,46 +11,81 @@ function InRupees({ r }: { r: LimitsInRupees }) {
   const t = limitsText(r);
   return (
     <div className="in-rupees">
-      <p>{t.risk}</p>
-      <p>{t.worst}</p>
+      <p><Amounts text={t.risk} /></p>
+      <p><Amounts text={t.worst} /></p>
       {t.warning && <p className="caution"><Icon name="warn" size={16} /><span><strong>Warning.</strong> {t.warning}</span></p>}
-      <p>{t.breakEven}</p>
-      <p>{t.kept}</p>
+      <p><Amounts text={t.breakEven} /></p>
+      <p className="plain">{t.kept}</p>
     </div>
   );
 }
+/** The same sentence, with its amounts standing out. */
+const Amounts = ({ text }: { text: string }) => text.split(/(₹\d[\d,]*\d|₹\d|\d+ in 100)/).map((part, i) => (i % 2 === 1 ? <b key={i}>{part}</b> : part));
 
 /** What fills in some values by itself, or null. */
 const setBy = (s: Settings): string | null => (s.strategy.both ? 'Each of the two sets brings' : s.strategy.switchDaily ? 'The daily switch sets' : null);
 
 export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () => void }) {
   const { data, error, loading, reload, set } = useApi<SettingsPage>('/api/settings');
+  const sets = useApi<StrategySets>('/api/settings/strategy');
+  const locked = data && setBy(data);
   return (
-    <>
+    <div className="settings">
       <h1>Settings</h1>
       {error && <Failed error={error} retry={reload} />}
       {loading && <Loading what="settings" />}
       {data && (
         <>
-          <ModeCard mode={mode} />
-          <Watchlist value={data.watchlist} onSaved={set} />
-          <NumbersCard title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={<InRupees r={data.inRupees.paper} />} locked={setBy(data) ? { fields: OPTION_LIMITS.map(([k]) => k), why: `${setBy(data)} the stop-loss and target for options. You can change the rest.` } : undefined} />
-          <NumbersCard title="Strategy values" note="Unproven. REPLAY ignores changes here" section="signal" fields={SIGNAL} value={data.signal} onSaved={set} top={<StrategyChoice now={data} onSaved={set} />} locked={data.strategy.both ? { fields: SIGNAL.map(([k]) => k), why: 'There is nothing to type here. Both sets are in use, and these are the default ones. To use your own values, first press "Use default values" or "Use tuned values" above.' } : data.strategy.switchDaily ? { fields: SIGNAL.map(([k]) => k), why: 'There is nothing to type here. The daily switch fills these in, and it moves to the default values by itself. To use your own values, first press "Use default values" or "Use tuned values" above.' } : undefined}>
-            <p className="caption">Every position closes at 15:10 IST. That time cannot be changed.</p>
-          </NumbersCard>
-          <PaperTestsCard value={data.tests} onSaved={set} />
-          <AiCard value={data.ai} onSaved={set} />
-          <NumbersCard title="LIVE limits" note="No defaults: enter your own" section="live" fields={LIVE_LIMITS} value={data.live} onSaved={set} short={data.inRupees.live ? <InRupees r={data.inRupees.live} /> : <p className="caption">Not filled in yet. LIVE stays locked until every field has a value.</p>}>
-            <p className="caption">While LIVE is on, and for the rest of a day with a LIVE trade, you can make these limits stricter but not looser.</p>
-          </NumbersCard>
-          <LiveSwitch mode={mode} />
+          <Jump />
+          <div className="panel">
+            <div className="basics">
+              <ModeCard mode={mode} />
+              <Watchlist value={data.watchlist} onSaved={set} />
+              <PaperTestsCard value={data.tests} onSaved={set} />
+              <AiCard value={data.ai} onSaved={set} />
+            </div>
+            <div className="limits">
+              <NumbersCard id="set-limits" title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={<InRupees r={data.inRupees.paper} />} locked={locked ? { fields: OPTION_LIMITS.map(([k]) => k), why: `${locked} the stop-loss and target for options. You can change the rest.` } : undefined} />
+              {sets.data?.tuned && (
+                <Card title="About the tuned values" className="about">
+                  <ul className="notes">{[...sets.data.tuned.about, ...sets.data.tuned.limits].map((line) => <li key={line}>{line}</li>)}</ul>
+                </Card>
+              )}
+            </div>
+            <StrategyCard now={data} loaded={sets} onSaved={set} />
+          </div>
+          <section className="real" aria-labelledby="real-money">
+            <header>
+              <h2 id="real-money">Real money</h2>
+              <p className="caption">Everything above this line is virtual money, apart from the watchlist, which LIVE uses too.</p>
+            </header>
+            <NumbersCard title="LIVE limits" note="No defaults: enter your own" section="live" fields={LIVE_LIMITS} value={data.live} onSaved={set} short={data.inRupees.live ? <InRupees r={data.inRupees.live} /> : <p className="caption">Not filled in yet. LIVE stays locked until every field has a value.</p>}>
+              <p className="caption">While LIVE is on, and for the rest of a day with a LIVE trade, you can make these limits stricter but not looser.</p>
+            </NumbersCard>
+            <LiveSwitch mode={mode} />
+          </section>
         </>
       )}
       <LogOut onDone={onLogOut} />
-    </>
+    </div>
   );
 }
 
+const PARTS = [['set-mode', 'Mode'], ['set-watchlist', 'Watchlist'], ['set-limits', 'Limits'], ['set-strategy', 'Strategy'], ['set-tests', 'Tests'], ['set-ai', 'AI'], ['live-switch', 'Real money']] as const;
+/** The page is long on a phone, so every part is one tap away. Wide screens show the parts side by side. */
+function Jump() {
+  return (
+    <div className="jump" role="group" aria-label="Go to">
+      {PARTS.map(([id, word]) => <button key={id} onClick={() => document.getElementById(id)?.scrollIntoView()}>{word}</button>)}
+    </div>
+  );
+}
+
+const MODES: [Mode, string][] = [
+  ['REPLAY', 'Made-up sample candles. Nothing is live.'],
+  ['PAPER', 'Live prices, virtual money. No real order.'],
+  ['LIVE', 'Real orders, real money. Switched on further down, under Real money.'],
+];
 function ModeCard({ mode }: { mode: Mode }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,13 +100,14 @@ function ModeCard({ mode }: { mode: Mode }) {
     setBusy(false);
   };
   return (
-    <Card title="Mode">
-      <div className="tabs" role="group" aria-label="Mode">
-        <button aria-pressed={mode === 'REPLAY'} disabled={busy} onClick={() => mode !== 'REPLAY' && void pick('REPLAY')}>REPLAY</button>
-        <button aria-pressed={mode === 'PAPER'} disabled={busy} onClick={() => mode !== 'PAPER' && void pick('PAPER')}>PAPER</button>
-        <button aria-pressed={mode === 'LIVE'} disabled={busy} onClick={() => document.getElementById('live-switch')?.scrollIntoView()}>LIVE</button>
+    <Card title="Mode" id="set-mode">
+      <div className="options" role="group" aria-label="Mode">
+        {MODES.map(([m, about]) => (
+          <button key={m} aria-label={m} aria-describedby={`about-${m}`} aria-pressed={mode === m} disabled={busy} onClick={() => (m === 'LIVE' ? document.getElementById('live-switch')?.scrollIntoView() : mode !== m && void pick(m))}>
+            <strong>{m}</strong><small id={`about-${m}`}>{about}</small>
+          </button>
+        ))}
       </div>
-      <p className="caption">REPLAY plays made-up sample candles. PAPER uses live prices and virtual money. LIVE uses real money and is switched on at the bottom of this screen.</p>
       {problem && <Banner tone="warn" title="The mode did not change">{problem}</Banner>}
     </Card>
   );
@@ -80,7 +116,7 @@ function ModeCard({ mode }: { mode: Mode }) {
 function LogOut({ onDone }: { onDone: () => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   return (
-    <Card title="This device">
+    <Card title="This device" className="device">
       <p className="caption">Logging out here does not stop trading. The kill switch does.</p>
       <button onClick={() => void api('/api/logout', 'POST').then(onDone, (err: Error) => setProblem(err.message))}>Log out of TradePilot</button>
       {problem && <p className="problem" role="alert">{problem}</p>}
@@ -181,11 +217,12 @@ function useSave(section: keyof Settings, onSaved: Saved, before: unknown, show:
   return { errors, note, busy, save, touched, undo: undoTo && (() => void save(undoTo.values, true)) };
 }
 
-function SaveBar({ s, what, onSave }: { s: ReturnType<typeof useSave>; what: string; onSave: () => void }) {
+/** The button turns gold while something typed is not saved yet. */
+function SaveBar({ s, what, dirty, onSave }: { s: ReturnType<typeof useSave>; what: string; dirty: boolean; onSave: () => void }) {
   return (
     <div className="save">
-      <button disabled={s.busy} onClick={onSave}>{s.busy ? 'Saving…' : `Save ${what}`}</button>
-      {s.note && <span role="status">{s.note}</span>}
+      <button className={dirty ? 'main' : ''} disabled={s.busy} onClick={onSave}>{s.busy ? 'Saving…' : `Save ${what}`}</button>
+      {(s.note ?? dirty) && <span role="status">{s.note ?? 'Not saved yet'}</span>}
       {s.undo && <button className="plain-button" onClick={s.undo}>Undo</button>}
     </div>
   );
@@ -198,52 +235,66 @@ function readNumber(text: string): number | string | null {
   return Number.isNaN(Number(clean)) ? text : Number(clean);
 }
 
-function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
-  title: string; note: string; section: S; fields: [keyof Settings[S] & string, string][]; value: Settings[S]; onSaved: Saved; short?: ReactNode; top?: ReactNode; children?: ReactNode;
-  /** Fields something else fills in. When that is all of them, there is no Save button. */
-  locked?: { fields: string[]; why: string } | undefined;
-}) {
-  const asText = (v: Settings[S]): Record<string, string> => Object.fromEntries(p.fields.map(([k]) => [k, v[k] === null ? '' : String(v[k])]));
-  const [form, setForm] = useState(() => asText(p.value));
-  const s = useSave(p.section, p.onSaved, p.value, (v: Settings[S]) => setForm(asText(v)));
+type Numbers = 'paper' | 'live' | 'signal';
+/** The form behind a list of numbers: what is typed, what is saved, and what the server said about it. */
+function useNumbers<S extends Numbers>(section: S, fields: [keyof Settings[S] & string, string][], value: Settings[S], onSaved: Saved) {
+  const asText = (v: Settings[S]): Record<string, string> => Object.fromEntries(fields.map(([k]) => [k, v[k] === null ? '' : String(v[k])]));
+  const [form, setForm] = useState(() => asText(value));
+  const s = useSave(section, onSaved, value, (v: Settings[S]) => setForm(asText(v)));
   const typed = (k: string) => (k.startsWith('entry_') ? form[k] : readNumber(form[k]!));
-  const values = () => Object.fromEntries(p.fields.map(([k]) => [k, typed(k)]));
   // Another card can change these values (D55). Only the fields that changed are refreshed, so nothing half typed is lost.
-  const [seen, setSeen] = useState(p.value);
-  if (seen !== p.value) {
-    setSeen(p.value);
-    const changed = p.fields.map(([k]) => k).filter((k) => seen[k] !== p.value[k] && typed(k) !== p.value[k]);
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    const changed = fields.map(([k]) => k).filter((k) => seen[k] !== value[k] && typed(k) !== value[k]);
     if (changed.length > 0) {
-      const now = asText(p.value);
+      const now = asText(value);
       setForm({ ...form, ...Object.fromEntries(changed.map((k) => [k, now[k]!])) });
       s.touched();
     }
   }
+  const input = (k: string, disabled = false) => ({
+    inputMode: k.startsWith('entry_') ? ('text' as const) : ('decimal' as const), value: form[k], disabled, 'aria-invalid': k in s.errors, 'aria-describedby': k in s.errors ? `${section}-${k}` : undefined,
+    onChange: (e: { target: { value: string } }) => {
+      setForm({ ...form, [k]: e.target.value });
+      s.touched();
+    },
+  });
+  const problem = (k: string) => s.errors[k] && <span className="problem" id={`${section}-${k}`}>{s.errors[k]}</span>;
+  const dirty = fields.some(([k]) => typed(k) !== value[k]);
+  return { s, input, problem, dirty, save: () => void s.save(Object.fromEntries(fields.map(([k]) => [k, typed(k)]))) };
+}
+
+/** Limits that belong together. Every field of LIVE_LIMITS is in one of them. */
+const GROUPS: [string, (k: string) => boolean][] = [
+  ['Money', (k) => k === 'capital_rupees' || k === 'risk_per_trade_pct' || k === 'max_position_pct'],
+  ['Stop for the day or longer', (k) => k.endsWith('_loss_pct')],
+  ['How many', (k) => k === 'max_open_positions' || k === 'max_trades_per_day'],
+  ['When a trade closes', (k) => /_(options|stocks)$/.test(k)],
+];
+
+function NumbersCard<S extends 'paper' | 'live'>(p: {
+  id?: string; title: string; note: string; section: S; fields: [keyof Settings[S] & string, string][]; value: Settings[S]; onSaved: Saved; short: ReactNode; children?: ReactNode;
+  /** Fields something else fills in. */
+  locked?: { fields: string[]; why: string } | undefined;
+}) {
+  const f = useNumbers(p.section, p.fields, p.value, p.onSaved);
   return (
-    <Card title={p.title} note={p.note}>
+    <Card title={p.title} note={p.note} className="numbers" {...(p.id && { id: p.id })}>
       {p.short}
-      {p.top}
-      <details>
-        <summary>Show and change</summary>
-        {p.locked && <p>{p.locked.why}</p>}
-        <div className="fields">
-          {p.fields.map(([k, label]) => (
-            <label key={k}>
-              {label}
-              <input
-                inputMode={k.startsWith('entry_') ? 'text' : 'decimal'} value={form[k]} disabled={p.locked?.fields.includes(k)} aria-invalid={k in s.errors} aria-describedby={k in s.errors ? `${p.section}-${k}` : undefined}
-                onChange={(e) => {
-                  setForm({ ...form, [k]: e.target.value });
-                  s.touched();
-                }}
-              />
-              {s.errors[k] && <span className="problem" id={`${p.section}-${k}`}>{s.errors[k]}</span>}
-            </label>
-          ))}
-        </div>
-        {p.children}
-        {p.fields.some(([k]) => !p.locked?.fields.includes(k)) && <SaveBar s={s} what={p.title} onSave={() => void s.save(values())} />}
-      </details>
+      <div className="rows">
+        {GROUPS.map(([name, has]) => (
+          <div key={name} role="group" aria-label={name}>
+            <h3>{name}</h3>
+            {p.fields.filter(([k]) => has(k)).map(([k, label]) => (
+              <label key={k}><span>{label}</span><input {...f.input(k, p.locked?.fields.includes(k))} />{f.problem(k)}</label>
+            ))}
+          </div>
+        ))}
+      </div>
+      {p.locked && <p className="caption">{p.locked.why}</p>}
+      {p.children}
+      <SaveBar s={f.s} what={p.title} dirty={f.dirty} onSave={f.save} />
     </Card>
   );
 }
@@ -255,9 +306,33 @@ const NAMES = { default: 'Default values', tuned: 'Tuned values', own: 'Your own
 const howUsed = (s: Settings) => (s.strategy.both ? 'both' : s.strategy.switchDaily ? 'switch' : null);
 const SWITCH_LOOK_MS = 30_000;
 
+/** Every value of both sets next to the one in use, so nothing has to be opened to compare them. */
+function StrategyCard({ now, loaded, onSaved }: { now: Settings; loaded: ReturnType<typeof useApi<StrategySets>>; onSaved: Saved }) {
+  const { data: sets, error, loading, reload } = loaded;
+  const f = useNumbers('signal', SIGNAL, now.signal, onSaved);
+  const locked = setBy(now) !== null;
+  const [d, t] = [sets && flat(sets.default), sets?.tuned && flat(sets.tuned)];
+  const row = (k: string, label: string, use: ReactNode) => (
+    <tr key={k} className={d && t && d[k] !== t[k] ? 'differs' : ''}><th scope="row">{label}</th>{d && <td>{d[k]}</td>}{t && <td>{t[k]}</td>}<td>{use}</td></tr>
+  );
+  return (
+    <Card title="Strategy values" note="Unproven. REPLAY ignores changes here" id="set-strategy" className="strategy">
+      {loading ? <Loading what="the two sets of values" /> : sets ? <StrategyChoice now={now} sets={sets} onSaved={onSaved} /> : <Failed error={error ?? 'The two sets of values did not load.'} retry={reload} />}
+      <table className="values">
+        <thead><tr><th scope="col">Value</th>{d && <th scope="col">Default</th>}{t && <th scope="col">Tuned</th>}<th scope="col">In use</th></tr></thead>
+        <tbody>
+          {SIGNAL.map(([k, label]) => row(k, label, <><input aria-label={label} {...f.input(k, locked)} />{f.problem(k)}</>))}
+          {OPTION_LIMITS.map(([k, label]) => row(k, label, now.paper[k]))}
+        </tbody>
+      </table>
+      <p className="caption">{locked ? `There is nothing to type here. ${now.strategy.both ? 'Both sets are in use, and the last column shows the default one.' : 'The daily switch fills these in, and it moves to the default values by itself.'} To use your own values, first press "Use default values" or "Use tuned values" above.` : 'Type in the last column to use your own values. The two option rows are changed with the limits.'} Every position closes at 15:10 IST. That time cannot be changed.</p>
+      {!locked && <SaveBar s={f.s} what="Strategy values" dirty={f.dirty} onSave={f.save} />}
+    </Card>
+  );
+}
+
 /** D55, D59 and D78: two ready sets, one after the other each day, or both at once. One tap each. The server fills in the values. */
-function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
-  const { data: sets, error, loading, reload } = useApi<StrategySets>('/api/settings/strategy');
+function StrategyChoice({ now, sets, onSaved }: { now: Settings; sets: StrategySets; onSaved: Saved }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [last, setLast] = useState<{ before: Settings; after: Settings; note: string; undo: boolean } | null>(null);
@@ -268,8 +343,6 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
     const t = setInterval(() => void api<SettingsPage>('/api/settings').then(onSaved, () => undefined), SWITCH_LOOK_MS);
     return () => clearInterval(t);
   }, [switching, onSaved]);
-  if (loading) return <Loading what="the two sets of values" />;
-  if (!sets) return <Failed error={error ?? 'The two sets of values did not load.'} retry={reload} />;
   const right = same(now, sets.default) ? 'default' : sets.tuned && same(now, sets.tuned) ? 'tuned' : 'own';
   const inUse = howUsed(now) ?? right;
   const until = sets.tuned?.signal.entry_to;
@@ -289,41 +362,27 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
   };
   // Values changed somewhere else since then: an old Undo would take those away.
   const said = last && howUsed(last.after) === howUsed(now) && (switching || same(last.after, now)) ? last : null;
-  const [d, t] = [flat(sets.default), sets.tuned && flat(sets.tuned)];
+  const options: [keyof typeof NAMES, string, string][] = [['default', 'Use default values', `The first set. New trades until ${sets.default.signal.entry_to}.`]];
+  if (sets.tuned) {
+    options.push(
+      ['tuned', 'Use tuned values', `The best of a search on past prices. New trades until ${until}.`],
+      ['switch', `Use tuned until ${until}, then default`, 'Every day starts on the tuned values. The default values take over once all trades opened before then have closed. PAPER only: LIVE stays locked while this is on.'],
+      ['both', 'Use both side by side', 'Each set takes its own trades, so both can hold the same instrument. Capital, open positions, trades per day and the daily loss limit are shared. PAPER only: LIVE stays locked while this is on.'],
+    );
+  }
   return (
     <div className="choice">
       <p>In use: <strong>{NAMES[inUse]}</strong></p>
-      <div className="tabs sets" role="group" aria-label="Strategy values in use">
-        <button aria-pressed={inUse === 'default'} disabled={busy} onClick={() => inUse !== 'default' && void use('default')}>Use default values</button>
-        {sets.tuned && <button aria-pressed={inUse === 'tuned'} disabled={busy} onClick={() => inUse !== 'tuned' && void use('tuned')}>Use tuned values</button>}
-        {sets.tuned && <button aria-pressed={inUse === 'switch'} disabled={busy} onClick={() => inUse !== 'switch' && void use('switch')}>Use tuned until {until}, then default</button>}
-        {sets.tuned && <button aria-pressed={inUse === 'both'} disabled={busy} onClick={() => inUse !== 'both' && void use('both')}>Use both side by side</button>}
+      <div className="options" role="group" aria-label="Strategy values in use">
+        {options.map(([id, name, about]) => <button key={id} aria-pressed={inUse === id} disabled={busy} onClick={() => inUse !== id && void use(id)}><strong>{name}</strong><small>{about}</small></button>)}
       </div>
       <div className="save" role="status">
         {said ? said.note : inUse === 'switch' ? `Right now: ${NAMES[right].toLowerCase()}.` : 'Trades already open keep their stop-loss and target.'}
         {said?.undo && <button className="plain-button" disabled={busy} onClick={() => void use(howUsed(said.before) ?? 'own', said.before)}>Undo</button>}
       </div>
-      {inUse === 'switch' && until && <p className="caption">Every day starts on the tuned values. After the {until} check, the default values take over once all trades opened before then have closed. PAPER only: LIVE stays locked while this is on.</p>}
-      {inUse === 'both' && until && <p className="caption">Each set takes its own trades, so both can hold the same instrument. The tuned set takes new trades until {until}. Capital, open positions, trades per day and the daily loss limit are shared. Results shows each set apart. PAPER only: LIVE stays locked while this is on.</p>}
-      <p className="caption">Another set starts the PAPER count for LIVE again. Going back brings the old count back.</p>
+      <p className="caption">Another set starts the PAPER count for LIVE again. Going back brings the old count back. These buttons never change LIVE limits, or your PAPER capital, risk and daily loss limit.</p>
       {problem && <Banner tone="warn" title="The values did not change">{problem}</Banner>}
       {!sets.tuned && <Banner tone="info" title="The tuned values cannot be used">config/strategy-tuned.json is missing or has a wrong value. The default values still work.</Banner>}
-      {sets.tuned && t && (
-        <>
-          {sets.tuned.about.map((line) => <p key={line} className="caption">{line}</p>)}
-          <details>
-            <summary>Compare the two sets</summary>
-            <table>
-              <thead><tr><th>Value</th><th>Default</th><th>Tuned</th></tr></thead>
-              <tbody>
-                {[...SIGNAL, ...OPTION_LIMITS].filter(([k]) => d[k] !== t[k]).map(([k, label]) => <tr key={k}><td>{label}</td><td>{d[k]}</td><td>{t[k]}</td></tr>)}
-              </tbody>
-            </table>
-            <p className="caption">All other values are the same. These buttons never change LIVE limits, or your PAPER capital, risk and daily loss limit.</p>
-            <ul className="notes">{sets.tuned.limits.map((line) => <li key={line}>{line}</li>)}</ul>
-          </details>
-        </>
-      )}
     </div>
   );
 }
@@ -340,7 +399,7 @@ function PaperTestsCard({ value, onSaved }: { value: Settings['tests']; onSaved:
   const about = (k: keyof Settings['tests']) => ({ 'aria-invalid': k in s.errors, 'aria-describedby': k in s.errors ? `tests-${k}` : undefined });
   const on = value.pause_on ? `midday pause, ${value.pause_from} to ${value.pause_to}` : value.vwap_exit_on ? 'VWAP exit for stocks' : null;
   return (
-    <Card title="PAPER tests" note="Unproven. One at a time">
+    <Card title="PAPER tests" note="Unproven. One at a time" id="set-tests">
       <p>In use: <strong>{on ?? 'no test'}</strong></p>
       <p className="caption">A test changes PAPER trades only. Its trades are marked, shown apart in Results, and do not count for LIVE.</p>
       <label className="tick">
@@ -362,7 +421,7 @@ function PaperTestsCard({ value, onSaved }: { value: Settings['tests']; onSaved:
         VWAP exit: close a stock trade when a 15-minute candle ends on the wrong side of VWAP
       </label>
       {problem('vwap_exit_on')}
-      <SaveBar s={s} what="PAPER tests" onSave={() => void s.save(form)} />
+      <SaveBar s={s} what="PAPER tests" dirty={JSON.stringify(form) !== JSON.stringify(value)} onSave={() => void s.save(form)} />
     </Card>
   );
 }
@@ -375,7 +434,7 @@ function AiCard({ value, onSaved }: { value: Settings['ai']; onSaved: Saved }) {
   // A saved model stays in the list even when the list did not load.
   const list = form.model && !models.some((m) => m.id === form.model) ? [{ id: form.model, name: form.model }, ...models] : models;
   return (
-    <Card title="AI explainer" note="Optional">
+    <Card title="AI explainer" note="Optional" id="set-ai">
       <p className="caption">AI only rewrites journal reasons in plain English. It never decides, sizes, places or changes a trade. It gets the instrument, signal, indicators, checks, prices and results. It never gets your balance, name, user ID or tokens.</p>
       {info.loading && <Loading what="AI models" />}
       {(info.error ?? info.data?.problem) && <Banner tone="info" title="AI is not available" action={info.data?.keySet !== false && <button onClick={info.reload}>Try again</button>}>{info.error ?? info.data?.problem}</Banner>}
@@ -394,7 +453,7 @@ function AiCard({ value, onSaved }: { value: Settings['ai']; onSaved: Saved }) {
             {s.errors['model'] && <span className="problem">{s.errors['model']}</span>}
           </label>
           <p className="caption">{info.data.used} of {info.data.ceiling} AI calls used today. At the ceiling it stops until tomorrow. Your AI provider charges for each call.</p>
-          <SaveBar s={s} what="AI choice" onSave={() => void s.save(form)} />
+          <SaveBar s={s} what="AI choice" dirty={form.enabled !== value.enabled || form.model !== value.model} onSave={() => void s.save(form)} />
         </>
       )}
     </Card>
@@ -408,9 +467,11 @@ function Watchlist({ value, onSaved }: { value: Settings['watchlist']; onSaved: 
     setIndices(v.indices);
     setStocks(v.stocks.join(', '));
   });
+  const names = stocks.toUpperCase().split(/[\s,]+/).filter(Boolean);
+  const dirty = names.join() !== value.stocks.join() || [...indices].sort().join() !== [...value.indices].sort().join();
   return (
-    <Card title="Watchlist" note="Used by PAPER and LIVE">
-      <fieldset>
+    <Card title="Watchlist" note="Used by PAPER and LIVE" id="set-watchlist">
+      <fieldset className="picks">
         <legend>Indices (options are only ever bought)</legend>
         {(['NIFTY', 'BANKNIFTY', 'SENSEX'] as const).map((i) => (
           <label key={i} className="tick">
@@ -421,11 +482,11 @@ function Watchlist({ value, onSaved }: { value: Settings['watchlist']; onSaved: 
       </fieldset>
       {s.errors['indices'] && <span className="problem">{s.errors['indices']}</span>}
       <label>
-        NSE stock symbols, separated by commas (at most 20)
-        <textarea rows={2} value={stocks} aria-invalid={'stocks' in s.errors} onChange={(e) => setStocks(e.target.value)} />
+        <span className="line"><span>NSE stock symbols, separated by commas (at most 20)</span><b className="num">{names.length}</b></span>
+        <textarea rows={3} spellCheck={false} value={stocks} aria-invalid={'stocks' in s.errors} onChange={(e) => setStocks(e.target.value)} />
         {s.errors['stocks'] && <span className="problem">{s.errors['stocks']}</span>}
       </label>
-      <SaveBar s={s} what="watchlist" onSave={() => void s.save({ indices, stocks: stocks.toUpperCase().split(/[\s,]+/).filter(Boolean) })} />
+      <SaveBar s={s} what="watchlist" dirty={dirty} onSave={() => void s.save({ indices, stocks: names })} />
     </Card>
   );
 }

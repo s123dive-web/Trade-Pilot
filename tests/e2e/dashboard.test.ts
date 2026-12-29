@@ -1,6 +1,6 @@
 // P3: every screen and every state at 360 x 800, on the real server with made-up sample data.
 import { expect, test } from '@playwright/test';
-import type { AppState, Condition } from '../../server/api-types.ts';
+import type { AppState, Condition, JournalPage, JournalRow } from '../../server/api-types.ts';
 import { testServer } from '../fixtures/server.ts';
 import { logIn, noSideScroll, patchState, shot } from './helpers.ts';
 
@@ -48,10 +48,15 @@ test('O1.3: the three sample days play end to end, and every journal row has a r
   await page.getByRole('navigation').getByRole('link', { name: 'Journal' }).click();
   const rows = page.locator('.journal > li');
   await expect(rows.first()).toBeVisible();
-  const reasons = await rows.locator('> p:first-of-type').allTextContents();
+  const reasons = await rows.locator('.why').allTextContents();
   expect(reasons).toHaveLength(await rows.count());
   for (const r of reasons) expect(r.length).toBeGreaterThan(20);
-  await rows.last().getByText('Numbers and gates').click();
+  // Every number and every gate is on the page; the words of each gate are one tap away.
+  await expect(rows.last()).toContainText('Target');
+  await expect(rows.last()).toContainText('ADX');
+  await expect(rows.last().locator('.gate')).toHaveCount(11);
+  await rows.last().locator('summary').click();
+  await expect(rows.last().getByText(/^G1 Kill switch is off: pass/)).toBeVisible();
   await shot(page, 'journal', true);
   await page.getByRole('button', { name: 'Skipped' }).click();
   await expect(page.getByText('No rows for this filter')).toBeVisible();
@@ -105,11 +110,10 @@ test('Settings: one tap switches between the default and the tuned strategy valu
   const [byDefault, tuned] = [card.getByRole('button', { name: 'Use default values' }), card.getByRole('button', { name: 'Use tuned values' })];
   await expect(card.getByText('In use: Default values')).toBeVisible();
   await expect(byDefault).toHaveAttribute('aria-pressed', 'true');
-  await expect(card.getByText('not proven')).toBeVisible();
+  await expect(page.locator('.about').getByText('not proven')).toBeVisible();
   await at('settings-strategy-default');
   // Half-typed text in another field survives the switch.
   const paper = page.locator('.card', { hasText: 'PAPER limits' });
-  await paper.getByText('Show and change').click();
   await paper.getByLabel('Trades per day').fill('3');
   const start = structuredClone(server.rt.getSettings());
   const top = (await tuned.boundingBox())!.y - (await card.boundingBox())!.y;
@@ -134,19 +138,15 @@ test('Settings: one tap switches between the default and the tuned strategy valu
   await page.reload();
   await expect(card.getByText(/Right now: (tuned|default) values\./)).toBeVisible();
   await at('settings-strategy-switch');
-  await card.getByText('Show and change').click();
   await expect(card.getByText('There is nothing to type here.')).toBeVisible();
   await expect(card.getByLabel('Fast EMA')).toBeDisabled();
   await expect(card.getByRole('button', { name: 'Save Strategy values' })).toHaveCount(0);
-  await card.getByText('Show and change').scrollIntoViewIfNeeded();
-  await at('settings-strategy-switch-locked');
-  await card.getByText('Show and change').click();
-  await paper.getByText('Show and change').click();
+  await card.getByText('There is nothing to type here.').scrollIntoViewIfNeeded();
+  await shot(page, 'settings-strategy-switch-locked');
   await expect(paper.getByLabel('Options: stop-loss')).toBeDisabled();
   await expect(paper.getByLabel('Trades per day')).toBeEnabled();
   await paper.getByRole('button', { name: 'Save PAPER limits' }).scrollIntoViewIfNeeded();
   await shot(page, 'settings-paper-switch-locked');
-  await paper.getByText('Show and change').click();
   await byDefault.click();
   await card.getByRole('button', { name: 'Undo' }).click();
   await expect(card.getByText('Put back.')).toBeVisible();
@@ -164,22 +164,19 @@ test('Settings: one tap switches between the default and the tuned strategy valu
   await byDefault.click();
   await expect(card.getByText('In use: Default values')).toBeVisible();
   expect(server.rt.getSettings()).toEqual(start);
-  await card.getByText('Compare the two sets').click();
-  await expect(card.getByRole('row', { name: 'Fast EMA (candles) 9 15' })).toBeVisible();
+  // Both sets and the values in use, side by side, with nothing to open.
+  await expect(card.getByRole('row', { name: /^Fast EMA \(candles\) 9 15/ })).toBeVisible();
+  await card.getByRole('table').scrollIntoViewIfNeeded();
   await at('settings-strategy-compare');
-  await card.getByText('Compare the two sets').click();
-  await card.getByText('Show and change').click();
   await card.getByLabel('Fast EMA').fill('7');
+  await expect(card.getByText('Not saved yet')).toBeVisible();
   await card.getByRole('button', { name: 'Save Strategy values' }).click();
   await expect(card.getByText('In use: Your own values')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Undo' })).toHaveCount(1);
-  await card.getByText('Show and change').click();
   await at('settings-strategy-own');
   await byDefault.click();
   await expect(card.getByText('In use: Default values')).toBeVisible();
-  await card.getByText('Show and change').click();
   await expect(card.getByLabel('Fast EMA')).toHaveValue('9');
-  await card.getByText('Show and change').click();
   // The server refuses: the reason shows, and nothing changed.
   await page.route('**/api/settings/strategy', (route) => route.fulfill({ status: 400, json: { errors: { use: 'The tuned values are not proven, so they cannot be picked while LIVE is on or a LIVE trade is open. Go back to PAPER first.' } } }));
   await tuned.click();
@@ -194,7 +191,6 @@ test('Settings: a bad value is explained next to its field, a good one is saved,
   await shot(page, 'settings', true);
   const before = server.rt.getSettings().paper;
   const paper = page.locator('.card', { hasText: 'PAPER limits' });
-  await paper.getByText('Show and change').click();
   await paper.getByLabel('Risk per trade').fill('500');
   await paper.getByRole('button', { name: 'Save' }).click();
   await expect(paper.getByText('Enter 100 or less')).toBeVisible();
@@ -267,6 +263,29 @@ for (const [name, condition] of STATES) {
   });
 }
 
+test('Journal: a day with skipped signals says what stopped them, on a phone and a laptop', async ({ page }) => {
+  // Made-up rows, because the sample days skip nothing.
+  await page.route('**/api/journal?*', async (route) => {
+    const res = await route.fetch();
+    const real = (await res.json()) as JournalPage;
+    const taken = real.rows.find((r) => r.kind === 'TAKEN')!;
+    const skipped = (['G6', 'G7', 'G7'] as const).map((id, n): JournalRow => ({
+      ...taken, id: 900 + n, kind: 'SKIPPED', symbol: null, underlying: `MADEUP${n + 1}`, code: id, reason: `LONG signal skipped by ${id}. Made-up reason for this test.`, stop: null, target: null, entry: null,
+      gates: taken.gates!.map((g) => ({ ...g, pass: g.id !== id })),
+    }));
+    await route.fulfill({ response: res, json: { ...real, rows: [...skipped, ...real.rows] } });
+  });
+  await logIn(page, url);
+  await playAll(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'Journal' }).click();
+  await expect(page.locator('.stops li')).toHaveText(['G7 Worth it after costs2', 'G6 Liquidity1']);
+  await expect(page.locator('.day').first()).toContainText('2 taken, 3 skipped, 2 closed');
+  await expect(page.locator('.gate.fail')).toHaveCount(3);
+  await shot(page, 'journal-skipped', true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await shot(page, 'journal-skipped-1440', true);
+});
+
 test('playing again starts from zero', async ({ page }) => {
   await logIn(page, url);
   await playAll(page);
@@ -334,5 +353,13 @@ test('every screen fits small phones, foldables, laptops and large monitors', as
     // The next step is on the first screen without scrolling. A phone on its side is too low for that.
     if (height > 480) await expect(page.getByRole('link', { name: 'Set up PAPER' })).toBeInViewport();
     if ([400, 810, 820, 1440, 1920].includes(width)) await shot(page, `today-${width}`);
+    if ([820, 1440].includes(width)) {
+      for (const tab of ['Journal', 'Connect', 'Settings']) {
+        await page.getByRole('navigation').getByRole('link', { name: tab }).click();
+        await expect(page.locator('main h1')).toHaveText(tab);
+        await expect(page.locator('[aria-label^="Loading"]')).toHaveCount(0);
+        await shot(page, `${tab.toLowerCase()}-${width}`, true);
+      }
+    }
   }
 });

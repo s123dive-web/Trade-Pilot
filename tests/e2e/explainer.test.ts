@@ -25,7 +25,8 @@ test('turn AI on in Settings, then the Journal marks AI-written text and keeps t
   await page.getByRole('button', { name: 'Play the 3 sample days' }).click();
   await expect(page.getByText('75 of 75 candles')).toBeVisible({ timeout: 20_000 });
   await page.getByRole('navigation').getByRole('link', { name: 'Journal' }).click();
-  await expect(page.getByText('AI-written')).toHaveCount(7);
+  await expect(page.locator('.journal .ai')).toHaveCount(6);
+  await expect(page.locator('.short .ai')).toHaveCount(2);
   await expect(page.locator('.journal .plain')).toHaveCount(6);
   await shot(page, 'journal-ai', true);
   await s.close();

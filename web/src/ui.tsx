@@ -12,6 +12,7 @@ const ICONS = {
   info: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v5M12 8v.5',
   stop: 'M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 8v5M12 16v.5',
   check: 'M5 12l5 5 9-10',
+  end: 'M7 7h10v10H7z',
   cross: 'M6 6l12 12M18 6L6 18',
   up: 'M12 19V5M6 11l6-6 6 6',
   down: 'M12 5v14M6 13l6 6 6-6',

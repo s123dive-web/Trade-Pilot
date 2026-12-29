@@ -31,36 +31,36 @@ export function Connect({ version, mode }: { version: string; mode: Mode }) {
     });
 
   return (
-    <>
+    <div className="connect">
       <h1>Connect</h1>
       {error && <Failed error={error} retry={reload} />}
       {loading && <Loading what="connection status" />}
       {problem && <Banner tone="bad" title="That did not work">{problem}</Banner>}
       {data && (
         <>
-          <NextStep data={data} mode={mode} busy={busy === 'paper'} startPaper={() => void startPaper()} />
-          <Card title="What PAPER and LIVE need">
-            <ul className="checks">
-              <Check name="Charges file" ok={data.charges.ok}>{data.charges.text}</Check>
-              <Check name="Holidays file" ok={data.holidays.ok}>{data.holidays.text}</Check>
-              <Check name="Zerodha login" ok={data.kite.loggedIn}>{data.kite.text}</Check>
-              <Check name="Live prices" ok={data.feed.ok}>{data.feed.text}</Check>
-            </ul>
-            {data.feed.stopped.length > 0 && <ul className="caption">{data.feed.stopped.map((s) => <li key={s}>{s}</li>)}</ul>}
-            {data.kite.loggedIn && <button disabled={busy !== null} onClick={() => void ask('out', () => api('/api/kite/logout', 'POST'))}>{busy === 'out' ? 'Logging out…' : 'Log out of Zerodha'}</button>}
-          </Card>
+          <section className="card preflight">
+            <NextStep data={data} mode={mode} busy={busy === 'paper'} startPaper={() => void startPaper()} />
+            <ol className="route" aria-label="What PAPER and LIVE need">
+              <Stop name="Charges file" ok={data.charges.ok}>{data.charges.text}</Stop>
+              <Stop name="Holidays file" ok={data.holidays.ok}>{data.holidays.text}</Stop>
+              <Stop name="Zerodha login" ok={data.kite.loggedIn}>{data.kite.text}</Stop>
+              <Stop name="Live prices" ok={data.feed.ok}>{data.feed.text}</Stop>
+            </ol>
+            {data.feed.stopped.length > 0 && <ul className="caption stopped">{data.feed.stopped.map((s) => <li key={s}>{s}</li>)}</ul>}
+            {data.kite.loggedIn && <button className="plain-button out" disabled={busy !== null} onClick={() => void ask('out', () => api('/api/kite/logout', 'POST'))}>{busy === 'out' ? 'Logging out…' : 'Log out of Zerodha'}</button>}
+          </section>
           <Card title="Backup" note="Journal and results">
-            <ul className="checks"><Check name="Daily copy" ok={data.backup.ok}>{data.backup.text}</Check></ul>
+            <Check name="Daily copy" ok={data.backup.ok}>{data.backup.text}</Check>
             <p className="caption">A copy on this computer does not help if the computer is lost. Now and then, put one on another device. Zerodha logins are left out of it.</p>
           </Card>
           <Card title="Static IP" note="Needed for LIVE only">
-            <ul className="checks"><Check name="Server address" ok={data.staticIp.ok}>{data.staticIp.text}</Check></ul>
+            <Check name="Server address" ok={data.staticIp.ok}>{data.staticIp.text}</Check>
             <StaticIp key={data.staticIp.recorded} recorded={data.staticIp.recorded} busy={busy !== null} save={(ip) => ask('ip', () => api<{ settings: Settings }>('/api/settings', 'PUT', { section: 'server', values: { static_ip: ip } }))} />
             <button disabled={busy !== null} onClick={() => void ask('check', () => api('/api/ip-check', 'POST'))}>{busy === 'check' ? 'Checking…' : 'Check the server address'}</button>
           </Card>
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -68,28 +68,30 @@ export function Connect({ version, mode }: { version: string; mode: Mode }) {
 function NextStep({ data, mode, busy, startPaper }: { data: ConnectState; mode: Mode; busy: boolean; startPaper: () => void }) {
   if (!data.charges.ok || !data.holidays.ok) {
     const [file, from] = data.charges.ok ? ['config/holidays.json', 'the NSE and BSE holiday lists'] : ['config/charges.json', 'zerodha.com/charges'];
-    return <Card title={`Next: update ${file}`}><p>This is done on the server, not here. Take the values from {from}, then restart TradePilot.</p></Card>;
+    return <Next title={`Next: update ${file}`} text={`This is done on the server, not here. Take the values from ${from}, then restart TradePilot.`} />;
   }
-  if (!data.kite.configured) {
-    return <Card title="Next: add your Kite keys"><p>Set KITE_API_KEY and KITE_API_SECRET in the .env file on the server, then restart TradePilot. They never go in this page.</p></Card>;
-  }
-  if (!data.kite.loggedIn) {
-    return (
-      <Card title="Next: log in for today">
-        <KiteLoginButton />
-        <p className="caption">You log in on Zerodha’s own page. TradePilot never sees your password, PIN or TOTP.</p>
-      </Card>
-    );
-  }
-  if (mode === 'REPLAY') {
-    return (
-      <Card title="Next: start PAPER">
-        <p>Live prices, virtual money. No real order can be placed.</p>
-        <button className="main" disabled={busy} onClick={startPaper}>{busy ? 'Starting…' : 'Start PAPER'}</button>
-      </Card>
-    );
-  }
-  return <Card title={`${mode} is on`}><p>Nothing to do here until the next login. The session ends at 06:00 IST.</p><a className="button main" href="#today">See Today</a></Card>;
+  if (!data.kite.configured) return <Next title="Next: add your Kite keys" text="Set KITE_API_KEY and KITE_API_SECRET in the .env file on the server, then restart TradePilot. They never go in this page." />;
+  if (!data.kite.loggedIn) return <Next title="Next: log in for today" text="You log in on Zerodha’s own page. TradePilot never sees your password, PIN or TOTP."><KiteLoginButton /></Next>;
+  if (mode === 'REPLAY') return <Next title="Next: start PAPER" text="Live prices, virtual money. No real order can be placed."><button className="main" disabled={busy} onClick={startPaper}>{busy ? 'Starting…' : 'Start PAPER'}</button></Next>;
+  return <Next title={`${mode} is on`} text="Nothing to do here until the next login. The session ends at 06:00 IST."><a className="button main" href="#today">See Today</a></Next>;
+}
+function Next({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+  return (
+    <div className="next">
+      <div><h2>{title}</h2><p>{text}</p></div>
+      {children && <div className="act">{children}</div>}
+    </div>
+  );
+}
+
+/** One stop on the way to a trade. The line behind it is gold as far as everything is ready. */
+function Stop({ name, ok, children }: { name: string; ok: boolean | null; children: ReactNode }) {
+  return (
+    <li className={ok === null ? 'flat' : ok ? 'good' : 'warn'}>
+      <i><Icon name={ok === null ? 'dash' : ok ? 'check' : 'warn'} size={18} /></i>
+      <div><strong>{name}</strong><small>{ok === null ? 'off' : ok ? 'ready' : 'not ready'}</small><p>{children}</p></div>
+    </li>
+  );
 }
 
 function StaticIp({ recorded, busy, save }: { recorded: string; busy: boolean; save: (ip: string) => Promise<void> }) {
@@ -107,9 +109,9 @@ function StaticIp({ recorded, busy, save }: { recorded: string; busy: boolean; s
 
 function Check({ name, ok, children }: { name: string; ok: boolean | null; children: ReactNode }) {
   return (
-    <li className={`status ${ok === null ? 'flat' : ok ? 'good' : 'warn'}`}>
+    <div className={`status ${ok === null ? 'flat' : ok ? 'good' : 'warn'}`}>
       <Icon name={ok === null ? 'info' : ok ? 'check' : 'warn'} />
       <span><strong>{name}{ok !== null && (ok ? ': ready' : ': not ready')}</strong><br />{children}</span>
-    </li>
+    </div>
   );
 }
