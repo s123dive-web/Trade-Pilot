@@ -3,6 +3,7 @@ import type { GateId } from '../core/gates.ts';
 import type { LiveCheck } from '../core/live-gate.ts';
 import type { HowSure } from '../core/how-sure.ts';
 import type { LimitsInRupees } from '../core/limits-in-rupees.ts';
+import type { PeakUse } from '../core/money-in-use.ts';
 import type { Part, Results, Splits } from '../core/results.ts';
 import type { Direction, Limits, Mode, PaperTests, Side, SignalConfig } from '../core/types.ts';
 import type { Agent, AgentState, JournalRow, PositionState } from '../engine/types.ts';
@@ -133,6 +134,8 @@ export interface AppState {
   numbers: { balance: number; trades: number; wins: number; losses: number };
   /** Today against the daily limits. net is realised plus open, after charges. */
   limits: { net: number; floor: number; trades: number; maxTrades: number };
+  /** D90: the most money in open trades at one moment of `period`. null while no trade was opened. */
+  peak: PeakUse | null;
   /** Journal counts for the same time as `period`. */
   flow: { signals: number; blocked: number; rows: number };
   watching: Watching[];

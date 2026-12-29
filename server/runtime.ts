@@ -4,6 +4,7 @@ import { ClaudeClient, type AiClient } from '../ai/client.ts';
 import { DAILY_CEILING, Explainer, summaryKey, type DaySummary } from '../ai/explainer.ts';
 import { computeCharges, grossPnl, missingCharges, type ExecutedOrder } from '../core/costs.ts';
 import { toPaise } from '../core/money.ts';
+import { peakUse } from '../core/money-in-use.ts';
 import { LIVE_PHRASE, liveChecks, MIN_PAPER_SESSIONS, MIN_PAPER_TRADES, phraseHolds, rulesOf, type LiveCheck, type PaperRecord } from '../core/live-gate.ts';
 import { lossFloor } from '../core/gates.ts';
 import { dayText } from '../core/reasons.ts';
@@ -851,6 +852,7 @@ export class Runtime {
         net: engine.dayPnl(day), floor: lossFloor(capital, limits.max_daily_loss_pct ?? 0),
         trades: all.filter((p) => p.day === day && p.state !== 'NOT_FILLED').length, maxTrades: limits.max_trades_per_day ?? 0,
       },
+      peak: peakUse([...closed, ...live]),
       flow: this.flowCounts(replay ? undefined : day),
       watching: this.watching(),
       watchlist: replay ? 1 : this.settings.watchlist.indices.length + this.settings.watchlist.stocks.length,
