@@ -27,6 +27,8 @@ export interface SaveDeps {
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   say: (text: string) => void;
+  /** True when the app is closing. */
+  stop?: () => boolean;
 }
 export interface SaveReport {
   days: string[];
@@ -36,12 +38,14 @@ export interface SaveReport {
   failed: string[];
 }
 
-/** Market days with a full set of index prices, newest `WINDOW_DAYS`, oldest first. */
-export function windowDays(store: HistoryStore, indices: string[]): string[] {
-  const ids = indices.length > 0 ? indices : Object.keys(INDEX_ROWS);
-  const whole = ids.map((n) => store.named(n)).filter((i) => i !== null).map((i) => store.days(i.id, 'minute').filter((d) => d.count === PER_DAY.minute).map((d) => d.day));
-  return [...new Set(whole.flat())].sort().slice(-WINDOW_DAYS);
+/** Always saved, also when it is not watched: a day with its full set of prices was a whole market day. */
+const CALENDAR = 'NIFTY';
+/** Whole market days that are saved, oldest first. */
+export function marketDays(store: HistoryStore, step: Step): string[] {
+  const index = store.named(CALENDAR);
+  return index ? store.days(index.id, step).filter((d) => d.count === PER_DAY[step]).map((d) => d.day) : [];
 }
+export const windowDays = (store: HistoryStore): string[] => marketDays(store, 'minute').slice(-WINDOW_DAYS);
 const readable = (raw: RawCandle[]): Candle[] =>
   raw
     .map(([at, open, high, low, close, volume]) => ({ ts: Date.parse(at), open: toPaise(open), high: toPaise(high), low: toPaise(low), close: toPaise(close), volume }))
@@ -65,6 +69,7 @@ export async function saveHistory(d: SaveDeps): Promise<SaveReport> {
   };
   /** Reads one instrument in one request and saves each day apart. A day without a trade in an option is saved as empty. */
   const read = async (i: Instrument, step: Step, from: string, to: string, asked: string[]): Promise<void> => {
+    if (d.stop?.()) throw new Error('stopped');
     if (asked.length > 0 && asked.every((day) => d.store.bars(i.id, step, day) !== null)) return;
     try {
       const all = readable(await patient(() => d.api.candles(i.token, `${from} 09:15:00`, `${to} 15:30:00`, d.token, step)));
@@ -78,10 +83,10 @@ export async function saveHistory(d: SaveDeps): Promise<SaveReport> {
     }
   };
 
-  const exchanges = ['NSE', ...(d.watch.indices.length > 0 ? ['BSE', 'NFO', 'BFO'] : [])];
+  const exchanges = [...new Set(['NSE', ...d.watch.indices.flatMap((name) => [INDEX_ROWS[name]!.exchange, INDEX_ROWS[name]!.options])])];
   const lists: string[] = [];
   for (const e of exchanges) lists.push(await patient(() => d.api.instruments(e, d.token)));
-  const book = readInstruments(lists, d.watch);
+  const book = readInstruments(lists, { stocks: d.watch.stocks, indices: [...new Set([CALENDAR, ...d.watch.indices])] });
   for (const [name, days] of Object.entries(d.pastExpiries)) for (const [day, expiry] of Object.entries(days)) d.store.saveNearest(name, day, expiry);
   d.store.saveContracts([...book.stocks.values(), ...book.indices.values()]);
   const expiriesOf = (name: string): string[] => [...new Set(book.options.filter((o) => o.underlying === name).map((o) => o.expiry!))].sort();
@@ -98,7 +103,7 @@ export async function saveHistory(d: SaveDeps): Promise<SaveReport> {
     await read(i, 'minute', first, last, [last]);
     await read(i, '15minute', first, last, [last]);
   }
-  report.days = windowDays(d.store, d.watch.indices);
+  report.days = windowDays(d.store);
   d.say(`Market days: ${report.days.join(', ')}`);
 
   // Options first: they are the prices that disappear.

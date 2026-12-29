@@ -18,7 +18,7 @@ export const niftyCandles = (x = 15.75): Candle[] => {
   return sampleCandles().map((c) => ({ ...c, open: Math.round(c.open * x), high: Math.round(c.high * x), low: Math.round(c.low * x), close: Math.round(c.close * x), volume: 0 }));
 };
 
-export async function paperServer(o: { at: string; day?: string; kite?: MockKite; db?: Db; watch?: { indices: string[]; stocks: string[] }; env?: Record<string, string>; steady?: () => number; holidays?: typeof HOLIDAYS; charges?: ChargesFile; backupDir?: string } ) {
+export async function paperServer(o: { at: string; day?: string; kite?: MockKite; db?: Db; watch?: { indices: string[]; stocks: string[] }; env?: Record<string, string>; steady?: () => number; holidays?: typeof HOLIDAYS; charges?: ChargesFile; backupDir?: string; historyPath?: string } ) {
   const day = o.day ?? '2026-12-22';
   // Runs at normal speed from a chosen moment, because the engine waits in real time.
   let shift = fromIst(day, o.at) - Date.now();
@@ -29,7 +29,7 @@ export async function paperServer(o: { at: string; day?: string; kite?: MockKite
   kite.state.candles.set(NIFTY_TOKEN, niftyCandles());
   kite.state.candles.set(BANKNIFTY_TOKEN, niftyCandles(33.5));
   kite.state.candles.set(SENSEX_TOKEN, niftyCandles(52.5));
-  const server = await testServer({ env: { ...kite.env, ...o.env }, now, ...(o.steady ? { steady: o.steady } : {}), charges: o.charges ?? fixtureRates, holidays: o.holidays ?? HOLIDAYS, ...(o.db ? { db: o.db } : {}), ...(o.backupDir ? { backupDir: o.backupDir } : {}) });
+  const server = await testServer({ env: { ...kite.env, ...o.env }, now, ...(o.steady ? { steady: o.steady } : {}), charges: o.charges ?? fixtureRates, holidays: o.holidays ?? HOLIDAYS, ...(o.db ? { db: o.db } : {}), ...(o.backupDir ? { backupDir: o.backupDir } : {}), ...(o.historyPath ? { historyPath: o.historyPath } : {}) });
   server.rt.changeSetting('watchlist', o.watch ?? { indices: [], stocks: ['MADEUP'] });
 
   // Prices stay at the open of the current candle.

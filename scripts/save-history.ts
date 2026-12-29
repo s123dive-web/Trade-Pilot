@@ -2,11 +2,11 @@
 //   node --env-file=.env scripts/save-history.ts
 // Prints counts only, never a key or a token (S7).
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { performance } from 'node:perf_hooks';
 import { KiteApi } from '../brokers/kite/api.ts';
 import { KiteHttp } from '../brokers/kite/http.ts';
+import { loadPastExpiries } from '../server/config.ts';
 import { KITE_SESSION_KEY } from '../server/db.ts';
 import { readEnv } from '../server/env.ts';
 import { HistoryStore } from '../server/history-store.ts';
@@ -37,9 +37,8 @@ const token = decrypt(session.sealed, env.dataKey);
 hideInLogs(token);
 const store = new HistoryStore(join(env.dataDir, 'history.db'));
 const api = new KiteApi(new KiteHttp({ root: env.kiteApiRoot, apiKey: env.kiteApiKey, now: Date.now, steady: () => performance.now() }));
-const past = JSON.parse(readFileSync(join(import.meta.dirname, '../config/past-expiries.json'), 'utf8')) as { nearest: Record<string, Record<string, string>> };
 try {
-  const r = await saveHistory({ api, token, store, watch, pastExpiries: past.nearest, now: Date.now, sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)), say });
+  const r = await saveHistory({ api, token, store, watch, pastExpiries: loadPastExpiries(), now: Date.now, sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)), say });
   for (const l of r.lost) say(`${l.underlying} ${l.day}: ${l.why}`);
   for (const f of r.failed) say(`Not read: ${f}`);
   for (const name of watch.indices) {

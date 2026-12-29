@@ -29,6 +29,10 @@ export function loadTuned(): unknown {
 export const loadReplayCharges = (): ChargesFile => readJson('config/charges.replay-fixture.json') as ChargesFile;
 export const loadCharges = (): ChargesFile => readJson('config/charges.json') as ChargesFile;
 
+/** O16: what the replay of past days assumes, and the option expiries of days before the app kept them itself. */
+export const loadHalfSpread = (): { stocks: number; options: number } => (readJson('config/history.json') as { half_spread_pct: { stocks: number; options: number } }).half_spread_pct;
+export const loadPastExpiries = (): Record<string, Record<string, string>> => (readJson('config/past-expiries.json') as { nearest: Record<string, Record<string, string>> }).nearest;
+
 export function checkHolidays(raw: unknown): HolidayFile {
   const f = raw as Partial<HolidayFile>;
   const empty: HolidayFile = { verified_on: null, covers_from: null, covers_to: null, holidays: [] };
