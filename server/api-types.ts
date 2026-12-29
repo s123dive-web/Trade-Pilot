@@ -170,7 +170,9 @@ export interface AiInfo {
 export type ModeResults = Results & {
   splits: Splits;
   /** Every closed trade in closing order, one for each point of the curve. */
-  list: { ts: number; symbol: string; reason: string; net: number; note: string | null; booked: { leftAlone: number | null } | null }[];
+  list: { ts: number; symbol: string; reason: string; net: number; note: string | null; booked: { leftAlone: number | null } | null; set: string | null }[];
+  /** The figures of each set on its own (D86). Only when a trade was made with the tuned values. */
+  sets?: { default: Results; tuned: Results };
 };
 /** O12. Never for REPLAY. */
 export interface Sure {

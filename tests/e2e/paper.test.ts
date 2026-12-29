@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { niftyCandles, paperServer } from '../fixtures/paper.ts';
 import { rulesOf } from '../../core/live-gate.ts';
+import { formatRupees } from '../../core/money.ts';
 import { closedPosition } from '../fixtures/live.ts';
 import { logIn, noSideScroll, patchState, shot } from './helpers.ts';
 
@@ -289,5 +290,42 @@ test('D78: with both sets in use, ten open trades and the results say which rule
   const split = page.locator('section', { has: page.getByRole('heading', { name: 'By strategy values' }) }).last();
   await expect(split).toContainText('Tuned values');
   await expect(split).toContainText('Default values');
+  // D86: a line for all trades and one for each set, the numbers of all three, and wins and losses for each set.
+  await expect(page.locator('.curve polyline')).toHaveCount(3);
+  await expect(page.locator('.legend3 li')).toHaveText(['All trades+₹400.00', 'Default+₹1,200.00', 'Tuned−₹800.00']);
+  await expect(page.getByRole('region', { name: 'Default values' })).toContainText('1 won, 0 lost');
+  await expect(page.getByRole('region', { name: 'Tuned values' })).toContainText('0 won, 1 lost');
   await shot(page, 'results-by-set', true);
+});
+
+test('D86: Results shows all trades, the default and the tuned values in one graph, with their wins and losses, at every size', async ({ page }) => {
+  const tuned = rulesOf({ ...p.rt.strategySets.tuned!.signal, square_off: '15:10' });
+  const other = rulesOf({ ...p.rt.strategySets.tuned!.signal, square_off: '15:10', ema_fast: 7 });
+  const nets = [348_155, -259_020, 121_050, -84_230, 1_339_383, -188_700, 96_400, 0, -1_007_524, 431_000, -152_310, 208_800, 77_150, -298_460, 512_345];
+  nets.forEach((net, n) => p.db.savePosition(closedPosition(n + 1, '2026-12-22', { rules: n === 5 ? other : n % 2 === 0 ? tuned : rulesOf({ ...p.rt.strategySets.default.signal, square_off: '15:10' }), net, gross: net + 9000, charges: 9000 })));
+  await p.rt.switchMode('PAPER');
+  await logIn(page, url);
+  await page.getByRole('navigation').getByRole('link', { name: 'Results' }).click();
+  const [all, base, best] = [page.locator('.legend3 .all .money'), page.locator('.legend3 .default .money'), page.locator('.legend3 .tuned .money')];
+  const sum = (keep: (n: number) => boolean) => nets.reduce((t, net, n) => t + (keep(n) ? net : 0), 0);
+  const words = (v: number) => `${v < 0 ? '−' : '+'}${formatRupees(Math.abs(v))}`;
+  const ends = [words(sum(() => true)), words(sum((n) => n % 2 === 1 && n !== 5)), words(sum((n) => n % 2 === 0))];
+  await expect(all).toHaveText(ends[0]!);
+  await expect(base).toHaveText(ends[1]!);
+  await expect(best).toHaveText(ends[2]!);
+  // The three lines do not add up when a trade had other values, so the page says so.
+  await expect(page.getByText('1 trade made with other values, −₹1,887.00, is only in the line of all trades.')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Trade by trade, newest first' })).toContainText('tuned values');
+  // Pointing at the start shows where every line began, and leaving shows today's totals again.
+  await page.locator('.plot svg').hover({ position: { x: 1, y: 60 } });
+  await expect(page.locator('.legend3 .money')).toHaveText(['₹0.00', '₹0.00', '₹0.00']);
+  await page.mouse.move(0, 0);
+  await expect(all).toHaveText(ends[0]!);
+  for (const [width, height] of [[1440, 900], [1920, 1080], [1200, 800], [1000, 800], [820, 900], [700, 800], [320, 640], [360, 800]] as const) {
+    await page.setViewportSize({ width, height });
+    const cut = await page.locator('.versus dd, .versus p, .legend3 li, .plot > span').evaluateAll((els) => els.filter((e) => (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth > (e as unknown as { clientWidth: number }).clientWidth + 1).map((e) => e.textContent));
+    expect(cut, `${width}`).toEqual([]);
+    expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'), `${width}`).toBe(true);
+    if ([1440, 820, 360].includes(width)) await shot(page, `results-both-sets-${width}`, true);
+  }
 });
