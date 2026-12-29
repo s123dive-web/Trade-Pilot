@@ -31,7 +31,8 @@
     "sl_limit_offset_pct_options": 5,
     "sl_limit_offset_pct_stocks": 0.5,
     "max_order_requests_per_second": 1,
-    "max_order_requests_per_day": 100
+    "max_order_requests_per_day": 100,
+    "paper_max_order_requests_per_day": 400
   },
   "paper_limits": {
     "capital_rupees": 200000,

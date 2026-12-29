@@ -162,6 +162,15 @@ export interface EngineConfig {
   charges: ChargesFile;
   /** O13. The engine looks at them in PAPER only (S11). */
   tests?: PaperTests;
+  /** D78: two sets of rules side by side, in this order. PAPER only. Left out: `signal` and `limits` are the only set. */
+  sets?: RuleSet[];
+}
+
+/** Entry rules with their stop-loss and target. Capital, counts and loss limits are the same in every set. */
+export interface RuleSet {
+  name: string;
+  signal: SignalConfig;
+  limits: Limits;
 }
 
 export interface EngineStatus {

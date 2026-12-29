@@ -1,7 +1,9 @@
 // P4: the Zerodha login and PAPER in the browser, against the mock Kite server. All prices are made-up.
 import { expect, test } from '@playwright/test';
 import { niftyCandles, paperServer } from '../fixtures/paper.ts';
-import { logIn, shot } from './helpers.ts';
+import { rulesOf } from '../../core/live-gate.ts';
+import { closedPosition } from '../fixtures/live.ts';
+import { logIn, patchState, shot } from './helpers.ts';
 
 let p: Awaited<ReturnType<typeof paperServer>>;
 let url: string;
@@ -144,4 +146,38 @@ test('Connect leads all the way to PAPER: log in, start, Today', async ({ page }
   await expect(page.locator('.badge')).toHaveText('PAPER');
   await expect(page).toHaveURL(/#today$/);
   expect(p.kite.writes()).toEqual([]);
+});
+
+test('D78: with both sets in use, ten open trades and the results say which rules made each trade', async ({ page }) => {
+  p.rt.changeSetting('paper', { ...p.rt.getSettings().paper, capital_rupees: 1_000_000, max_daily_loss_pct: 20, max_open_positions: 10, max_trades_per_day: 30 });
+  p.rt.changeStrategy('both', undefined);
+  await p.rt.switchMode('PAPER');
+  await p.zerodhaLogin();
+  const tuned = rulesOf({ ...p.rt.strategySets.tuned!.signal, square_off: '15:10' });
+  p.db.savePosition(closedPosition(1, '2026-12-22', { net: 120_000, gross: 130_000, charges: 10_000 }));
+  p.db.savePosition(closedPosition(2, '2026-12-22', { rules: tuned, net: -80_000, gross: -70_000, charges: 10_000 }));
+  await patchState(page, (s) => ({
+    ...s,
+    open: Array.from({ length: 10 }, (_, n) => ({
+      id: `made-up-${n}`, symbol: n < 2 ? 'BANKNIFTY26DEC63200CE' : `MADEUP${n}`, direction: 'LONG' as const, side: 'BUY' as const, state: 'OPEN' as const, qty: 130, entry: 10_560, stop: 7920, target: 15_840, last: 11_000,
+      gross: 57_200, charges: 9000, net: 48_200, set: n % 2 === 0 ? 'default' : 'tuned', openedAt: s.now - 60_000 * n,
+    })),
+  }));
+  await logIn(page, url);
+  await expect(page.locator('.trades li.open')).toHaveCount(10);
+  await expect(page.locator('.trades .tag')).toHaveText(Array.from({ length: 10 }, (_, n) => (n % 2 === 0 ? 'default' : 'tuned')));
+  await expect(page.getByRole('list', { name: 'Trade log, newest first' })).toContainText('LONG signal by the tuned rules, all gates passed.');
+  await shot(page, 'paper-both-sets', true);
+  // With lakhs in every place, no number of the session result runs into the next one.
+  for (const [width, height] of [[360, 800], [820, 900], [1200, 800], [1920, 1080], [2560, 1440], [1440, 900]] as const) {
+    await page.setViewportSize({ width, height });
+    expect(await page.locator('.session dd').evaluateAll((all) => all.every((el) => (el as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (el as unknown as { clientWidth: number }).clientWidth)), `${width}`).toBe(true);
+  }
+  await shot(page, 'paper-both-sets-1440', true);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole('navigation').getByRole('link', { name: 'Results' }).click();
+  const split = page.locator('section', { has: page.getByRole('heading', { name: 'By strategy values' }) }).last();
+  await expect(split).toContainText('Tuned values');
+  await expect(split).toContainText('Default values');
+  await shot(page, 'results-by-set', true);
 });

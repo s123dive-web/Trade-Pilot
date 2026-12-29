@@ -33,6 +33,9 @@ export function loadSettings(db: Db, s: StrategyFile): Settings {
   return { ...base, ...saved, live: { ...base.live, ...saved.live } };
 }
 
+/** How the two sets are used: one of them, one after the other each day (D59), or both at once (D78). */
+export type SetUse = 'one' | 'switch' | 'both';
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** While real money is in play today, a LIVE limit can only get stricter (D57). `when` says why. */
@@ -120,11 +123,11 @@ export function strategySets(s: StrategyFile, tunedFile: unknown): StrategySets 
 }
 
 /** Saves the entry rules and the two PAPER option limits in one write, so no trade can see half of a set. */
-export function saveStrategyValues(db: Db, strategy: StrategyFile, raw: unknown, switchDaily = false): { settings: Settings; errors: SettingErrors } {
+export function saveStrategyValues(db: Db, strategy: StrategyFile, raw: unknown, how: SetUse = 'one'): { settings: Settings; errors: SettingErrors } {
   const current = loadSettings(db, strategy);
   const { values, errors } = checkStrategyValues(raw, strategy);
   if (Object.keys(errors).length > 0) return { settings: current, errors };
-  const settings: Settings = { ...current, signal: values.signal, paper: { ...current.paper, ...values.paper }, strategy: { switchDaily } };
+  const settings: Settings = { ...current, signal: values.signal, paper: { ...current.paper, ...values.paper }, strategy: { switchDaily: how === 'switch', ...(how === 'both' ? { both: true } : {}) } };
   db.setKv(KEY, settings);
   return { settings, errors: {} };
 }

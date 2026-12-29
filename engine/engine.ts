@@ -15,7 +15,7 @@ import { isTerminal, type Broker } from '../brokers/types.ts';
 import { Executor, isOpenOrder, limitThrough } from './executor.ts';
 import { OrderGuard } from './order-guard.ts';
 import { fillsOf, isLive, moveTo, pnlOf } from './position.ts';
-import { AGENTS, type Agent, type AgentState, type AgentStatus, type EngineConfig, type EngineStatus, type ExitReason, type JournalRow, type MarketData, type Mismatch, type NewJournalRow, type OrderRecord, type Position, type Store, type Watch } from './types.ts';
+import { AGENTS, type Agent, type AgentState, type AgentStatus, type EngineConfig, type EngineStatus, type ExitReason, type JournalRow, type MarketData, type Mismatch, type NewJournalRow, type OrderRecord, type Position, type RuleSet, type Store, type Watch } from './types.ts';
 
 export const KILL_KEY = 'kill';
 export interface KillState {
@@ -175,24 +175,42 @@ export class Engine {
   /** candles: completed candles, oldest first. Only the last one can raise a signal. */
   onCandles(watch: Watch, candles: Candle[]): Promise<void> {
     return this.run('candles', async () => {
-      const rows = scan(candles, watch.kind === 'STOCK', this.d.cfg().signal);
-      const row = rows.at(-1);
-      if (!row) return;
-      const at = istTime(row.ts);
-      if (row.signal === 'NONE') {
-        const warm = row.adx === null || row.emaSlow === null ? 'warming up, not enough candles yet' : 'no signal';
-        this.agent('SCANNER', 'ok', `${watch.underlying} ${at} candle: ${warm}`);
-        await this.leaveVwap(watch, row);
-        this.d.onChange?.();
-        return;
-      }
-      this.say('SCANNER', 'ok', `${watch.underlying} ${at} candle: ${row.signal} signal`);
-      for (const p of this.live()) {
-        if (p.underlying === watch.underlying && p.direction !== row.signal) await this.advance(this.executor.requestExit(p, 'OPPOSITE_SIGNAL'));
-      }
-      await this.leaveVwap(watch, row);
-      await this.decide(watch, row.signal, row);
+      // A fault in one set must not keep the other from its check (D48).
+      await all(this.sets().map((set) => () => this.check15(watch, candles, set)));
     });
+  }
+  /** The 15-minute check of one set of rules. */
+  private async check15(watch: Watch, candles: Candle[], set: RuleSet | null): Promise<void> {
+    const row = scan(candles, watch.kind === 'STOCK', (set ?? this.d.cfg()).signal).at(-1);
+    if (!row) return;
+    const at = istTime(row.ts);
+    const by = set ? `, ${set.name} rules` : '';
+    if (row.signal === 'NONE') {
+      const warm = row.adx === null || row.emaSlow === null ? 'warming up, not enough candles yet' : 'no signal';
+      this.agent('SCANNER', 'ok', `${watch.underlying} ${at} candle${by}: ${warm}`);
+      await this.leaveVwap(watch, row);
+      this.d.onChange?.();
+      return;
+    }
+    this.say('SCANNER', 'ok', `${watch.underlying} ${at} candle${by}: ${row.signal} signal`);
+    for (const p of this.live()) {
+      if (p.underlying === watch.underlying && p.direction !== row.signal && this.owns(set, p)) await this.advance(this.executor.requestExit(p, 'OPPOSITE_SIGNAL'));
+    }
+    await this.leaveVwap(watch, row);
+    await this.decide(watch, row.signal, row, set);
+  }
+
+  /** D78. One null outside PAPER and while a single set is in use. */
+  private sets(): (RuleSet | null)[] {
+    const sets = this.mode === 'PAPER' ? this.d.cfg().sets : undefined;
+    return sets && sets.length > 0 ? sets : [null];
+  }
+  /** Whether a trade belongs to this set. One made with rules of neither set goes with the default set, so an opposite signal can still close it. */
+  private owns(set: RuleSet | null, p: Position): boolean {
+    if (!set) return true;
+    const sets = this.sets().filter((s) => s !== null);
+    const made = sets.find((s) => rulesOf(s.signal) === p.rules);
+    return (made?.name ?? 'default') === set.name;
   }
 
   setKill(on: boolean, why: string): Promise<void> {
@@ -268,9 +286,10 @@ export class Engine {
 
   // ---- pipeline ----
 
-  private async decide(watch: Watch, direction: Direction, row: ScanRow): Promise<void> {
-    const { signal: s, gates, limits, execution, charges } = this.d.cfg();
-    const why = signalText(direction, row, watch.kind === 'STOCK');
+  private async decide(watch: Watch, direction: Direction, row: ScanRow, set: RuleSet | null): Promise<void> {
+    const { gates, execution, charges } = this.d.cfg();
+    const { signal: s, limits } = set ?? this.d.cfg();
+    const why = `${set ? `By the ${set.name} rules. ` : ''}${signalText(direction, row, watch.kind === 'STOCK')}`;
     const indicators = { emaFast: row.emaFast, emaSlow: row.emaSlow, rsi: row.rsi, adx: row.adx, vwap: watch.kind === 'STOCK' ? row.vwap : null, close: row.close };
     const base = { underlying: watch.underlying, signal: direction, indicators };
 
@@ -311,14 +330,16 @@ export class Engine {
     const now = this.d.now();
     const day = istDate(now);
     const today = this.d.store.positions(this.mode, day).filter((p) => p.state !== 'NOT_FILLED');
-    const lastExit = Math.max(-Infinity, ...today.filter((p) => p.underlying === watch.underlying && p.closedAt !== null).map((p) => p.closedAt!));
+    const lastExit = Math.max(-Infinity, ...today.filter((p) => p.underlying === watch.underlying && p.closedAt !== null && this.owns(set, p)).map((p) => p.closedAt!));
     const live = this.live();
+    // G4 counts every trade. G5 looks at the trades of this set only, or one set would block the other (D78).
+    const own = live.filter((p) => this.owns(set, p));
     const input: GateInput = {
       mode: this.mode, now, kind, direction, killOn: this.kill().on, ...this.d.status(),
       dayPnl: this.dayPnl(day), capitalPaise: toPaise(limits.capital_rupees), maxDailyLossPct: limits.max_daily_loss_pct, dayLossBreached: this.lossReached(day) === 'DAY', longLoss: this.longLoss(day),
       tradesToday: today.length, maxTradesPerDay: limits.max_trades_per_day, openPositions: live.length, maxOpenPositions: limits.max_open_positions,
-      sameWayIndices: watch.kind === 'INDEX' ? live.filter((p) => p.instrument.kind === 'OPTION' && p.underlying !== watch.underlying && p.direction === direction).map((p) => p.underlying) : [],
-      busyOnUnderlying: live.some((p) => p.underlying === watch.underlying), lastExitOnUnderlying: Number.isFinite(lastExit) ? lastExit : null,
+      sameWayIndices: watch.kind === 'INDEX' ? own.filter((p) => p.instrument.kind === 'OPTION' && p.underlying !== watch.underlying && p.direction === direction).map((p) => p.underlying) : [],
+      busyOnUnderlying: own.some((p) => p.underlying === watch.underlying), lastExitOnUnderlying: Number.isFinite(lastExit) ? lastExit : null,
       quote, qty,
       targetProfit: levels && price ? Math.abs(levels.target - price) * qty : 0,
       estimatedCharges: levels && price && qty > 0 ? computeCharges([{ side, qty, pricePaise: price }, { side: opposite(side), qty, pricePaise: levels.target }], kind, instrument.exchange, charges).total : 0,

@@ -17,8 +17,8 @@ export interface Settings {
   live: { [K in keyof Required<Limits>]: number | null };
   /** The square-off time is fixed, so it is not here. */
   signal: Omit<SignalConfig, 'square_off'>;
-  /** D59: tuned values until their last entry, then default values once the morning's trades have closed. `signal` and the PAPER option limits then hold what is in use right now. */
-  strategy: { switchDaily: boolean };
+  /** D78: both sets trade side by side in PAPER; `signal` and the PAPER option limits then hold the default set. D59: tuned values until their last entry, then default values once the morning's trades have closed. `signal` and the PAPER option limits then hold what is in use right now. */
+  strategy: { switchDaily: boolean; both?: boolean };
   /** O13. Missing in settings saved before 29 Dec 2026, which means both off. */
   tests: PaperTests;
   ai: { enabled: boolean; model: string };
@@ -74,6 +74,8 @@ export interface OpenPosition {
   gross: number;
   charges: number;
   net: number;
+  /** "default", "tuned" or "other", only while there is something to tell apart (D78). */
+  set: string | null;
   /** null until the entry order is filled. */
   openedAt: number | null;
 }
@@ -87,6 +89,7 @@ export interface ClosedPosition {
   exit: number;
   why: string;
   net: number;
+  set: string | null;
   openedAt: number;
   closedAt: number;
 }

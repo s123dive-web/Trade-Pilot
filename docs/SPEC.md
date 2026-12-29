@@ -119,7 +119,7 @@ Tolerances: paise, counts, yes/no and `break_even_shown` exactly. `break_even_pc
 - A signal fires only on the first candle where the condition becomes true (it was false on the previous candle), and only if that candle closes between 09:45 and 14:45 IST inclusive.
 - What a signal trades: stock LONG → BUY the stock, MIS. Stock SHORT → SELL the stock, MIS. Index LONG → BUY the at-the-money CE. Index SHORT → BUY the at-the-money PE. Options are never sold to open.
 - Option contract: nearest expiry from the instruments dump; if that expiry is today, use the next one. At-the-money strike = listed strike nearest to index last price; on a tie take the lower strike.
-- All thresholds above sit in `config/strategy.json`. A second, tuned set sits in `config/strategy-tuned.json` and is used only after the owner picks it in Settings (D55). They are starting values carried over from the owner's earlier paper algorithm.
+- All thresholds above sit in `config/strategy.json`. A second, tuned set sits in `config/strategy-tuned.json` and is used only after the owner picks it in Settings (D55), alone, before the default set (D59) or next to it (D78). They are starting values carried over from the owner's earlier paper algorithm.
 
 ## O3. Sizer — exact definitions
 - `risk_rupees = capital × risk_per_trade_pct / 100`
@@ -149,7 +149,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - G2 Session is valid (token present, not expired) and today is a known trading day (U8).
 - G3 Daily loss so far (realised + open, net of charges) is above `−max_daily_loss_pct` of capital. Once breached: exit all open positions, no new entries until the next trading day. LIVE has the same stop for the week (Monday to Sunday, `max_weekly_loss_pct`, until next week) and for all LIVE trades together (`max_total_loss_pct`, until the owner sets a larger one on another day). LIVE limits cannot be loosened while LIVE is on, a LIVE trade is open, or LIVE has traded today (D57).
 - G4 Trades taken today < `max_trades_per_day`; open positions < `max_open_positions`.
-- G5 No open position and no pending order on the same underlying; at least 30 minutes since the last exit on it. For index options, also none on another index in the same direction (D60).
+- G5 No open position and no pending order on the same underlying; at least 30 minutes since the last exit on it. For index options, also none on another index in the same direction (D60). With both sets side by side in PAPER, each set looks at its own trades only (D78).
 - G6 Liquidity: best bid and ask both present; spread ≤ 0.5% of last price for options, ≤ 0.1% for stocks; option last price ≥ ₹20.
 - G7 Worth it after costs: `target profit in rupees ≥ 3 × estimated round-trip charges` (O5).
 - G8 Time: entries only from signals inside the O2 window. At 15:10 IST exit every open position and cancel every pending order. No position is ever carried overnight.
@@ -169,7 +169,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - Stop-loss: immediately after any fill, place an SL (stop-loss limit) order at the broker for the filled quantity, so protection exists even if our server stops. Target, opposite-signal and time exits are placed by the app in this order: cancel the SL order, confirm the cancel, then place the exit. Two orders that could both close the same position must never be open together.
 - Any MARKET or SL-M order (used only for kill switch and the 15:10 exit) carries `market_protection: -1`.
 - Every order carries a unique `tag` (max 20 alphanumeric chars) stored before the request is sent. On timeout or error, look up the order book by tag before doing anything; never resend blindly.
-- Self-limits: at most 1 order request per second, at most 100 order requests per day. Crossing either triggers the kill switch.
+- Self-limits: at most 1 order request per second, at most 100 order requests per day (400 in PAPER, D78). Crossing either triggers the kill switch.
 - Kill switch: one button on every screen and one API. It cancels all pending orders, exits all positions, and blocks entries until the owner switches it off.
 - Restart: on start, read positions and open orders from the broker, rebuild state, and make sure every open position has a stop-loss order before doing anything else.
 
@@ -177,7 +177,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - L1 Env flag `LIVE_TRADING_ENABLED=true` (default false).
 - L2 `config/charges.json` filled and `verified_on` within the last 90 days.
 - L3 All LIVE settings in O3 entered by the owner.
-- L4 PAPER made money after charges over at least 10 trading sessions and 30 closed trades, counting only trades made with the entry rules, stop-loss and target that LIVE would use now (D56) and none made under a PAPER test, no PAPER test is on (O13), and the owner has had the PAPER results on the screen (net P&L, win rate, largest loss, longest losing run).
+- L4 PAPER made money after charges over at least 10 trading sessions and 30 closed trades, counting only trades made with the entry rules, stop-loss and target that LIVE would use now (D56) and none made under a PAPER test, no PAPER test is on (O13), one set of strategy values is in use (D59, D78), and the owner has had the PAPER results on the screen (net P&L, win rate, largest loss, longest losing run).
 - L5 A static-IP self-check passed today: the server's outbound IP equals the IP the owner recorded in settings. Choose how the server learns its outbound IP in P4 and log the choice in `docs/DECISIONS.md`.
 - L6 Today's Kite login is done.
 - L7 The owner typed the phrase `TRADE REAL MONEY` on the live switch screen today. LIVE drops back to PAPER at 06:00 IST every day.
@@ -193,9 +193,9 @@ A signal that fails any gate is skipped and logged with the gate ID.
 ## O9. Screens (mobile first, 360×800)
 1. **Today**: mode badge (REPLAY / PAPER / LIVE) and kill switch always visible; four numbers (balance, trades, wins, losses); the seven agents with current status; live flow strip (scan → check → size → execute → log); under it how many signals came, how many were blocked, the journal rows and the last trade; chart of the instrument in trade with entry, stop and target lines and Buy, Sell and Exit tags, then a chart of every watched index, then one watched stock picked from a list (on a phone one chart at a time, picked from a list of all), each with the two averages of O2; trade log with every entry and exit and its reason; session result (start, now, change, share of the daily loss limit used); activity feed that names the agent. The result of the day is the largest number on the page. On wide screens the open trade and every chart are on the left and the session result is on top in the middle, with column widths of 33%, 40% and 27% (D75).
 2. **Journal**: every decision, taken or skipped, filter by day and instrument, reason in plain words, CSV export.
-3. **Results**: every mode on one page with nothing to open (D76), the mode that is on first; net P&L curve, win rate, largest loss, longest losing run, charges paid, split by PAPER and LIVE, and within each by instrument, by stock or option, and by how the trade ended; every closed trade with its own result. PAPER and LIVE also say how far the result can be told apart from luck (O12), and PAPER is split by test once a test was used (O13).
+3. **Results**: every mode on one page with nothing to open (D76), the mode that is on first; net P&L curve, win rate, largest loss, longest losing run, charges paid, split by PAPER and LIVE, and within each by instrument, by stock or option, and by how the trade ended; every closed trade with its own result. PAPER and LIVE also say how far the result can be told apart from luck (O12), and PAPER is split by test once a test was used (O13) and by strategy values once the tuned set was used (D78).
 4. **Connect**: "Log in to Zerodha" button, session status with expiry time, static IP check, charges file status, holidays file status.
-5. **Settings**: watchlist, limits (O3) with what they mean in rupees (O11), strategy values (O2) with one button each for the default set, the tuned set (D55) and tuned followed by default (D59), PAPER tests (O13), AI on/off, live switch (O7).
+5. **Settings**: watchlist, limits (O3) with what they mean in rupees (O11), strategy values (O2) with one button each for the default set, the tuned set (D55) tuned followed by default (D59) and both side by side (D78), PAPER tests (O13), AI on/off, live switch (O7).
 
 Rules: one main action per screen; every state designed (loading, empty, error, market closed, needs login, kill switch on, data stale); errors say what happened and what to do next; no dark pattern, no confetti, no sound; numbers never jump without a visible cause in the feed; colour is never the only signal (use text or icon with red/green); one visual system (D72: near-black, gold as the one accent, profit green, loss red).
 
@@ -241,7 +241,7 @@ A pure function in `core/` takes the net results of closed trades, in paise, aft
 A new settings section `tests`: `pause_on`, `pause_from`, `pause_to`, `vwap_exit_on`. Defaults sit in `config/strategy.json` under `paper_tests`: both off, times empty. The server checks it (S6): times are HH:MM, `pause_from` is before `pause_to`, and both are needed when `pause_on` is true.
 1. One at a time. Saving both on is refused: "Turn the other test off first, so the results can be told apart."
 2. PAPER only. A test never acts in REPLAY or LIVE (S11, N8 item 5).
-3. Turning a test on is refused while LIVE is on, while a LIVE trade is open, or while the daily switch (D59) is on. The daily switch cannot be turned on while a test is on. The buttons of D55 do not touch `tests`.
+3. Turning a test on is refused while LIVE is on, while a LIVE trade is open, or while the daily switch (D59) or both sets side by side (D78) are on. Neither can be turned on while a test is on. The buttons of D55 do not touch `tests`.
 4. Mark. A PAPER trade opened under a test stores it in a new field `test` on the position. A trade keeps its mark and its rule until it closes, also when the test is switched off meanwhile.
 5. L4 counts only PAPER trades without a mark. Marked ones are in its "not counted" number. While a test is on, L4 fails with "A PAPER test is on. Turn it off in Settings first."
 6. Results gets one more split for PAPER, "By test", with "No test" for trades without a mark. It shows only when a marked trade exists. Under it: "Days with a test and days without are different days, so a difference can be luck."

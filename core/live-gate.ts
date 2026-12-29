@@ -28,6 +28,8 @@ export interface PaperRecord {
   others: number;
   /** The daily switch between two sets is on (D59). It is for PAPER only. */
   switching: boolean;
+  /** Both sets trade side by side (D78). It is for PAPER only. */
+  both?: boolean;
   /** A PAPER test is on (O13). Trades opened under one are in `others`. */
   testing: boolean;
   seen: boolean;
@@ -55,7 +57,7 @@ export function liveChecks(i: LiveGateInput): LiveCheck[] {
   const empty = Object.values(i.limits).filter((v) => v === null).length;
   const { recorded, check } = i.staticIp;
   const checkedToday = check !== null && istDate(check.ts) === istDate(i.now);
-  const { sessions, trades, net, others, seen, switching, testing } = i.paper;
+  const { sessions, trades, net, others, seen, switching, both, testing } = i.paper;
   const enough = sessions >= MIN_PAPER_SESSIONS && trades >= MIN_PAPER_TRADES;
   const paperNext = !enough ? '' : net <= 0 ? ' LIVE stays locked until that result is above zero.' : seen ? ' You opened the PAPER results.' : ' Now open Results and look at PAPER.';
   return [
@@ -66,8 +68,8 @@ export function liveChecks(i: LiveGateInput): LiveCheck[] {
     },
     { id: 'L3', name: 'All LIVE limits entered', pass: empty === 0, detail: empty === 0 ? 'You entered every limit.' : `${empty} of ${Object.keys(i.limits).length} are empty. Fill in LIVE limits above.` },
     {
-      id: 'L4', name: `PAPER made money with these rules: ${MIN_PAPER_SESSIONS} days, ${MIN_PAPER_TRADES} closed trades, results seen`, pass: !switching && !testing && enough && net > 0 && seen,
-      detail: switching ? 'The app switches between the tuned and the default values each day, which is for PAPER only. Pick one set above first.' : testing ? 'A PAPER test is on. Turn it off in Settings first.' : `${sessions} days with a closed trade, ${trades} closed trades, net ${formatRupees(net)} after charges.${paperNext}${others > 0 ? ` Not counted: ${others} closed with other entry rules, stop-loss or target than LIVE would use, or in a PAPER test.` : ''}`,
+      id: 'L4', name: `PAPER made money with these rules: ${MIN_PAPER_SESSIONS} days, ${MIN_PAPER_TRADES} closed trades, results seen`, pass: !switching && !both && !testing && enough && net > 0 && seen,
+      detail: both ? 'The default and the tuned rules trade side by side, which is for PAPER only. Pick one set above first.' : switching ? 'The app switches between the tuned and the default values each day, which is for PAPER only. Pick one set above first.' : testing ? 'A PAPER test is on. Turn it off in Settings first.' : `${sessions} days with a closed trade, ${trades} closed trades, net ${formatRupees(net)} after charges.${paperNext}${others > 0 ? ` Not counted: ${others} closed with other entry rules, stop-loss or target than LIVE would use, or in a PAPER test.` : ''}`,
     },
     {
       id: 'L5', name: 'Server address is your static IP', pass: recorded !== '' && checkedToday && check.ip === recorded,

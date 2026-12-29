@@ -12,6 +12,8 @@ export interface SplitTrade extends ClosedTrade {
   reason: string;
   /** The PAPER test it was opened under (O13). */
   test?: string | undefined;
+  /** "default", "tuned" or "other": the strategy values it was made with (D78). Left out where that is not asked. */
+  set?: string | undefined;
 }
 /** One line of a split: the trades that share something. */
 export interface Part {
@@ -26,6 +28,8 @@ export interface Splits {
   reason: Part[];
   /** Only when a trade was opened under a PAPER test. */
   test?: Part[];
+  /** Only when a trade was made with the tuned values. */
+  set?: Part[];
 }
 export const NO_TEST = 'No test';
 export interface Results {
@@ -61,6 +65,7 @@ export function splits(trades: SplitTrade[]): Splits {
   };
   return {
     underlying: by((t) => t.underlying), kind: by((t) => t.kind), reason: by((t) => t.reason),
+    ...(trades.some((t) => t.set === 'tuned') ? { set: by((t) => t.set ?? 'other') } : {}),
     ...(trades.some((t) => t.test) ? { test: by((t) => t.test ?? NO_TEST) } : {}),
   };
 }

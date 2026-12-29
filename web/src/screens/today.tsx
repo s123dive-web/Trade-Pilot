@@ -120,12 +120,12 @@ function Flow({ state }: { state: AppState }) {
 /** Every entry and exit, newest first, each with its reason. */
 function TradeLog({ state }: { state: AppState }) {
   const { closed, open, period, replay } = state;
-  const why = (direction: string) => `${direction} signal, all gates passed.`;
+  const why = (p: { direction: string; set: string | null }) => `${p.direction} signal${p.set ? ` by the ${p.set} rules` : ''}, all gates passed.`;
   const rows = [
-    ...open.flatMap((p) => (p.openedAt === null ? [] : [{ key: `${p.id} in`, ts: p.openedAt, exit: false, symbol: p.symbol, right: <span className="tag quiet">OPEN</span>, text: <>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />. {why(p.direction)}</> }])),
+    ...open.flatMap((p) => (p.openedAt === null ? [] : [{ key: `${p.id} in`, ts: p.openedAt, exit: false, symbol: p.symbol, right: <span className="tag quiet">OPEN</span>, text: <>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />. {why(p)}</> }])),
     ...closed.flatMap((p) => [
       { key: `${p.id} out`, ts: p.closedAt, exit: true, symbol: p.symbol, right: <Money paise={p.net} signed />, text: <>Out at <Money paise={p.exit} /> because {EXIT_WORDS[p.why] ?? p.why}. Net of charges.</> },
-      { key: `${p.id} in`, ts: p.openedAt, exit: false, symbol: p.symbol, right: null, text: <>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />. {why(p.direction)}</> },
+      { key: `${p.id} in`, ts: p.openedAt, exit: false, symbol: p.symbol, right: null, text: <>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />. {why(p)}</> },
     ]),
   ].sort((a, b) => b.ts - a.ts);
   return (
@@ -295,7 +295,7 @@ function Now({ state }: { state: AppState }) {
       <ul className="trades">
         {open.map((p) => (
           <li key={p.id} className="open">
-            <div className="big"><strong>{p.symbol}</strong>{p.state === 'ENTRY_PENDING' ? <span>No result yet</span> : <Money paise={p.net} signed />}</div>
+            <div className="big"><strong>{p.symbol}{p.set && <> <span className="tag quiet">{p.set}</span></>}</strong>{p.state === 'ENTRY_PENDING' ? <span>No result yet</span> : <Money paise={p.net} signed />}</div>
             <div>
               <span>{p.state === 'ENTRY_PENDING' ? `Order sent to ${p.side === 'BUY' ? 'buy' : 'sell'}` : p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} /></span>
               <span>{p.state === 'ENTRY_PENDING' ? 'Waiting' : p.state === 'EXITING' ? 'Closing' : 'Open'}</span>
