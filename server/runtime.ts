@@ -25,7 +25,7 @@ import { ReplayBroker } from '../brokers/replay.ts';
 import { capitalSinceKey, Engine, KILL_KEY, type KillState, type LossId } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
 import type { Agent, EngineConfig, JournalRow, Position, RuleSet, Watch } from '../engine/types.ts';
-import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, HistoryPage, HistoryUsed, LiveInfo, ModeAnswer, ModeResults, ResultsPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
+import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, HistoryLongPage, HistoryPage, HistoryUsed, LiveInfo, ModeAnswer, ModeResults, ResultsPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
 import { Backup } from './backup.ts';
 import { loadCharges, loadHalfSpread, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
@@ -335,6 +335,9 @@ export class Runtime {
       const closed = this.db.positions('PAPER', day).filter((p) => p.state === 'CLOSED');
       return { trades: closed.length, net: closed.reduce((n, p) => n + (p.net ?? 0), 0) };
     }) ?? null;
+  }
+  historyLongPage(): HistoryLongPage | null {
+    return this.history?.longPage() ?? null;
   }
   runHistory(): ModeAnswer {
     return this.history?.run() ?? { ok: false, why: 'This part is off, because config/charges.json is not filled in.' };

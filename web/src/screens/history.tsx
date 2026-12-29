@@ -4,7 +4,7 @@ import { formatRupees } from '../../../core/money.ts';
 import { EXIT_WORDS } from '../../../core/reasons.ts';
 import { LIMITS, SIGNAL, TESTS } from '../../../core/setting-names.ts';
 import { dayWords, istTime, shortTime } from '../../../core/time.ts';
-import type { HistoryPage, HistoryResult, HistoryRun, HistoryRunId, HistoryUsed } from '../../../server/api-types.ts';
+import type { HistoryLongPage, HistoryPage, HistoryResult, HistoryRun, HistoryRunId, HistoryUsed } from '../../../server/api-types.ts';
 import { api, useApi } from '../api.ts';
 import { Lines } from '../curve.tsx';
 import { Banner, Card, Empty, Money } from '../ui.tsx';
@@ -17,6 +17,8 @@ const ORDER: HistoryRunId[] = ['tuned', 'default', 'both'];
 const KINDS: Record<string, string> = { STOCK: 'Stocks', OPTION: 'Index options' };
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const shortDay = (day: string) => dayWords(day).slice(0, -5);
+const months = (days: string[]) => [...new Set(days.map((d) => d.slice(0, 7)))];
+const monthName = (month: string) => dayWords(`${month}-01`).slice(2);
 const NOW: Record<Exclude<HistoryPage['state'], 'IDLE'>, string> = {
   WAITING: 'Waiting for the market to close. It starts by itself at 15:45, so it never slows down PAPER.',
   SAVING: 'Saving the past prices from Zerodha. The first time takes about 3 minutes.',
@@ -63,6 +65,26 @@ export function PastDays() {
   );
 }
 
+/** The longer run (D89), under the ten days. It is shown as it was made. Without one there is nothing to show. */
+export function LongRun() {
+  const { data, error, reload } = useApi<HistoryLongPage | null>('/api/history/long');
+  const problem = error ?? data?.problem;
+  if (problem) return <Banner tone="bad" title="The longer run on historical data did not load" action={<button onClick={reload}>Try again</button>}>{problem}</Banner>;
+  if (!data?.result) return null;
+  const { result: r, changed } = data;
+  return (
+    <section className="mode past" aria-label="Longer run on historical data">
+      <header>
+        <h2>Last 180 days on historical data</h2>
+        <span className="label">{LABEL}</span>
+        <small>{dayWords(r.days[0]!)} to {dayWords(r.days.at(-1)!)}, {count(r.days.length, 'market day')}. Run once on {shortTime(r.ranAt)}. It does not change by itself.</small>
+      </header>
+      {changed && <Banner tone="info" title="Your settings have changed since this run">It shows the settings of that day. They are listed under Settings used.</Banner>}
+      <Figures r={r} real={[]} long />
+    </section>
+  );
+}
+
 /** Whole rupees, so four columns fit a phone. The sign and the colour both say profit or loss. */
 function Rupees({ paise }: { paise: number | null }) {
   if (paise === null) return <>None</>;
@@ -79,7 +101,7 @@ function Table({ name, head, rows }: { name: string; head: string[]; rows: Row[]
   );
 }
 
-function Figures({ r, real }: { r: HistoryResult; real: HistoryPage['real'] }) {
+function Figures({ r, real, long = false }: { r: HistoryResult; real: HistoryPage['real']; long?: boolean }) {
   const { runs, days } = r;
   const names = runs.map((x) => NAMES[x.id]);
   const across = (name: ReactNode, cell: (x: HistoryRun) => ReactNode): Row => [name, ...runs.map(cell)];
@@ -88,6 +110,7 @@ function Figures({ r, real }: { r: HistoryResult; real: HistoryPage['real'] }) {
     let sum = 0;
     return [0, ...x.days.map((d) => (sum += d.net))];
   };
+  const byDay = <Table name="Day by day" head={names} rows={runs[0]!.days.map((d, i) => across(shortDay(d.day), (x) => (x.days[i]!.trades === 0 ? 'No trade' : <Rupees paise={x.days[i]!.net} />)))} />;
   return (
     <>
       <div className="column3">
@@ -114,8 +137,14 @@ function Figures({ r, real }: { r: HistoryResult; real: HistoryPage['real'] }) {
         )}
       </div>
       <div className="column3">
-        <Card title="Day by day" note={LABEL}>
-          <Table name="Day by day" head={names} rows={runs[0]!.days.map((d, i) => across(shortDay(d.day), (x) => (x.days[i]!.trades === 0 ? 'No trade' : <Rupees paise={x.days[i]!.net} />)))} />
+        {long && (
+          <Card title="Month by month" note={LABEL}>
+            <Table name="Month by month" head={names} rows={months(days).map((m) => across(monthName(m), (x) => <Rupees paise={x.days.reduce((n, d) => n + (d.day.startsWith(m) ? d.net : 0), 0)} />))} />
+            <small>A run that has lost money trades with less, so its later months are smaller.</small>
+          </Card>
+        )}
+        <Card title="Day by day" note={long ? count(days.length, 'market day') : LABEL}>
+          {long ? <div className="scroll" tabIndex={0} role="group" aria-label="Day by day, scroll for more">{byDay}</div> : byDay}
         </Card>
         {real.length > 0 && (
           <Card title="Next to your real PAPER days" note="Paper results, not real">
@@ -128,10 +157,12 @@ function Figures({ r, real }: { r: HistoryResult; real: HistoryPage['real'] }) {
         )}
       </div>
       <div className="column3 rest">
-        <LeftOut r={r} />
+        <LeftOut r={r} long={long} />
         <Card title="How to read this">
           <ul className="notes">
-            <li>{count(days.length, 'day')} is a small sample. A good or bad result here can be luck.</li>
+            {long
+              ? <li>The tuned values were chosen on option prices up to November 2026, so most of these days are not a fresh test of them.</li>
+              : <li>{count(days.length, 'day')} is a small sample. A good or bad result here can be luck.</li>}
             <li>Your watchlist is the one of today. Names picked because they moved a lot lately make these days look better than they were.</li>
             <li>A trade opens about one minute after its 15-minute candle closes. If stop and target were both touched in the same minute, the stop counts.</li>
             <li>Past circuit limits are not known, so a stock close to its limit is not skipped here as it would be in PAPER.</li>
@@ -142,7 +173,7 @@ function Figures({ r, real }: { r: HistoryResult; real: HistoryPage['real'] }) {
       </div>
       <div className="column3 trades3">
         {runs.map((x) => (
-          <Card key={x.id} title={`Trades: ${NAMES[x.id]}`} note={count(x.trades, 'trade')}>
+          <Card key={x.id} title={`Trades: ${NAMES[x.id]}`} note={x.list.length < x.trades ? `Newest ${x.list.length} of ${x.trades}` : count(x.trades, 'trade')}>
             {x.trades === 0 ? <p>No trade in these days.</p> : (
               <ol className="each scroll" tabIndex={0} aria-label={`Trades of ${NAMES[x.id]}, newest first`}>
                 {x.list.toReversed().map((t, i) => (
@@ -163,7 +194,7 @@ function Figures({ r, real }: { r: HistoryResult; real: HistoryPage['real'] }) {
 }
 
 /** Never a guess: what could not be played is named here. */
-function LeftOut({ r }: { r: HistoryResult }) {
+function LeftOut({ r, long }: { r: HistoryResult; long: boolean }) {
   const byName = <T extends { underlying: string }>(list: T[]) => [...Map.groupBy(list, (x) => x.underlying)];
   const signals = r.noPrice.reduce((n, x) => n + x.signals, 0);
   return (
@@ -172,8 +203,8 @@ function LeftOut({ r }: { r: HistoryResult }) {
       {signals > 0 && (
         <>
           <p>{count(signals, 'index signal')} had no option price available, so no trade was made. The price is not guessed.</p>
-          <ul className="notes">{byName(r.noPrice).map(([name, list]) => <li key={name}>{name}: {list.map((x) => `${shortDay(x.day)} (${x.signals})`).join(', ')}</li>)}</ul>
-          <small>Zerodha removes the prices of an option after it expires. From now on the app saves them after every close, when you are logged in to Zerodha that day.</small>
+          <ul className="notes">{byName(r.noPrice).map(([name, list]) => <li key={name}>{name}: {long ? `${count(list.reduce((n, x) => n + x.signals, 0), 'signal')} on ${count(new Set(list.map((x) => x.day)).size, 'day')}` : list.map((x) => `${shortDay(x.day)} (${x.signals})`).join(', ')}</li>)}</ul>
+          <small>Zerodha removes the prices of an option after it expires. {long ? 'NIFTY and SENSEX prices up to 4 December are from a public collection, checked against the daily figures of the exchanges.' : 'From now on the app saves them after every close, when you are logged in to Zerodha that day.'}</small>
         </>
       )}
       {r.notChecked.length > 0 && (

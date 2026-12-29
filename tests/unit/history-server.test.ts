@@ -1,11 +1,11 @@
 // O16 in the real server, on a mock Kite server and a hand-set clock. All prices are made-up.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MINUTE } from '../../core/time.ts';
 import type { Candle } from '../../core/types.ts';
-import type { HistoryPage } from '../../server/api-types.ts';
+import type { HistoryLongPage, HistoryPage } from '../../server/api-types.ts';
 import { HistoryStore } from '../../server/history-store.ts';
 import { sampleCandles } from '../fixtures/load.ts';
 import { NIFTY_TOKEN, niftyCandles, paperServer, STOCK_TOKEN } from '../fixtures/paper.ts';
@@ -93,6 +93,30 @@ describe('O16 in the server', () => {
     expect((await p.run()).statusCode).toBe(200);
     expect(await p.done()).toMatchObject({ changed: false, result: { used: { profitCheck: false } } });
   }, 60_000);
+  it('shows a longer run from its file, with every total and the newest 200 trades, and never a broken file', async () => {
+    const p = await setUp('16:00');
+    const cookie = await p.login();
+    const long = async () => (await p.app.inject({ url: '/api/history/long', headers: { cookie } })).json<HistoryLongPage>();
+    expect((await p.app.inject({ url: '/api/history/long' })).statusCode).toBe(401);
+    expect(await long()).toEqual({ result: null, changed: false, problem: null });
+    await p.zerodhaLogin();
+    await p.run();
+    const made = (await p.done()).result!;
+    const trade = { openedAt: 1, closedAt: 2, symbol: 'MADEUP', underlying: 'MADEUP', kind: 'STOCK' as const, side: 'BUY' as const, set: 'default' as const, qty: 1, entry: 100, exit: 101, net: 1, reason: 'STOP', note: null };
+    const big = { ...made, runs: made.runs.map((x) => ({ ...x, trades: 250, list: Array.from({ length: 250 }, (_, n) => ({ ...trade, net: n })) })) };
+    const file = join(p.path, '..', 'history-180', 'result.json');
+    mkdirSync(join(file, '..'));
+    writeFileSync(file, JSON.stringify(big));
+    const got = await long();
+    expect(got).toMatchObject({ changed: false, problem: null });
+    expect(got.result!.runs.map((x) => [x.trades, x.list.length, x.list.at(-1)!.net])).toEqual(big.runs.map(() => [250, 200, 249]));
+    // The ten days stay what they were.
+    expect((await p.page()).result).toEqual(made);
+    for (const bad of ['{', 'null', JSON.stringify({ ...big, runs: [{ id: 'default' }] }), JSON.stringify({ ...big, days: ['<b>'] })]) {
+      writeFileSync(file, bad);
+      expect(await long()).toMatchObject({ result: null, problem: expect.stringContaining('could not be read') });
+    }
+  });
   it('while the market is open it only waits, and it starts after 15:45', async () => {
     const p = await setUp('11:00');
     await p.zerodhaLogin();
