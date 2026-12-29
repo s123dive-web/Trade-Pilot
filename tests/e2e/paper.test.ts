@@ -180,6 +180,37 @@ test('Charts: every watched name has a chart, a trade comes first, and the mouse
   await expect(page.getByLabel('Chart to show')).toBeVisible();
 });
 
+test('D83: whatever the number of trades, none is cut by the curve and the page never scrolls sideways', async ({ page }) => {
+  test.setTimeout(60_000);
+  await p.rt.switchMode('PAPER');
+  await p.zerodhaLogin();
+  let [open, closed] = [1, 0];
+  await patchState(page, (s) => ({
+    ...s,
+    open: Array.from({ length: open }, (_, n) => ({ id: `made-up-${n}`, symbol: n === 0 ? 'BANKNIFTY26DEC63200CE' : `MADEUP${n}`, direction: 'LONG' as const, side: 'BUY' as const, state: 'OPEN' as const, qty: 1378, entry: 1_220_700, stop: 1_210_000, target: 1_250_000, last: 1_230_000, gross: 0, charges: 9000, net: 1_200_000 - n * 300_000, set: 'default', openedAt: s.now })),
+    closed: Array.from({ length: closed }, (_, n) => ({ id: `closed-${n}`, symbol: `MADEUP${n}`, direction: 'LONG' as const, side: 'BUY' as const, qty: 10, entry: 10_000, exit: 11_000, why: 'TARGET', net: 90_000 - n * 50_000, set: null, openedAt: s.now, closedAt: s.now })),
+  }));
+  await logIn(page, url);
+  for (const [o, c] of [[1, 0], [2, 3], [3, 0], [4, 0], [5, 12], [7, 0], [8, 0], [11, 5], [0, 1], [0, 6]] as const) {
+    [open, closed] = [o, c];
+    await page.reload();
+    await expect(page.locator('.trades li')).toHaveCount(o + c);
+    for (const [width, height] of [[320, 640], [360, 800], [820, 900], [1024, 768], [1200, 800], [1440, 900], [1920, 1080]] as const) {
+      await page.setViewportSize({ width, height });
+      await noSideScroll(page);
+      // A point outside a rounded corner does not belong to the shape, so what is found there is not in it.
+      const cut = await page.evaluate<string[]>(`[...document.querySelectorAll('.around, .live > .trades')].flatMap((shape) => [...shape.querySelectorAll('strong, .money, .ends span, small, dt')].flatMap((el) => {
+        el.scrollIntoView({ block: 'center' });
+        const r = el.getBoundingClientRect();
+        return [[r.left + 1, r.top + 2], [r.right - 1, r.top + 2], [r.left + 1, r.bottom - 2], [r.right - 1, r.bottom - 2]].some(([x, y]) => !shape.contains(document.elementFromPoint(x, y))) ? [el.textContent] : [];
+      }))`);
+      expect(cut, `${o} open, ${c} closed, ${width} px`).toEqual([]);
+      await page.evaluate('scrollTo(0, 0)');
+      if ((o === 11 && [360, 820, 1440, 1920].includes(width)) || (width === 1440 && [1, 2, 3].includes(o)) || (o === 0 && c === 6 && width === 1440)) await shot(page, `today-curves-${o}-${c}-${width}`, o === 11 && width < 1000);
+    }
+  }
+});
+
 test('a login that was not started here ends with a way back', async ({ page }) => {
   await logIn(page, url);
   await page.goto(`${url}/kite/callback?status=success&request_token=${p.kite.newRequestToken()}&state=made-up`);
@@ -243,7 +274,8 @@ test('D78: with both sets in use, ten open trades and the results say which rule
   // The owner's drawing: the session result top middle, trades on both sides of it and below, and every other section under them.
   const box = async (l: ReturnType<typeof page.locator>) => (await l.boundingBox())!;
   const [session, one, two, last, log] = [await box(page.locator('.around > .first')), await box(page.locator('.trades li').nth(0)), await box(page.locator('.trades li').nth(1)), await box(page.locator('.trades li').nth(9)), await box(page.locator('.columns'))];
-  expect([one.y, two.y].map((y) => Math.abs(y - session.y) < 1)).toEqual([true, true]);
+  expect(Math.abs(one.y - two.y)).toBeLessThan(1);
+  expect(one.y + one.height).toBeLessThan(session.y + session.height);
   expect(one.x + one.width).toBeLessThan(session.x);
   expect(two.x).toBeGreaterThan(session.x + session.width);
   expect(last.y).toBeGreaterThan(session.y + session.height);

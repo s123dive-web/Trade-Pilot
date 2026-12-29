@@ -36,7 +36,7 @@ main.alone { padding-top: 48px; }
 h1 + .caption { margin-top: -6px; }
 a { color: var(--accent); }
 
-button, .button { font: inherit; font-weight: 600; min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--raised); color: var(--text); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+button, .button { font: inherit; font-weight: 600; min-height: 44px; padding: 8px 14px; border-radius: 22px; border: 1px solid var(--line); background: var(--raised); color: var(--text); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 button:disabled { opacity: 0.65; cursor: default; }
 .danger { background: var(--bad-fill); border-color: var(--bad-fill); color: #fff; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -75,13 +75,13 @@ nav { position: fixed; inset: auto 0 0; z-index: 10; background: var(--card); bo
 nav a { flex: 1; max-width: 128px; min-height: 60px; display: grid; justify-items: center; align-content: center; gap: 2px; color: var(--muted); text-decoration: none; font-size: 12px; border-top: 2px solid transparent; }
 nav a[aria-current] { color: var(--accent); border-color: var(--accent); font-weight: 600; }
 
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 16px; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 .card > header, .line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .card > header { flex-wrap: wrap; }
 .line strong { display: inline-flex; align-items: center; gap: 6px; }
 .line time { white-space: nowrap; }
 
-.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 14px 18px; }
 .tiles div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
 .tiles div:first-child { grid-column: 1 / -1; }
 .tiles dt { color: var(--muted); font-size: 12px; }
@@ -107,7 +107,7 @@ progress.loss::-moz-progress-bar { background: var(--bad); }
 .flow .idle i, .flow .off i { color: var(--muted); background: var(--card); border-color: var(--line); }
 .flow .blocked i { color: var(--bad); border-color: var(--bad); background: var(--card); }
 .counts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.counts div { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.counts div { background: var(--raised); border: 1px solid var(--line); border-radius: 16px; padding: 6px 8px; }
 .counts dt { font-size: 12px; color: var(--muted); }
 .counts dd { font-size: 14px; font-weight: 700; white-space: nowrap; }
 .gates .icon { color: var(--good); }
@@ -134,25 +134,46 @@ progress.loss::-moz-progress-bar { background: var(--bad); }
 .log small { grid-column: 1 / -1; }
 .log small .num { font-family: inherit; }
 .watching li div { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-/* One box for each open trade. The coloured edge repeats the sign of the result. */
-.live, .around { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-.live > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
-.trades { grid-template-columns: repeat(auto-fit, minmax(min(100%, 236px), 1fr)); }
-.trades li { display: grid; gap: 2px; align-content: space-between; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-top: 3px solid var(--edge); border-radius: 10px; }
-.trades li.done { background: none; align-content: start; }
-.live { scroll-margin-top: 120px; }
+/* One curved shape for all trades, open at the top where the session result sits in it. No box around a single trade: a soft glow in the colour of its result. */
+.live { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); scroll-margin-top: 120px; }
+/* The line along the curve: gold for open trades, grey for closed ones. */
+.live { --outline: #c9a63c; }
+#closed-trades { --outline: var(--edge); }
+.live > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; padding-inline: 10px; }
 .live > header .link { padding: 0; min-height: 0; border: 0; background: none; color: var(--accent); font-size: 13px; text-decoration: underline; }
-.live > .trades { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); }
-.trades li.won { border-top-color: var(--good); }
-.trades li.lost { border-top-color: var(--bad); }
-.trades li > div:not(.range) { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-.trades strong { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.live > small { text-align: center; }
+.around, .live > .trades { --shape: linear-gradient(#17191d, #0e1012); background: var(--shape); box-shadow: inset 0 0 0 2px var(--outline); border-radius: 32px 32px 50% 50% / 32px 32px 56px 56px; padding: 0 12px 60px; overflow: hidden; }
+.around { display: grid; gap: 18px 12px; grid-template-columns: minmax(0, 1fr); }
+.around > .first { border-radius: 28px 28px 50% 50% / 28px 28px 64px 64px; padding: 16px 10px 44px; margin-inline: 2px; box-shadow: 0 0 0 8px var(--bg), 0 0 0 10px var(--outline); text-align: center; background: radial-gradient(ellipse at 50% 0, #1d1a0c, var(--card) 70%); }
+.around > .first > header { justify-content: center; }
+.around .session { display: flex; flex-wrap: wrap; justify-content: center; }
+.around .session > div { flex: 0 1 max(128px, 30cqi); }
+.around .session > .big-one { flex-basis: 100%; }
+.around .used { justify-items: center; }
+.around .used progress { max-width: 62%; }
+.defs { position: absolute; width: 0; height: 0; }
+.defs .from { stop-color: var(--bad); }
+.defs .mid { stop-color: var(--edge); }
+.defs .to { stop-color: var(--good); }
+.trades { gap: 14px 12px; grid-template-columns: minmax(0, 1fr); }
+.trades li { --glow: #ffffff0a; display: grid; gap: 2px; align-content: center; justify-items: center; text-align: center; padding: 12px 4px; border-radius: 50% / 40%; background: radial-gradient(closest-side, var(--glow), transparent); }
+.trades li.won { --glow: #53c55626; }
+.trades li.lost { --glow: #ff7a8024; }
+.live > .trades { display: flex; flex-wrap: wrap; justify-content: center; padding-top: 14px; padding-bottom: 26px; border-radius: 32px 32px 72px 72px; }
+.live > .trades li { flex: 0 1 290px; align-content: start; }
+.trades li > div:not(.range) { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 6px; align-items: center; }
+.trades strong { min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
+.trades .tag { border-radius: 99px; padding-inline: 8px; font-size: 10px; }
 .trades .big { font-size: 16px; font-weight: 600; }
-.trades .big .money { font-size: 22px; font-weight: 700; }
-.trades .track { background: linear-gradient(90deg, var(--bad), var(--edge) 35%, var(--edge) 65%, var(--good)); }
-.range { display: grid; gap: 6px; margin: 8px 0 4px; }
-.track { position: relative; height: 6px; margin-inline: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--bad), var(--raised) 35%, var(--raised) 65%, var(--good)); }
-.track i { position: absolute; top: -4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--text); border: 3px solid var(--card); }
+.trades .big .money { font-size: 24px; font-weight: 700; line-height: 1.3; }
+/* The way from the stop to the target as a curve, with the price under its top. */
+.range { width: 100%; max-width: 300px; margin-top: 4px; }
+.range svg { display: block; width: 100%; overflow: visible; }
+.range path { fill: none; stroke: url(#stop-to-target); stroke-width: 4; stroke-linecap: round; }
+.range circle { fill: var(--text); stroke: #131518; stroke-width: 3; }
+.range .ends > span { align-content: start; white-space: nowrap; }
+.range .ends .num { font-size: 12px; }
+.range .ends > span:nth-child(2) { margin-top: -20px; }
 .ends { display: grid; grid-template-columns: 1fr 1fr 1fr; font-size: 13px; color: var(--muted); }
 .ends > span { display: grid; justify-items: center; }
 .ends > span:first-child { justify-items: start; }
@@ -239,7 +260,7 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
 .fields.pair { grid-template-columns: 1fr 1fr; align-items: start; }
 .problem { color: var(--bad); font-size: 14px; }
 
-.banner { display: flex; gap: 10px; border-radius: 12px; padding: 12px; background: var(--card); border: 1px solid var(--line); font-size: 14px; }
+.banner { display: flex; gap: 10px; border-radius: 20px; padding: 12px; background: var(--card); border: 1px solid var(--line); font-size: 14px; }
 .banner > div { display: grid; gap: 4px; flex: 1; justify-items: start; }
 .banner button { margin-top: 6px; }
 .banner.warn { border-color: var(--accent); }
@@ -439,6 +460,10 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
 @media (min-width: 700px) {
   main { max-width: 1160px; }
   .live > header .note { margin-left: auto; }
+  .around { grid-template-columns: repeat(6, minmax(0, 1fr)); border-radius: 36px 36px var(--tablet-x) var(--tablet-x) / 36px 36px var(--tablet-y) var(--tablet-y); padding: 0 18px 40px; }
+  .around .trades { display: contents; }
+  .around > .first { grid-column: 1 / -1; margin-inline: 8px; border-radius: 28px 28px 34% 34% / 28px 28px 120px 120px; }
+  .around .trades li { grid-column: var(--tablet-col) / span 2; grid-row: var(--tablet-row); }
   .top > * { max-width: 1120px; }
   main, .top { padding-inline: 20px; }
   .fields { grid-template-columns: 1fr 1fr; }
@@ -510,11 +535,9 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
   .columns { grid-template-columns: minmax(0, 33fr) minmax(0, 40fr) minmax(0, 27fr); }
   .charts:not(:has(.more)) .chart { min-height: 540px; }
   /* The owner's drawing: the session result stays top middle, with the open trades left of it, right of it and below it. */
-  .around { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .around .trades { display: contents; }
-  .around > .first { grid-column: 2 / span 2; grid-row: 1 / span 2; }
-  .around.one > .first { grid-column: 2 / -1; }
-  .around:is(.one, .two) li { grid-row: span 2; align-content: center; gap: 8px; }
+  .around { grid-template-columns: repeat(8, minmax(0, 1fr)); border-radius: 36px 36px var(--x) var(--x) / 36px 36px var(--y) var(--y); padding: 0 22px 40px; }
+  .around > .first { grid-column: 3 / span 4; grid-row: 1 / span 2; margin-inline: 10px; border-radius: 28px 28px 34% 34% / 28px 28px 150px 150px; }
+  .around .trades li { grid-column: var(--col) / span 2; grid-row: var(--row) / span var(--rows); }
   .counts { grid-template-columns: 1fr 1fr; }
   .mode { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mode .column3:last-child { grid-column: auto; }
@@ -529,10 +552,6 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
   .agents { grid-template-columns: minmax(0, 1fr); }
   .agents li:nth-child(2) { border-top: 1px solid var(--line); padding-top: 10px; }
   .watching.scroll { max-height: 420px; }
-}
-@media (min-width: 1700px) {
-  .around.many { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .around.many > .first { grid-column: 3 / span 2; }
 }
 @media (min-width: 2200px) {
   main { max-width: 2240px; }
