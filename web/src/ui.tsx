@@ -66,6 +66,10 @@ export function Logo() {
 export function Brand() {
   return <span className="brand">Trade<b>Pilot</b></span>;
 }
+/** The owner's own line, asked for under the logo. */
+export function Credit() {
+  return <small className="credit">Architected by Suresh Dongardive, built with AI</small>;
+}
 
 export function Banner({ tone, title, children, action }: { tone: Tone; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
