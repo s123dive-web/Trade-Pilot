@@ -217,6 +217,9 @@ summary { cursor: pointer; min-height: 44px; display: list-item; align-content: 
 .session .big-one dd { font-size: clamp(26px, calc(90cqi / (var(--signs) * 0.6 + 0.9)), 72px); line-height: 1.15; }
 .session .big-one .icon { width: 0.6em; height: 0.6em; }
 .session .gold { color: var(--accent); }
+.session small { font-size: 12px; white-space: nowrap; }
+/* The curve takes the corners below, so the last lines stay short. */
+.around > .first > small { max-width: 46ch; margin-inline: auto; text-wrap: balance; }
 .used { display: grid; gap: 4px; }
 .figures small { font-weight: 400; }
 .curve figcaption { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }

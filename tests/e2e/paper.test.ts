@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { niftyCandles, paperServer } from '../fixtures/paper.ts';
 import { rulesOf } from '../../core/live-gate.ts';
 import { formatRupees } from '../../core/money.ts';
+import { fromIst } from '../../core/time.ts';
 import { closedPosition } from '../fixtures/live.ts';
 import { logIn, noSideScroll, patchState, shot } from './helpers.ts';
 
@@ -188,6 +189,7 @@ test('D83: whatever the number of trades, none is cut by the curve and the page 
   let [open, closed] = [1, 0];
   await patchState(page, (s) => ({
     ...s,
+    peak: { paise: 401_234_500, ts: s.now, trades: 19 },
     open: Array.from({ length: open }, (_, n) => ({ id: `made-up-${n}`, symbol: n === 0 ? 'BANKNIFTY26DEC63200CE' : `MADEUP${n}`, direction: 'LONG' as const, side: 'BUY' as const, state: 'OPEN' as const, qty: 1378, entry: 1_220_700, stop: 1_210_000, target: 1_250_000, last: 1_230_000, gross: 0, charges: 9000, net: 1_200_000 - n * 300_000, set: 'default', openedAt: s.now })),
     closed: Array.from({ length: closed }, (_, n) => ({ id: `closed-${n}`, symbol: `MADEUP${n}`, direction: 'LONG' as const, side: 'BUY' as const, qty: 10, entry: 10_000, exit: 11_000, why: 'TARGET', note: null, net: 90_000 - n * 50_000, set: null, openedAt: s.now, closedAt: s.now })),
   }));
@@ -244,6 +246,7 @@ test('D78: with both sets in use, ten open trades and the results say which rule
   const nets = [48_200, -19_851, 17_100, -14_917, 2571, 2570, 96_400, 0, -120_000, 31_000];
   await patchState(page, (s) => ({
     ...s,
+    peak: { paise: 1_401_234_500, ts: fromIst('2026-12-22', '13:02'), trades: 119 },
     open: Array.from({ length: 10 }, (_, n) => ({
       id: `made-up-${n}`, symbol: n < 2 ? 'BANKNIFTY26DEC63200CE' : `MADEUP${n}`, direction: 'LONG' as const, side: 'BUY' as const, state: 'OPEN' as const, qty: 130, entry: 10_560, stop: 7920, target: 15_840, last: 11_000,
       gross: 57_200, charges: 9000, net: nets[n]!, set: n % 2 === 0 ? 'default' : 'tuned', openedAt: s.now - 60_000 * n,
@@ -251,6 +254,7 @@ test('D78: with both sets in use, ten open trades and the results say which rule
   }));
   await logIn(page, url);
   await expect(page.locator('.trades li.open')).toHaveCount(10);
+  await expect(page.locator('.session')).toContainText('Most money in use₹1,40,12,34513:02, 119 trades');
   // Highest result first, and each box still says which rules made its trade.
   const best = nets.map((net, n) => ({ net, n })).sort((a, b) => b.net - a.net);
   await expect(page.locator('.trades li.open .tag.quiet')).toHaveText(best.map(({ n }) => (n % 2 === 0 ? 'default' : 'tuned')));

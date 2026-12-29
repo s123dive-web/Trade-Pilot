@@ -174,6 +174,7 @@ function Session({ state }: { state: AppState }) {
             <div><dt>Trades used</dt><dd className="num">{l.trades} of {l.maxTrades}</dd></div>
           </>
         )}
+        {state.peak && <div><dt>Most money in use</dt><dd className="num">{formatRupees(state.peak.paise, 0)}</dd><small>{(replay ? shortTime : istTime)(state.peak.ts)}, {state.peak.trades} trade{state.peak.trades !== 1 && 's'}</small></div>}
       </dl>
       {(!replay || replay.day) && (
         <div className="used">
@@ -181,7 +182,7 @@ function Session({ state }: { state: AppState }) {
           <small>{used.toFixed(0)}% of the daily loss limit used{replay?.day && ` on ${dayWords(replay.day)}`}</small>
         </div>
       )}
-      <small>Balance, wins and losses count closed trades only, after charges.{state.mode === 'LIVE' && ' This is not your Zerodha balance.'}</small>
+      <small>Balance, wins and losses count closed trades only, after charges.{state.mode === 'LIVE' && ' This is not your Zerodha balance.'}{state.peak && ' Money in use is the full entry price of all trades open at the same moment.'}</small>
     </Card>
   );
 }
