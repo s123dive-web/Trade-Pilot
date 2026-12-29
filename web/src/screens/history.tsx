@@ -16,6 +16,7 @@ const CLASSES: Record<HistoryRunId, string> = { default: 'default', tuned: 'tune
 const ORDER: HistoryRunId[] = ['tuned', 'default', 'both'];
 const KINDS: Record<string, string> = { STOCK: 'Stocks', OPTION: 'Index options' };
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const wonShare = (p?: { trades: number; wins: number }) => (p && p.trades > 0 ? `${((p.wins / p.trades) * 100).toFixed(1)}%` : 'None');
 const shortDay = (day: string) => dayWords(day).slice(0, -5);
 const months = (days: string[]) => [...new Set(days.map((d) => d.slice(0, 7)))];
 const monthName = (month: string) => dayWords(`${month}-01`).slice(2);
@@ -120,17 +121,18 @@ function Figures({ r, real, long = false }: { r: HistoryResult; real: HistoryPag
             across('Charges', (x) => <Rupees paise={-x.charges} />),
             across('Trades', (x) => x.trades),
             across('Won', (x) => x.wins),
+            across('Won %', wonShare),
             across('Worst day', (x) => { const low = Math.min(...x.days.map((d) => d.net)); return <Rupees paise={low < 0 ? low : null} />; }),
             across('Deepest fall', (x) => <Rupees paise={x.deepestFall === null ? null : -Math.abs(x.deepestFall)} />),
           ]} />
-          <small>Net result is after all charges. Each column starts with its own {formatRupees(r.used.sets[0]!.limits.capital_rupees * 100, 0)}.{runs.length > 1 ? ' "Both together" shares one capital and one set of limits, so it can differ from the sum of the other two.' : ' The tuned values cannot be used now, so only the default ones are here.'}</small>
+          <small>Net result is after all charges. Each column starts with its own {formatRupees(r.used.sets[0]!.limits.capital_rupees * 100, 0)}.{runs.length > 1 ? ' "Both together" is one account of that size that takes the trades of both. It is not the sum of the other two: its trades are sized on what that one account has left.' : ' The tuned values cannot be used now, so only the default ones are here.'}</small>
           <Lines lines={runs.toSorted((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)).map((x) => ({ name: NAMES[x.id], className: CLASSES[x.id], at: totals(x) }))} title="Net result after each day" when={(i) => `After ${shortDay(days[i - 1]!)}`} end={shortDay(days.at(-1)!)} label="Net result after each day, one line for each run. The table Day by day has the same numbers." />
         </Card>
         {kinds.length > 0 && (
           <Card title="Stocks and index options" note={LABEL}>
             <Table name="Stocks and index options" head={names} rows={kinds.flatMap((k) => {
               const part = (x: HistoryRun) => x.kinds.find((p) => p.name === k);
-              return [across(KINDS[k], (x) => <Rupees paise={part(x)?.net ?? 0} />), across('Trades, won', (x) => `${part(x)?.trades ?? 0}, ${part(x)?.wins ?? 0}`)];
+              return [across(KINDS[k], (x) => <Rupees paise={part(x)?.net ?? 0} />), across('Trades, won', (x) => `${part(x)?.trades ?? 0}, ${part(x)?.wins ?? 0}`), across('Won %', (x) => wonShare(part(x)))];
             })} />
             <small>One option trade can win or lose as much as many stock trades, so look at them apart.</small>
           </Card>

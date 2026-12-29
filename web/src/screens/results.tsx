@@ -251,7 +251,7 @@ function Split({ title, parts, words = {}, children }: { title: string; parts: P
             <span>{words[p.name] ?? p.name}</span>
             <Money paise={p.net} signed />
             <div className="bar2" aria-hidden="true"><i className={p.net < 0 ? 'lost' : 'won'} style={{ width: `${(Math.abs(p.net) / most) * 49}%` }} /></div>
-            <small>{count(p.trades, 'trade')}, {p.wins} won</small>
+            <small>{count(p.trades, 'trade')}, {p.wins} won{p.trades > 0 && ` (${((p.wins / p.trades) * 100).toFixed(0)}%)`}</small>
           </li>
         ))}
       </ul>
