@@ -140,9 +140,9 @@ describe('D78 in the running app', () => {
     expect(await s.goLive()).toEqual({ ok: true });
     expect(s.rt.changeStrategy('both', undefined).errors['use']).toContain('LIVE is on');
   }, 30_000);
-  it('PAPER may send 400 order requests a day before the kill switch, and the LIVE number stays 100', async () => {
-    expect(strategy.execution).toMatchObject({ max_order_requests_per_day: 100, paper_max_order_requests_per_day: 400 });
-    for (const [used, killed] of [[100, false], [400, true]] as const) {
+  it('PAPER may send 1,000 order requests a day before the kill switch, and the LIVE number stays 100', async () => {
+    expect(strategy.execution).toMatchObject({ max_order_requests_per_day: 100, paper_max_order_requests_per_day: 1000 });
+    for (const [used, killed] of [[100, false], [999, false], [1000, true]] as const) {
       const p = await paper({ at: '13:44' });
       p.db.setKv('order-requests:PAPER:2026-12-22', used);
       await p.rt.switchMode('PAPER');
