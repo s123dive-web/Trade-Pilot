@@ -151,6 +151,16 @@ test('Settings: one tap switches between the default and the tuned strategy valu
   await card.getByRole('button', { name: 'Undo' }).click();
   await expect(card.getByText('Put back.')).toBeVisible();
   expect(server.rt.getSettings().strategy.switchDaily).toBe(true);
+  const side = card.getByRole('button', { name: 'Use both side by side' });
+  await side.click();
+  await expect(card.getByText('In use: Default and tuned values, side by side')).toBeVisible();
+  await expect(side).toHaveAttribute('aria-pressed', 'true');
+  expect(server.rt.getSettings().strategy.both).toBe(true);
+  await noSideScroll(page);
+  await at('settings-strategy-both');
+  await card.getByRole('button', { name: 'Undo' }).click();
+  await expect(card.getByText('Put back.')).toBeVisible();
+  expect(server.rt.getSettings().strategy).toEqual({ switchDaily: true });
   await byDefault.click();
   await expect(card.getByText('In use: Default values')).toBeVisible();
   expect(server.rt.getSettings()).toEqual(start);

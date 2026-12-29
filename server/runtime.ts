@@ -11,7 +11,7 @@ import { ema } from '../core/indicators.ts';
 import { scan, waitingFor } from '../core/signals.ts';
 import { changes, LIMITS, listChanges, LIVE_LIMITS, SIGNAL, TESTS } from '../core/setting-names.ts';
 import { howSure } from '../core/how-sure.ts';
-import { limitsInRupees } from '../core/limits-in-rupees.ts';
+import { limitsInRupees, type LimitsInRupees } from '../core/limits-in-rupees.ts';
 import { splits, summarise, type SplitTrade } from '../core/results.ts';
 import { stopPct, targetPct } from '../core/sizing.ts';
 import { CANDLE_MS, dayStatus, dayWords, SESSION_CLOSE, isSessionOpen, istDate, istMsOfDay, istTime, shortTime, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
@@ -23,7 +23,7 @@ import { PaperBroker } from '../brokers/paper.ts';
 import { ReplayBroker } from '../brokers/replay.ts';
 import { capitalSinceKey, Engine, KILL_KEY, type KillState, type LossId } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
-import type { Agent, EngineConfig, JournalRow, Position, Watch } from '../engine/types.ts';
+import type { Agent, EngineConfig, JournalRow, Position, RuleSet, Watch } from '../engine/types.ts';
 import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, LiveInfo, ModeAnswer, ModeResults, ResultsPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
 import { Backup } from './backup.ts';
 import { loadCharges, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
@@ -35,7 +35,7 @@ import { log } from './log.ts';
 import { PriceFeed } from './price-feed.ts';
 import { Records } from './records.ts';
 import { validPostback } from './postback.ts';
-import { loadSettings, looserLimits, saveSection, saveStrategyValues, strategySets, testIsOn, testsTurnedOn } from './settings.ts';
+import { loadSettings, looserLimits, saveSection, saveStrategyValues, strategySets, type SetUse, testIsOn, testsTurnedOn } from './settings.ts';
 
 const AGENT_INFO: [Agent, string, string][] = [
   ['SCANNER', 'Scanner', 'Reads finished 15-minute candles and raises signals'],
@@ -285,13 +285,33 @@ export class Runtime {
       },
       cfg: (): EngineConfig => ({
         signal: this.signalConfig(mode === 'LIVE' ? this.saved : this.settings), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges,
-        ...(mode === 'PAPER' ? { tests: this.saved.tests } : {}),
+        ...(mode === 'PAPER' ? { tests: this.saved.tests, execution: this.paperExecution, sets: this.sideBySide() } : {}),
       }),
       onChange: this.changed, onJournal: (row: JournalRow) => this.onJournal(row), onError: (where: string, err: unknown) => {
         if ((err as { code?: string }).code === 'ERR_SQLITE_ERROR') this.faultAt = this.now();
         log(`engine ${mode} ${where}`, 'step failed', err);
       },
     };
+  }
+  /** D78: PAPER may send more order requests a day, because none of them leaves this computer. LIVE and REPLAY keep O6. */
+  private get paperExecution(): EngineConfig['execution'] {
+    const e = this.strategy.execution;
+    return { ...e, max_order_requests_per_day: e.paper_max_order_requests_per_day };
+  }
+  /** D78: both sets, or none while one set is in use. The tuned set goes first, because it takes no trades after its last entry. */
+  private sideBySide(): RuleSet[] {
+    const { tuned, default: base } = this.strategySets;
+    if (!this.saved.strategy.both || !tuned) return [];
+    const of = (name: string, v: StrategyValues): RuleSet => ({
+      name, signal: { ...v.signal, square_off: this.strategy.signal.square_off }, limits: { ...this.saved.paper, ...v.paper },
+    });
+    return [of('tuned', tuned), of('default', base)];
+  }
+  /** Which of the two sets a trade was made with, from the rules stored on it. */
+  private setOf(p: Position): string {
+    const { tuned, default: base } = this.strategySets;
+    const made = (v: StrategyValues | null) => v !== null && p.rules === rulesOf({ ...v.signal, square_off: this.strategy.signal.square_off });
+    return made(tuned) ? 'tuned' : made(base) ? 'default' : 'other';
   }
   /** LIVE never sees the daily switch: it goes by the saved values. */
   private signalConfig(from = this.settings): SignalConfig {
@@ -343,14 +363,16 @@ export class Runtime {
   }
   /** Display only: which names had no signal on the candle that just closed. The engine reports signals itself. */
   private recordCheck(w: Watch, candles: Candle[]): void {
-    const row = scan(candles, w.kind === 'STOCK', this.signalConfig()).at(-1);
+    const both = this.sideBySide();
+    const rows = (both.length > 0 ? both.map((s) => s.signal) : [this.signalConfig()]).map((s) => scan(candles, w.kind === 'STOCK', s).at(-1));
+    const row = rows.at(-1);
     if (!row) return;
     const closed = row.ts + CANDLE_MS;
     if (this.check && this.check.closed !== closed) this.reportCheck(true);
     this.check ??= { closed, names: new Set(), quiet: [], short: [] };
     this.check.names.add(w.underlying);
-    if (row.signal !== 'NONE') return;
-    (row.adx === null || row.emaSlow === null ? this.check.short : this.check.quiet).push(w.underlying);
+    if (rows.some((r) => r!.signal !== 'NONE')) return;
+    (rows.some((r) => r!.adx === null || r!.emaSlow === null) ? this.check.short : this.check.quiet).push(w.underlying);
   }
   /** One line for the whole check, once every name is in or the slow ones have had two minutes. */
   private reportCheck(now = false): void {
@@ -497,7 +519,7 @@ export class Runtime {
       return p.test === undefined && p.rules === rules && p.stopPct === stopPct(limits, kind) && p.targetPct === targetPct(limits, kind);
     });
     const { sessions, trades, net } = summarise(same.map(closedTrade));
-    return { sessions, trades, net, others: closed.length - same.length, switching: this.saved.strategy.switchDaily, testing: testIsOn(this.saved.tests), seen: this.db.getKv(PAPER_SEEN_KEY) === this.liveRules() };
+    return { sessions, trades, net, others: closed.length - same.length, switching: this.saved.strategy.switchDaily, both: this.saved.strategy.both === true, testing: testIsOn(this.saved.tests), seen: this.db.getKv(PAPER_SEEN_KEY) === this.liveRules() };
   }
   /** Everything LIVE would trade by, as one text. */
   private liveRules(): string {
@@ -577,10 +599,12 @@ export class Runtime {
   settingsPage(): SettingsPage {
     const s = this.settings;
     const watched = { indices: s.watchlist.indices.length, stocks: s.watchlist.stocks.length };
-    const of = (limits: Limits) => limitsInRupees(limits, watched, this.strategy.gates.max_same_way_index_trades, this.charges);
-    return { ...s, inRupees: { paper: of(s.paper), live: Object.values(s.live).includes(null) ? null : of(s.live as Limits) } };
+    const of = (limits: Limits, sets = 1) => limitsInRupees(limits, { indices: watched.indices * sets, stocks: watched.stocks * sets }, this.strategy.gates.max_same_way_index_trades * sets, this.charges);
+    // Side by side each set can hold its own trades, so the amounts are those of the set that risks more on an option.
+    const paper = this.sideBySide().map((x) => of(x.limits, 2)).reduceRight<LimitsInRupees | null>((a, b) => (a && a.options.risk >= b.options.risk ? a : b), null);
+    return { ...s, inRupees: { paper: paper ?? of(s.paper), live: Object.values(s.live).includes(null) ? null : of(s.live as Limits) } };
   }
-  /** The settings in use right now. With the daily switch on, the entry rules and PAPER option limits come from the set for this moment (D59). */
+  /** The settings in use right now. With both sets side by side they are the default set (D78). With the daily switch on, the entry rules and PAPER option limits come from the set for this moment (D59). */
   private get settings(): Settings {
     const part = this.partNow();
     if (!part) return this.saved;
@@ -588,6 +612,7 @@ export class Runtime {
     return { ...this.saved, signal: set.signal, paper: { ...this.saved.paper, ...set.paper } };
   }
   private partNow(): 'tuned' | 'default' | null {
+    if (this.saved.strategy.both) return 'default';
     if (!this.saved.strategy.switchDaily) return null;
     const { tuned } = this.strategySets;
     return tuned ? setForNow(this.now(), tuned.signal.entry_to, () => this.db.livePositions('PAPER').map((p) => p.createdAt)) : 'default';
@@ -621,19 +646,21 @@ export class Runtime {
   }
   /** The daily switch fills in the entry rules and PAPER option limits, so own values for them are refused while it is on (D59). */
   private setBySwitch(section: string, values: unknown): SettingErrors {
-    if (!this.saved.strategy.switchDaily || (section !== 'signal' && section !== 'paper') || typeof values !== 'object' || values === null) return {};
+    const { switchDaily, both } = this.saved.strategy;
+    if ((!switchDaily && !both) || (section !== 'signal' && section !== 'paper') || typeof values !== 'object' || values === null) return {};
     const asked = values as Record<string, unknown>;
     const other = (s: StrategyValues) => Object.entries(s[section]).filter(([k, v]) => k !== 'square_off' && asked[k] !== v).map(([k]) => k);
-    const sets = [this.strategySets.default, this.strategySets.tuned].filter((s) => s !== null);
+    const sets = [this.strategySets.default, both ? null : this.strategySets.tuned].filter((s) => s !== null);
     // The screen can be half a minute behind the move to the other set. Those values are still not the owner's own.
     if (sets.some((s) => other(s).length === 0)) return {};
     const now = this.settings;
-    return Object.fromEntries(other({ signal: now.signal, paper: { stop_loss_pct_options: now.paper.stop_loss_pct_options, target_pct_options: now.paper.target_pct_options } }).map((k) => [k, 'The daily switch sets this. To use your own value, first press "Use default values" or "Use tuned values".']));
+    return Object.fromEntries(other({ signal: now.signal, paper: { stop_loss_pct_options: now.paper.stop_loss_pct_options, target_pct_options: now.paper.target_pct_options } }).map((k) => [k, `${both ? 'Both sets are in use, and they set this.' : 'The daily switch sets this.'} To use your own value, first press "Use default values" or "Use tuned values".`]));
   }
   /** O13 item 3: when a PAPER test cannot be turned on. Turning one off always works. */
   private testsRefused(values: unknown): SettingErrors {
     const why = this.mode === 'LIVE' ? 'A PAPER test cannot be turned on while LIVE is on. Go back to PAPER first.'
       : this.db.livePositions('LIVE').length > 0 ? 'A PAPER test cannot be turned on while a LIVE trade is open. Wait until it closes.'
+      : this.saved.strategy.both ? 'A PAPER test cannot be turned on while both sets are in use, or the results could not be told apart. Under Strategy values, press "Use default values" or "Use tuned values" first.'
       : this.saved.strategy.switchDaily ? 'A PAPER test cannot be turned on while the daily switch is on. Under Strategy values, press "Use default values" or "Use tuned values" first.' : null;
     return why ? Object.fromEntries(testsTurnedOn(this.saved.tests, values).map((k) => [k, why])) : {};
   }
@@ -646,17 +673,19 @@ export class Runtime {
   /** One button, one set (D55). The browser names a set and the server fills in the values; `values` is only for Undo. */
   changeStrategy(use: unknown, values: unknown): { settings: Settings; errors: SettingErrors } {
     const refuse = (why: string) => ({ settings: this.settings, errors: { use: why } });
-    if (use !== 'default' && use !== 'tuned' && use !== 'own' && use !== 'switch') return refuse('There is no such set of values.');
-    const tuned = use === 'tuned' || use === 'switch';
+    if (use !== 'default' && use !== 'tuned' && use !== 'own' && use !== 'switch' && use !== 'both') return refuse('There is no such set of values.');
+    const tuned = use === 'tuned' || use === 'switch' || use === 'both';
+    const how: SetUse = use === 'switch' || use === 'both' ? use : 'one';
     if (tuned && (this.mode === 'LIVE' || this.db.livePositions('LIVE').length > 0)) return refuse('The tuned values are not proven, so they cannot be picked while LIVE is on or a LIVE trade is open. Go back to PAPER first.');
     if (tuned && !this.strategySets.tuned) return refuse('config/strategy-tuned.json is missing or has a wrong value. Nothing was changed.');
-    if (use === 'switch' && testIsOn(this.saved.tests)) return refuse('A PAPER test is on. Turn it off under PAPER tests first, so the results can be told apart.');
+    if (how !== 'one' && testIsOn(this.saved.tests)) return refuse('A PAPER test is on. Turn it off under PAPER tests first, so the results can be told apart.');
     const before = this.settings;
-    const r = saveStrategyValues(this.db, this.strategy, use === 'own' ? values : this.strategySets[use === 'default' ? 'default' : 'tuned'], use === 'switch');
+    const r = saveStrategyValues(this.db, this.strategy, use === 'own' ? values : this.strategySets[use === 'default' || use === 'both' ? 'default' : 'tuned'], how);
     if (Object.keys(r.errors).length === 0) {
       this.saved = r.settings;
       this.part = this.partNow();
-      const what = use === 'switch' ? 'chose the tuned values for the morning and the default values after that' : use === 'own' ? 'went back to the earlier strategy values' : `switched to the ${use} strategy values`;
+      this.lines.clear();
+      const what = use === 'both' ? 'chose the default and the tuned rules side by side' : use === 'switch' ? 'chose the tuned values for the morning and the default values after that' : use === 'own' ? 'went back to the earlier strategy values' : `switched to the ${use} strategy values`;
       this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner ${what}. ${changedText(before, this.settings)}` });
       this.changed();
     }
@@ -766,6 +795,8 @@ export class Runtime {
     const capital = toPaise(limits.capital_rupees ?? 0);
     const status = engine.agentStatus();
     const live = engine.live();
+    const told = this.mode === 'PAPER' && (this.saved.strategy.both || new Set([...live, ...closed].map((p) => this.setOf(p))).size > 1);
+    const set = (p: Position) => (told ? this.setOf(p) : null);
     return {
       mode: this.mode,
       label: LABELS[this.mode],
@@ -792,13 +823,13 @@ export class Runtime {
         const pnl = engine.openPnl(p);
         return {
           id: p.id, symbol: p.instrument.symbol, direction: p.direction, side: p.side, state: p.state, qty: p.filledQty || p.plannedQty,
-          entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise, last: this.lastPrice(p), ...pnl, openedAt: p.openedAt,
+          entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise, last: this.lastPrice(p), ...pnl, set: set(p), openedAt: p.openedAt,
         };
       }),
       closed: closed
         .map((p) => ({
           id: p.id, symbol: p.instrument.symbol, direction: p.direction, side: p.side, qty: p.filledQty, entry: p.entryPaise, exit: p.exitPaise!,
-          why: p.exitReason!, net: p.net!, openedAt: p.openedAt!, closedAt: p.closedAt!,
+          why: p.exitReason!, net: p.net!, set: set(p), openedAt: p.openedAt!, closedAt: p.closedAt!,
         }))
         .reverse(),
       feed: this.db.events(this.mode, FEED_SIZE).map(({ id, ts, agent, text }) => ({ id, ts, agent, text })),
@@ -823,11 +854,14 @@ export class Runtime {
       return seen.length === 0 ? [] : [this.watchLine(SAMPLE.symbol, seen, true, this.strategy.signal)];
     }
     const signal = this.signalConfig();
+    const both = this.sideBySide();
     return (this.feed?.watches ?? []).map((w) => {
       const list = this.feed!.candles.get(w.instrument.id) ?? [];
       const have = this.lines.get(w.underlying);
       if (have?.candles === list && have.settings === this.settings.signal) return have.line;
-      const line = this.watchLine(w.underlying, list, w.kind === 'STOCK', signal);
+      const of = (s: SignalConfig) => this.watchLine(w.underlying, list, w.kind === 'STOCK', s);
+      // The default set speaks for both until there are candles.
+      const line = both.length === 0 || list.length === 0 ? of(signal) : { ...of(signal), text: both.toReversed().map((s) => `${s.name[0]!.toUpperCase()}${s.name.slice(1)} rules: ${of(s.signal).text}`).join('. ') };
       this.lines.set(w.underlying, { candles: list, settings: this.settings.signal, line });
       return line;
     });
@@ -913,7 +947,7 @@ export class Runtime {
 
   private resultsOf(mode: Mode): ModeResults {
     const closed = this.closedPositions(mode).sort((a, b) => a.closedAt! - b.closedAt!);
-    const trades = closed.map(closedTrade);
+    const trades = closed.map((p) => ({ ...closedTrade(p), ...(mode === 'PAPER' ? { set: this.setOf(p) } : {}) }));
     const list = closed.map((p, i) => ({ ts: trades[i]!.closedAt, symbol: p.instrument.symbol, reason: trades[i]!.reason, net: trades[i]!.net }));
     return { ...summarise(trades), splits: splits(trades), list };
   }

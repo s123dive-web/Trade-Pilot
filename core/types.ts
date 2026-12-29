@@ -99,6 +99,8 @@ export interface ExecutionConfig {
   sl_limit_offset_pct_stocks: number;
   max_order_requests_per_second: number;
   max_order_requests_per_day: number;
+  /** PAPER sends nothing to Zerodha, so it may use more (D78). */
+  paper_max_order_requests_per_day: number;
 }
 
 export interface Limits {

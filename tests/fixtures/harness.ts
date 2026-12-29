@@ -5,7 +5,7 @@ import { isTerminal, type Broker, type BrokerOrder, type OrderChange, type Order
 import type { SimBroker } from '../../brokers/sim.ts';
 import { Engine, type EngineDeps } from '../../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket } from '../../engine/replay-driver.ts';
-import type { EngineConfig, MarketData, Watch } from '../../engine/types.ts';
+import type { EngineConfig, MarketData, RuleSet, Watch } from '../../engine/types.ts';
 import { fromIst } from '../../core/time.ts';
 import type { Candle, CircuitLimits, Instrument, PaperTests, Quote } from '../../core/types.ts';
 import { Db } from '../../server/db.ts';
@@ -19,7 +19,7 @@ export const engineCfg = (over: Partial<EngineConfig['limits']> = {}): EngineCon
   charges: fixtureRates,
 });
 
-export function replayRig(o: { candles?: Candle[]; db?: Db; index?: number; limits?: Partial<EngineConfig['limits']>; tests?: PaperTests } = {}) {
+export function replayRig(o: { sets?: RuleSet[]; candles?: Candle[]; db?: Db; index?: number; limits?: Partial<EngineConfig['limits']>; tests?: PaperTests } = {}) {
   const candles = o.candles ?? sampleCandles();
   const db = o.db ?? new Db(':memory:');
   const clock = new ReplayClock(candles[0]!.ts);
@@ -28,7 +28,7 @@ export function replayRig(o: { candles?: Candle[]; db?: Db; index?: number; limi
   const errors: string[] = [];
   const engine = new Engine({
     mode: 'REPLAY', store: db, broker, simTick: (id, q) => broker.onTick(id, q), market, now: clock.now, sleep: async () => undefined,
-    cfg: () => ({ ...engineCfg(o.limits), ...(o.tests ? { tests: o.tests } : {}) }), status: () => ({ sessionValid: false, dayStatus: { kind: 'TRADING' } }),
+    cfg: () => ({ ...engineCfg(o.limits), ...(o.tests ? { tests: o.tests } : {}), ...(o.sets ? { sets: o.sets } : {}) }), status: () => ({ sessionValid: false, dayStatus: { kind: 'TRADING' } }),
     onError: (w, e) => errors.push(`${w}: ${(e as Error).message}`),
   });
   const driver = new ReplayDriver({ candles, engine, clock, market, squareOff: strategy.signal.square_off, index: o.index ?? 0 });
@@ -131,7 +131,7 @@ export class HandMarket implements MarketData {
 }
 
 /** An engine on a hand-driven clock and market. Uses PaperBroker unless given another broker. */
-export function paperRig(o: { broker?: Broker; db?: Db; at?: string; limits?: Partial<EngineConfig['limits']>; status?: EngineDeps['status']; tests?: Partial<PaperTests> } = {}) {
+export function paperRig(o: { broker?: Broker; db?: Db; at?: string; limits?: Partial<EngineConfig['limits']>; status?: EngineDeps['status']; tests?: Partial<PaperTests>; sets?: RuleSet[] } = {}) {
   const db = o.db ?? new Db(':memory:');
   let t = fromIst('2026-12-22', o.at ?? '13:45');
   const now = () => t;
@@ -143,7 +143,7 @@ export function paperRig(o: { broker?: Broker; db?: Db; at?: string; limits?: Pa
   const tests: PaperTests = { ...strategy.paper_tests, ...o.tests };
   const engine = new Engine({
     mode: 'PAPER', store: db, broker, ...(sim ? { simTick: (id: string, q: Quote) => sim.onTick(id, q) } : {}), market, now,
-    sleep: async (ms) => { t += ms; }, cfg: () => ({ ...engineCfg(o.limits), tests }),
+    sleep: async (ms) => { t += ms; }, cfg: () => ({ ...engineCfg(o.limits), tests, ...(o.sets ? { sets: o.sets } : {}) }),
     status: o.status ?? (() => ({ sessionValid: true, dayStatus: { kind: 'TRADING' } })), onError: (w, e) => errors.push(`${w}: ${(e as Error).message}`),
   });
   return {

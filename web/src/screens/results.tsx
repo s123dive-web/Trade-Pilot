@@ -127,6 +127,11 @@ function Figures({ view, r }: { view: View; r: ModeResults & { sure?: Sure } }) 
             <Split title="By instrument" parts={r.splits.underlying} />
             <Split title="Stocks and options" parts={r.splits.kind} words={KINDS} />
             <Split title="By how the trade ended" parts={r.splits.reason} words={ENDS} />
+            {r.splits.set && (
+              <Split title="By strategy values" parts={r.splits.set} words={SETS}>
+                <small>On a day when only one set was in use, the other had no chance, so compare days with both.</small>
+              </Split>
+            )}
             {r.splits.test && (
               <Split title="By test" parts={r.splits.test} words={Object.fromEntries(r.splits.test.map((p) => [p.name, markWords(p.name)]))}>
                 <small>Days with a test and days without are different days, so a difference can be luck.</small>
@@ -169,6 +174,7 @@ function SureLine({ title, h }: { title: string; h: HowSure | null }) {
 }
 
 const KINDS: Record<string, string> = { STOCK: 'Stocks', OPTION: 'Index options' };
+const SETS: Record<string, string> = { default: 'Default values', tuned: 'Tuned values', other: 'Other values' };
 const ENDS = Object.fromEntries(Object.entries(EXIT_WORDS).map(([k, text]) => [k, text[0]!.toUpperCase() + text.slice(1)]));
 function Split({ title, parts, words = {}, children }: { title: string; parts: Part[]; words?: Record<string, string>; children?: ReactNode }) {
   const most = Math.max(1, ...parts.map((p) => Math.abs(p.net)));

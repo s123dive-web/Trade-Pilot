@@ -20,6 +20,9 @@ function InRupees({ r }: { r: LimitsInRupees }) {
   );
 }
 
+/** What fills in some values by itself, or null. */
+const setBy = (s: Settings): string | null => (s.strategy.both ? 'Each of the two sets brings' : s.strategy.switchDaily ? 'The daily switch sets' : null);
+
 export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () => void }) {
   const { data, error, loading, reload, set } = useApi<SettingsPage>('/api/settings');
   return (
@@ -31,8 +34,8 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
         <>
           <ModeCard mode={mode} />
           <Watchlist value={data.watchlist} onSaved={set} />
-          <NumbersCard title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={<InRupees r={data.inRupees.paper} />} locked={data.strategy.switchDaily ? { fields: OPTION_LIMITS.map(([k]) => k), why: 'The daily switch sets the stop-loss and target for options. You can change the rest.' } : undefined} />
-          <NumbersCard title="Strategy values" note="Unproven. REPLAY ignores changes here" section="signal" fields={SIGNAL} value={data.signal} onSaved={set} top={<StrategyChoice now={data} onSaved={set} />} locked={data.strategy.switchDaily ? { fields: SIGNAL.map(([k]) => k), why: 'There is nothing to type here. The daily switch fills these in, and it moves to the default values by itself. To use your own values, first press "Use default values" or "Use tuned values" above.' } : undefined}>
+          <NumbersCard title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={<InRupees r={data.inRupees.paper} />} locked={setBy(data) ? { fields: OPTION_LIMITS.map(([k]) => k), why: `${setBy(data)} the stop-loss and target for options. You can change the rest.` } : undefined} />
+          <NumbersCard title="Strategy values" note="Unproven. REPLAY ignores changes here" section="signal" fields={SIGNAL} value={data.signal} onSaved={set} top={<StrategyChoice now={data} onSaved={set} />} locked={data.strategy.both ? { fields: SIGNAL.map(([k]) => k), why: 'There is nothing to type here. Both sets are in use, and these are the default ones. To use your own values, first press "Use default values" or "Use tuned values" above.' } : data.strategy.switchDaily ? { fields: SIGNAL.map(([k]) => k), why: 'There is nothing to type here. The daily switch fills these in, and it moves to the default values by itself. To use your own values, first press "Use default values" or "Use tuned values" above.' } : undefined}>
             <p className="caption">Every position closes at 15:10 IST. That time cannot be changed.</p>
           </NumbersCard>
           <PaperTestsCard value={data.tests} onSaved={set} />
@@ -248,10 +251,11 @@ function NumbersCard<S extends 'paper' | 'live' | 'signal'>(p: {
 const OPTION_LIMITS: [keyof StrategyValues['paper'], string][] = [['stop_loss_pct_options', 'PAPER options: stop-loss (%)'], ['target_pct_options', 'PAPER options: target (%)']];
 const flat = (v: StrategyValues): Record<string, string> => Object.fromEntries([...SIGNAL.map(([k]) => [k, String(v.signal[k])]), ...OPTION_LIMITS.map(([k]) => [k, String(v.paper[k])])]);
 const same = (a: StrategyValues, b: StrategyValues): boolean => JSON.stringify(flat(a)) === JSON.stringify(flat(b));
-const NAMES = { default: 'Default values', tuned: 'Tuned values', own: 'Your own values', switch: 'Tuned values, then default values' };
+const NAMES = { default: 'Default values', tuned: 'Tuned values', own: 'Your own values', switch: 'Tuned values, then default values', both: 'Default and tuned values, side by side' };
+const howUsed = (s: Settings) => (s.strategy.both ? 'both' : s.strategy.switchDaily ? 'switch' : null);
 const SWITCH_LOOK_MS = 30_000;
 
-/** D55 and D59: two ready sets, or one after the other each day. One tap each. The server fills in the values. */
+/** D55, D59 and D78: two ready sets, one after the other each day, or both at once. One tap each. The server fills in the values. */
 function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
   const { data: sets, error, loading, reload } = useApi<StrategySets>('/api/settings/strategy');
   const [busy, setBusy] = useState(false);
@@ -267,7 +271,7 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
   if (loading) return <Loading what="the two sets of values" />;
   if (!sets) return <Failed error={error ?? 'The two sets of values did not load.'} retry={reload} />;
   const right = same(now, sets.default) ? 'default' : sets.tuned && same(now, sets.tuned) ? 'tuned' : 'own';
-  const inUse = switching ? 'switch' : right;
+  const inUse = howUsed(now) ?? right;
   const until = sets.tuned?.signal.entry_to;
   /** back: what Undo returns to. */
   const use = async (which: keyof typeof NAMES, back?: Settings) => {
@@ -284,7 +288,7 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
     setBusy(false);
   };
   // Values changed somewhere else since then: an old Undo would take those away.
-  const said = last && last.after.strategy.switchDaily === switching && (switching || same(last.after, now)) ? last : null;
+  const said = last && howUsed(last.after) === howUsed(now) && (switching || same(last.after, now)) ? last : null;
   const [d, t] = [flat(sets.default), sets.tuned && flat(sets.tuned)];
   return (
     <div className="choice">
@@ -293,12 +297,14 @@ function StrategyChoice({ now, onSaved }: { now: Settings; onSaved: Saved }) {
         <button aria-pressed={inUse === 'default'} disabled={busy} onClick={() => inUse !== 'default' && void use('default')}>Use default values</button>
         {sets.tuned && <button aria-pressed={inUse === 'tuned'} disabled={busy} onClick={() => inUse !== 'tuned' && void use('tuned')}>Use tuned values</button>}
         {sets.tuned && <button aria-pressed={inUse === 'switch'} disabled={busy} onClick={() => inUse !== 'switch' && void use('switch')}>Use tuned until {until}, then default</button>}
+        {sets.tuned && <button aria-pressed={inUse === 'both'} disabled={busy} onClick={() => inUse !== 'both' && void use('both')}>Use both side by side</button>}
       </div>
       <div className="save" role="status">
         {said ? said.note : inUse === 'switch' ? `Right now: ${NAMES[right].toLowerCase()}.` : 'Trades already open keep their stop-loss and target.'}
-        {said?.undo && <button className="plain-button" disabled={busy} onClick={() => void use(said.before.strategy.switchDaily ? 'switch' : 'own', said.before)}>Undo</button>}
+        {said?.undo && <button className="plain-button" disabled={busy} onClick={() => void use(howUsed(said.before) ?? 'own', said.before)}>Undo</button>}
       </div>
       {inUse === 'switch' && until && <p className="caption">Every day starts on the tuned values. After the {until} check, the default values take over once all trades opened before then have closed. PAPER only: LIVE stays locked while this is on.</p>}
+      {inUse === 'both' && until && <p className="caption">Each set takes its own trades, so both can hold the same instrument. The tuned set takes new trades until {until}. Capital, open positions, trades per day and the daily loss limit are shared. Results shows each set apart. PAPER only: LIVE stays locked while this is on.</p>}
       <p className="caption">Another set starts the PAPER count for LIVE again. Going back brings the old count back.</p>
       {problem && <Banner tone="warn" title="The values did not change">{problem}</Banner>}
       {!sets.tuned && <Banner tone="info" title="The tuned values cannot be used">config/strategy-tuned.json is missing or has a wrong value. The default values still work.</Banner>}
