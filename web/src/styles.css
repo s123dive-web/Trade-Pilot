@@ -460,12 +460,25 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
 .each small:last-child { text-align: right; }
 .each .wide small { grid-column: 1 / -1; }
 
+/* O16: the past days, at the bottom of Results. */
+.past > header button { width: auto; margin-left: auto; }
+.past > .banner, .past > .card { grid-column: 1 / -1; }
+.past .each small:last-child { text-align: left; }
+.past .values { font-size: 13px; }
+.past .values :is(th, td) { padding-inline: 3px; }
+.past .values td { width: auto; }
+.past .values .money { display: inline; }
+.past .values thead :is(td, th) { border-top: 0; }
+
 /* Narrow phones, and a closed foldable: the name and the kill switch share one line. */
 @media (max-width: 429px) {
   .logo { width: 28px; height: 28px; }
   .who, .bar { column-gap: 6px; }
   .brand { font-size: 16px; }
   .top .kill { font-size: 14px; padding-inline: 8px; }
+}
+@media (max-width: 429px) {
+  .past .values { font-size: 12px; }
 }
 @media (max-width: 379px) {
   .top .logo { display: none; }
@@ -495,7 +508,8 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
   .columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .column { display: flex; flex-direction: column; }
   .mode { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-  .mode > header, .mode .column3:last-child { grid-column: 1 / -1; }
+  .mode > header, .mode .column3:last-child, .past .rest { grid-column: 1 / -1; }
+  .trades3 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
   .book { grid-template-columns: minmax(230px, 280px) minmax(0, 1fr); gap: 16px 28px; }
   .book > header { grid-column: 1 / -1; }
   .book > aside { display: grid; gap: 12px; align-content: start; align-self: start; position: sticky; top: 92px; }
@@ -558,7 +572,8 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
   .around .trades li { grid-column: var(--col) / span 2; grid-row: var(--row) / span var(--rows); }
   .counts { grid-template-columns: 1fr 1fr; }
   .mode { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .mode .column3:last-child { grid-column: auto; }
+  .mode .column3:last-child, .past .rest { grid-column: auto; }
+  .past .trades3:last-child { grid-column: 1 / -1; }
   .splits { grid-template-columns: minmax(0, 1fr); }
   .journal > li { grid-template-columns: 42px 24px minmax(0, 1fr) minmax(300px, 38%); }
   .figs { grid-column: 4; padding-left: 28px; }

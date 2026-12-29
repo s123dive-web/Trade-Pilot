@@ -24,7 +24,7 @@ If two instructions clash, or something needed is missing, STOP and ask. Do not 
 - Option contracts are bought to open, never sold to open. No position is carried overnight.
 
 ## Do not build (N3)
-Other users or sign-up; option selling; futures; overnight or delivery positions; averaging down or martingale; crypto; other brokers; copy trading; tips for anyone else; push, email or SMS alerts; a native app; back-testing beyond the REPLAY of the sample files.
+Other users or sign-up; option selling; futures; overnight or delivery positions; averaging down or martingale; crypto; other brokers; copy trading; tips for anyone else; push, email or SMS alerts; a native app; back-testing beyond the REPLAY of the sample files and the last 10 market days (O16).
 
 ## Accuracy (N6)
 - Report each requirement as PASS (with the test name), FAIL or NOT VERIFIED. Never write "should work".
