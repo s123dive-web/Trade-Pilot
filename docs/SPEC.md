@@ -169,7 +169,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - Stop-loss: immediately after any fill, place an SL (stop-loss limit) order at the broker for the filled quantity, so protection exists even if our server stops. Target, opposite-signal and time exits are placed by the app in this order: cancel the SL order, confirm the cancel, then place the exit. Two orders that could both close the same position must never be open together.
 - Any MARKET or SL-M order (used only for kill switch and the 15:10 exit) carries `market_protection: -1`.
 - Every order carries a unique `tag` (max 20 alphanumeric chars) stored before the request is sent. On timeout or error, look up the order book by tag before doing anything; never resend blindly.
-- Self-limits: at most 1 order request per second, at most 100 order requests per day (400 in PAPER, D78). Crossing either triggers the kill switch.
+- Self-limits: at most 1 order request per second, at most 100 order requests per day (1,000 in PAPER, D78). Crossing either triggers the kill switch.
 - Kill switch: one button on every screen and one API. It cancels all pending orders, exits all positions, and blocks entries until the owner switches it off.
 - Restart: on start, read positions and open orders from the broker, rebuild state, and make sure every open position has a stop-loss order before doing anything else.
 
