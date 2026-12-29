@@ -11,7 +11,7 @@ import { ResultsScreen } from './screens/results.tsx';
 import { SettingsScreen } from './screens/settings.tsx';
 import { Numbers, Today } from './screens/today.tsx';
 import { shortTime } from '../../core/time.ts';
-import { Banner, Brand, Failed, Icon, Loading, Logo, type IconName } from './ui.tsx';
+import { Banner, Brand, Credit, Failed, Icon, Loading, Logo, type IconName } from './ui.tsx';
 import { useWide } from './width.ts';
 
 const TABS = ['today', 'charts', 'journal', 'results', 'connect', 'settings'] as const;
@@ -121,6 +121,7 @@ function Header({ state, connected }: { state: AppState | null; connected: boole
           <Brand />
           {state && <span className={`badge ${state.mode.toLowerCase()}`}>{state.mode}</span>}
         </div>
+        <Credit />
         {state && now && (
           <p className="doing">
             <i className={now.lit ? 'lit' : ''} />

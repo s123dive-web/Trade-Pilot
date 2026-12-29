@@ -75,11 +75,11 @@ test('every watched index has its own chart, one at a time on a phone, and a tra
   await expect(page.locator('.trades li.open')).toContainText('Open', { timeout: 20_000 });
   await expect(page.getByRole('img', { name: '15-minute candles of NIFTY26D2924000CE with entry, stop and target lines' })).toBeVisible({ timeout: 20_000 });
   expect(await page.locator('.chart.small').count()).toBe(3);
-  // The owner's order: the trade and every chart on the left, the session result in the middle, the rest on the right, 33% to 40% to 27% wide.
+  // The owner's order: the open trade and the session result on top, then every chart on the left, the trade log in the middle, the rest on the right, 33% to 40% to 27% wide.
   await page.setViewportSize({ width: 1440, height: 900 });
   const column = page.locator('.columns > .column');
   await expect(column.nth(0).locator('.chart')).toHaveCount(4);
-  await expect(column.nth(1).locator('h2')).toHaveText(['Session result', 'Trade log', 'Activity']);
+  await expect(column.nth(1).locator('h2')).toHaveText(['Trade log', 'Activity']);
   await expect(column.nth(2).locator('h2')).toHaveText(['Live flow', 'Watching', 'Agents']);
   const [left, middle, right] = await column.evaluateAll((all) => all.map((el) => (el as unknown as { clientWidth: number }).clientWidth));
   const all = left! + middle! + right!;
@@ -209,16 +209,29 @@ test('D78: with both sets in use, ten open trades and the results say which rule
   const tuned = rulesOf({ ...p.rt.strategySets.tuned!.signal, square_off: '15:10' });
   p.db.savePosition(closedPosition(1, '2026-12-22', { net: 120_000, gross: 130_000, charges: 10_000 }));
   p.db.savePosition(closedPosition(2, '2026-12-22', { rules: tuned, net: -80_000, gross: -70_000, charges: 10_000 }));
+  const nets = [48_200, -19_851, 17_100, -14_917, 2571, 2570, 96_400, 0, -120_000, 31_000];
   await patchState(page, (s) => ({
     ...s,
     open: Array.from({ length: 10 }, (_, n) => ({
       id: `made-up-${n}`, symbol: n < 2 ? 'BANKNIFTY26DEC63200CE' : `MADEUP${n}`, direction: 'LONG' as const, side: 'BUY' as const, state: 'OPEN' as const, qty: 130, entry: 10_560, stop: 7920, target: 15_840, last: 11_000,
-      gross: 57_200, charges: 9000, net: 48_200, set: n % 2 === 0 ? 'default' : 'tuned', openedAt: s.now - 60_000 * n,
+      gross: 57_200, charges: 9000, net: nets[n]!, set: n % 2 === 0 ? 'default' : 'tuned', openedAt: s.now - 60_000 * n,
     })),
   }));
   await logIn(page, url);
   await expect(page.locator('.trades li.open')).toHaveCount(10);
-  await expect(page.locator('.trades .tag')).toHaveText(Array.from({ length: 10 }, (_, n) => (n % 2 === 0 ? 'default' : 'tuned')));
+  // Highest result first, and each box still says which rules made its trade.
+  const best = nets.map((net, n) => ({ net, n })).sort((a, b) => b.net - a.net);
+  await expect(page.locator('.trades li.open .tag.quiet')).toHaveText(best.map(({ n }) => (n % 2 === 0 ? 'default' : 'tuned')));
+  await expect(page.locator('.trades li.open strong')).toHaveText(best.map(({ n }) => (n < 2 ? 'BANKNIFTY26DEC63200CE' : `MADEUP${n}`)));
+  await expect(page.locator('.live > header').first()).toContainText('10 open trades');
+  await expect(page.locator('.live > header').first()).toContainText('+₹430.73');
+  // The closed ones are apart from the open ones, marked, and one tap away.
+  const closedOnes = page.getByRole('region', { name: 'Closed trades' });
+  await expect(closedOnes.getByRole('heading')).toHaveText('2 closed trades');
+  await expect(closedOnes.locator('li .tag.exit')).toHaveText(['Closed', 'Closed']);
+  await expect(closedOnes.locator('li .big .money')).toHaveText(['+₹1,200.00', '−₹800.00']);
+  await page.getByRole('button', { name: '2 closed below' }).click();
+  await expect(closedOnes.getByRole('heading')).toBeInViewport();
   await expect(page.getByRole('list', { name: 'Trade log, newest first' })).toContainText('LONG signal by the tuned rules, all gates passed.');
   await shot(page, 'paper-both-sets', true);
   // With lakhs in every place, no number of the session result runs into the next one.
@@ -227,6 +240,18 @@ test('D78: with both sets in use, ten open trades and the results say which rule
     expect(await page.locator('.session dd').evaluateAll((all) => all.every((el) => (el as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (el as unknown as { clientWidth: number }).clientWidth)), `${width}`).toBe(true);
   }
   await shot(page, 'paper-both-sets-1440', true);
+  // The owner's drawing: the session result top middle, trades on both sides of it and below, and every other section under them.
+  const box = async (l: ReturnType<typeof page.locator>) => (await l.boundingBox())!;
+  const [session, one, two, last, log] = [await box(page.locator('.around > .first')), await box(page.locator('.trades li').nth(0)), await box(page.locator('.trades li').nth(1)), await box(page.locator('.trades li').nth(9)), await box(page.locator('.columns'))];
+  expect([one.y, two.y].map((y) => Math.abs(y - session.y) < 1)).toEqual([true, true]);
+  expect(one.x + one.width).toBeLessThan(session.x);
+  expect(two.x).toBeGreaterThan(session.x + session.width);
+  expect(last.y).toBeGreaterThan(session.y + session.height);
+  expect(log.y).toBeGreaterThan(last.y + last.height);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await shot(page, 'paper-both-sets-1920');
+  await page.setViewportSize({ width: 820, height: 900 });
+  await shot(page, 'paper-both-sets-820');
   await page.setViewportSize({ width: 360, height: 800 });
   await page.getByRole('navigation').getByRole('link', { name: 'Results' }).click();
   const split = page.locator('section', { has: page.getByRole('heading', { name: 'By strategy values' }) }).last();

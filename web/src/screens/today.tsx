@@ -22,6 +22,12 @@ export function Today({ state }: { state: AppState }) {
   const phone = usePhone();
   const wide = useWide();
   const agents = <Agents state={state} jobs={wide} />;
+  const top = state.open.length + state.closed.length > 0 && (
+    <>
+      {state.open.length > 0 ? <OpenTrades state={state} /> : <Now state={state} />}
+      <ClosedTrades state={state} />
+    </>
+  );
   const none = charts.length + stockCharts.length === 0 && (
     <Card title="Chart">
       <Empty title="No candles yet">{state.replay ? 'Play the sample days to fill the chart.' : 'The chart fills when a watched instrument has prices.'}</Empty>
@@ -32,8 +38,7 @@ export function Today({ state }: { state: AppState }) {
       <div className="today">
         <h1 className="hidden">Today</h1>
         <Numbers state={state} />
-        <Now state={state} />
-        <Session state={state} />
+        {top || <><Now state={state} /><Session state={state} /></>}
         {none}
         <PickedChart charts={[...charts, ...stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} what="Chart to show" memory="tradepilot-chart" />
         <TradeLog state={state} />
@@ -50,9 +55,10 @@ export function Today({ state }: { state: AppState }) {
     <div className="today">
       <h1 className="hidden">Today</h1>
       {!wide && <Numbers state={state} />}
+      {top}
       <div className="columns">
         <div className="column charts">
-          <Now state={state} />
+          {!top && <Now state={state} />}
           {none}
           {first && <ChartCard key={first.symbol} chart={first} now={state.now} tall />}
           {charts.length + stockCharts.length > 1 && (
@@ -63,7 +69,7 @@ export function Today({ state }: { state: AppState }) {
           )}
         </div>
         <div className="column">
-          <Session state={state} />
+          {!top && <Session state={state} />}
           <TradeLog state={state} />
           {!wide && flow}
           <Activity state={state} />
@@ -288,25 +294,90 @@ function PickedChart({ charts, now, what, memory }: { charts: ChartData[]; now: 
 
 /** The one thing to know right now, and the one thing to do. */
 function Now({ state }: { state: AppState }) {
-  const { replay, open } = state;
-  if (open.length === 0) return replay ? <ReplayCard state={state} replay={replay} /> : <Quiet state={state} />;
+  const { replay } = state;
+  return replay ? <ReplayCard state={state} replay={replay} /> : <Quiet state={state} />;
+}
+
+const SORT_MS = 5000;
+
+/** Highest result first. The order is worked out again every 5 seconds and when a trade opens or closes, so boxes do not swap with every price. */
+function useBestFirst(state: AppState): AppState['open'] {
+  const key = `${Math.floor(state.now / SORT_MS)} ${state.open.map((p) => `${p.id}${p.state === 'ENTRY_PENDING'}`).join(' ')}`;
+  const best = (): string[] => {
+    // An order that is not filled yet has no result, so it comes last.
+    const rank = (p: AppState['open'][number]) => (p.state === 'ENTRY_PENDING' ? -Infinity : p.net);
+    return state.open.toSorted((a, b) => (rank(a) === rank(b) ? 0 : rank(b) - rank(a))).map((p) => p.id);
+  };
+  const [was, setWas] = useState(() => ({ key, ids: best() }));
+  const order = was.key === key ? was : { key, ids: best() };
+  if (order !== was) setWas(order);
+  return order.ids.flatMap((id) => state.open.find((p) => p.id === id) ?? []);
+}
+
+/** Every open trade as its own box, around the session result where there is room. Everything else on Today comes below. */
+function OpenTrades({ state }: { state: AppState }) {
+  const open = useBestFirst(state);
+  const filled = open.filter((p) => p.state !== 'ENTRY_PENDING');
+  const sum = (of: (p: AppState['open'][number]) => number) => filled.reduce((n, p) => n + of(p), 0);
+  const { closed } = state;
   return (
-    <Card title={open.length === 1 ? 'In a trade' : `In ${open.length} trades`} note="Net if closed now">
-      <ul className="trades">
-        {open.map((p) => (
-          <li key={p.id} className="open">
-            <div className="big"><strong>{p.symbol}{p.set && <> <span className="tag quiet">{p.set}</span></>}</strong>{p.state === 'ENTRY_PENDING' ? <span>No result yet</span> : <Money paise={p.net} signed />}</div>
-            <div>
-              <span>{p.state === 'ENTRY_PENDING' ? `Order sent to ${p.side === 'BUY' ? 'buy' : 'sell'}` : p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} /></span>
-              <span>{p.state === 'ENTRY_PENDING' ? 'Waiting' : p.state === 'EXITING' ? 'Closing' : 'Open'}</span>
-            </div>
-            <Range p={p} />
-            {p.state !== 'ENTRY_PENDING' && <small>After about <Money paise={p.charges} /> charges.</small>}
-          </li>
-        ))}
-      </ul>
-      {replay && <Playing replay={replay} />}
-    </Card>
+    <section className="live" aria-label="Open trades">
+      <header>
+        <h2>{open.length === 1 ? '1 open trade' : `${open.length} open trades`}</h2>
+        {closed.length > 0 && <button className="link" onClick={() => document.getElementById('closed-trades')?.scrollIntoView({ block: 'start' })}>{closed.length} closed below</button>}
+        {filled.length > 0 && <span className="note">{open.length > 1 && 'Together '}<Money paise={sum((p) => p.net)} signed /> if closed now{open.length > 1 && ', highest first'}</span>}
+      </header>
+      <Around state={state} n={open.length}>
+        {open.map((p) => {
+          const waiting = p.state === 'ENTRY_PENDING';
+          return (
+            <li key={p.id} className={`open ${waiting ? '' : signOf(p.net)}`}>
+              <div><strong>{p.symbol}</strong>{p.set && <span className="tag quiet">{p.set}</span>}</div>
+              <div className="big">{waiting ? <span>No result yet</span> : <Money paise={p.net} signed />}<span className="tag">{waiting ? 'Waiting' : p.state === 'EXITING' ? 'Closing' : 'Open'}</span></div>
+              <small>{waiting ? `Order sent to ${p.side === 'BUY' ? 'buy' : 'sell'}` : p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} /></small>
+              <Range p={p} />
+            </li>
+          );
+        })}
+      </Around>
+      {filled.length > 0 && <small>Results are after about <Money paise={sum((p) => p.charges)} /> of charges{filled.length > 1 && ' in all'}.</small>}
+      {state.replay && <Playing replay={state.replay} />}
+    </section>
+  );
+}
+
+const signOf = (net: number): string => (net > 0 ? 'won' : net < 0 ? 'lost' : '');
+
+/** The session result with the boxes left of it, right of it and below it. */
+function Around({ state, n, children }: { state: AppState; n: number; children: ReactNode }) {
+  return (
+    <div className={`around ${n === 1 ? 'one' : n === 2 ? 'two' : n >= 7 ? 'many' : ''}`}>
+      <Session state={state} />
+      <ul className="trades">{children}</ul>
+    </div>
+  );
+}
+
+/** The closed trades of the day, in the same kind of box, but quiet and marked CLOSED. Below the open ones, or around the session result when none is open. */
+function ClosedTrades({ state }: { state: AppState }) {
+  const { closed, open, replay } = state;
+  if (closed.length === 0) return null;
+  const boxes = closed.toSorted((a, b) => b.net - a.net).map((p) => (
+    <li key={p.id} className={`done ${signOf(p.net)}`}>
+      <div><strong>{p.symbol}</strong>{p.set && <span className="tag quiet">{p.set}</span>}</div>
+      <div className="big"><Money paise={p.net} signed /><span className="tag exit">Closed</span></div>
+      <small>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />, out at <Money paise={p.exit} /></small>
+      <small>{replay ? shortTime(p.closedAt) : istTime(p.closedAt)}, because {EXIT_WORDS[p.why] ?? p.why}</small>
+    </li>
+  ));
+  return (
+    <section className="live" id="closed-trades" aria-label="Closed trades">
+      <header>
+        <h2>{closed.length === 1 ? '1 closed trade' : `${closed.length} closed trades`}</h2>
+        <span className="note">{closed.length > 1 && 'Together '}<Money paise={closed.reduce((n, p) => n + p.net, 0)} signed /> after charges{closed.length > 1 && ', highest first'}</span>
+      </header>
+      {open.length > 0 ? <ul className="trades">{boxes}</ul> : <Around state={state} n={closed.length}>{boxes}</Around>}
+    </section>
   );
 }
 
