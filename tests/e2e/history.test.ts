@@ -120,6 +120,9 @@ test('O16: the 180 days stand under the ten days, and fit every width', async ({
   await expect(box.getByRole('table', { name: 'Month by month' }).getByRole('row')).toHaveCount(7);
   await expect(box.getByRole('table', { name: 'Day by day' }).getByRole('row')).toHaveCount(124);
   await expect(box).toContainText('Newest 200 of 2680');
+  // 47 won of 2,680 in the made-up run; 39 of 88 stock trades and 8 of 20 option trades.
+  await expect(box.getByRole('table', { name: 'How each did' }).getByRole('row', { name: 'Won %' })).toHaveText('Won %1.8%1.8%1.8%');
+  await expect(box.getByRole('table', { name: 'Stocks and index options' }).getByRole('row', { name: 'Won %' })).toHaveText(['Won %44.3%44.3%44.3%', 'Won %40.0%40.0%40.0%']);
   await expect(section(page)).toBeVisible();
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height });
