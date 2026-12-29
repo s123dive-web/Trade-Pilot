@@ -68,7 +68,7 @@ export function Brand() {
 }
 /** The owner's own line, asked for under the logo. */
 export function Credit() {
-  return <small className="credit">Architected by Suresh Dongardive, built with AI</small>;
+  return <small className="credit">Built with AI, architected by Suresh Dongardive</small>;
 }
 
 export function Banner({ tone, title, children, action }: { tone: Tone; title: string; children?: ReactNode; action?: ReactNode }) {
