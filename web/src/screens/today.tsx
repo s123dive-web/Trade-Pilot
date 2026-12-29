@@ -328,12 +328,12 @@ function OpenTrades({ state }: { state: AppState }) {
         {filled.length > 0 && <span className="note">{open.length > 1 && 'Together '}<Money paise={sum((p) => p.net)} signed /> if closed now{open.length > 1 && ', highest first'}</span>}
       </header>
       <Around state={state} n={open.length}>
-        {open.map((p) => {
+        {open.map((p, i) => {
           const waiting = p.state === 'ENTRY_PENDING';
           return (
-            <li key={p.id} className={`open ${waiting ? '' : signOf(p.net)}`}>
-              <div><strong>{p.symbol}</strong>{p.set && <span className="tag quiet">{p.set}</span>}</div>
-              <div className="big">{waiting ? <span>No result yet</span> : <Money paise={p.net} signed />}<span className="tag">{waiting ? 'Waiting' : p.state === 'EXITING' ? 'Closing' : 'Open'}</span></div>
+            <li key={p.id} className={`open ${waiting ? '' : signOf(p.net)}`} style={placeOf(i, open.length)}>
+              <div><strong>{p.symbol}</strong>{p.set && <span className="tag quiet">{p.set}</span>}<span className="tag">{waiting ? 'Waiting' : p.state === 'EXITING' ? 'Closing' : 'Open'}</span></div>
+              <div className="big">{waiting ? <span>No result yet</span> : <Money paise={p.net} signed />}</div>
               <small>{waiting ? `Order sent to ${p.side === 'BUY' ? 'buy' : 'sell'}` : p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} /></small>
               <Range p={p} />
             </li>
@@ -348,24 +348,48 @@ function OpenTrades({ state }: { state: AppState }) {
 
 const signOf = (net: number): string => (net > 0 ? 'won' : net < 0 ? 'lost' : '');
 
-/** The session result with the boxes left of it, right of it and below it. */
+/** How many trades stand beside the session result on a wide screen. The rest fill rows of four under it, each row in the middle. */
+const besideOf = (n: number): number => (n === 1 ? 0 : n < 4 ? 2 : 4);
+
+/** Where a trade stands in the bowl: in eighths of the width on a wide screen, in sixths on a tablet. A phone has one column and ignores this. */
+function placeOf(i: number, n: number): CSSProperties {
+  const middle = (at: number, count: number, perRow: number, row: number): [number, number] => {
+    const line = Math.floor(at / perRow);
+    return [perRow - Math.min(perRow, count - line * perRow) + 1 + (at % perRow) * 2, row + line];
+  };
+  const beside = besideOf(n);
+  const [col, row] = i < beside ? [i % 2 === 0 ? 1 : 7, Math.floor(i / 2) + 1] : middle(i - beside, n - beside, 4, 3);
+  const [tabletCol, tabletRow] = middle(i, n, 3, 2);
+  return { '--col': col, '--row': row, '--rows': i < beside && beside === 2 ? 2 : 1, '--tablet-col': tabletCol, '--tablet-row': tabletRow } as CSSProperties;
+}
+
+/** The fewer trades in the last row, the rounder the bowl can be without cutting into one. */
+const ROUND = ['90px / 110px', '46% / 230px', '30% / 220px', '20% / 190px', '90px / 110px'] as const;
+const roundOf = (count: number, perRow: number): string => ROUND[count === 0 ? 0 : count % perRow === 0 ? 4 : count % perRow]!;
+
+/** The owner's drawing: one curved shape around the session result, with the trades left of it, right of it and below it. */
 function Around({ state, n, children }: { state: AppState; n: number; children: ReactNode }) {
+  const [x, y] = roundOf(n - besideOf(n), 4).split(' / ');
+  const [tabletX, tabletY] = roundOf(n, 3).split(' / ');
   return (
-    <div className={`around ${n === 1 ? 'one' : n === 2 ? 'two' : n >= 7 ? 'many' : ''}`}>
+    <div className="around" style={{ '--x': x, '--y': y, '--tablet-x': tabletX, '--tablet-y': tabletY } as CSSProperties}>
+      <svg className="defs" aria-hidden="true">
+        <linearGradient id="stop-to-target" gradientUnits="userSpaceOnUse" x1="0" x2="200"><stop className="from" /><stop className="mid" offset="0.4" /><stop className="mid" offset="0.6" /><stop className="to" offset="1" /></linearGradient>
+      </svg>
       <Session state={state} />
       <ul className="trades">{children}</ul>
     </div>
   );
 }
 
-/** The closed trades of the day, in the same kind of box, but quiet and marked CLOSED. Below the open ones, or around the session result when none is open. */
+/** The closed trades of the day, in the same style, marked CLOSED. Below the open ones, or around the session result when none is open. */
 function ClosedTrades({ state }: { state: AppState }) {
   const { closed, open, replay } = state;
   if (closed.length === 0) return null;
-  const boxes = closed.toSorted((a, b) => b.net - a.net).map((p) => (
-    <li key={p.id} className={`done ${signOf(p.net)}`}>
-      <div><strong>{p.symbol}</strong>{p.set && <span className="tag quiet">{p.set}</span>}</div>
-      <div className="big"><Money paise={p.net} signed /><span className="tag exit">Closed</span></div>
+  const boxes = closed.toSorted((a, b) => b.net - a.net).map((p, i) => (
+    <li key={p.id} className={`done ${signOf(p.net)}`} style={placeOf(i, closed.length)}>
+      <div><strong>{p.symbol}</strong>{p.set && <span className="tag quiet">{p.set}</span>}<span className="tag exit">Closed</span></div>
+      <div className="big"><Money paise={p.net} signed /></div>
       <small>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />, out at <Money paise={p.exit} /></small>
       <small>{replay ? shortTime(p.closedAt) : istTime(p.closedAt)}, because {EXIT_WORDS[p.why] ?? p.why}</small>
     </li>
@@ -383,10 +407,14 @@ function ClosedTrades({ state }: { state: AppState }) {
 
 /** Where the last price is between the stop and the target. The words carry the same facts as the picture. */
 function Range({ p }: { p: AppState['open'][number] }) {
-  const at = p.last === null ? null : Math.max(0, Math.min(100, ((p.last - p.stop) / (p.target - p.stop)) * 100));
+  // t runs from 0 at the stop to 1 at the target, along the curve M6 32 Q100 -20 194 32.
+  const t = p.last === null ? null : Math.max(0, Math.min(1, (p.last - p.stop) / (p.target - p.stop)));
   return (
     <div className="range">
-      <div className="track" aria-hidden="true">{at !== null && <i style={{ left: `${at}%` }} />}</div>
+      <svg viewBox="0 0 200 38" aria-hidden="true">
+        <path d="M6 32Q100-20 194 32" />
+        {t !== null && <circle cx={6 + 188 * t} cy={32 - 104 * t * (1 - t)} r="5" />}
+      </svg>
       <div className="ends"><span>Stop<Money paise={p.stop} /></span><span>Now{p.last === null ? <b>no price yet</b> : <Money paise={p.last} />}</span><span>Target<Money paise={p.target} /></span></div>
     </div>
   );
