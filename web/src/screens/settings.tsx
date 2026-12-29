@@ -41,6 +41,7 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
             <div className="basics">
               <ModeCard mode={mode} />
               <Watchlist value={data.watchlist} onSaved={set} />
+              <ProfitCheckCard value={data.profitCheck} onSaved={set} />
               <PaperTestsCard value={data.tests} onSaved={set} />
               <AiCard value={data.ai} onSaved={set} />
             </div>
@@ -71,7 +72,7 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
   );
 }
 
-const PARTS = [['set-mode', 'Mode'], ['set-watchlist', 'Watchlist'], ['set-limits', 'Limits'], ['set-strategy', 'Strategy'], ['set-tests', 'Tests'], ['set-ai', 'AI'], ['live-switch', 'Real money']] as const;
+const PARTS = [['set-mode', 'Mode'], ['set-watchlist', 'Watchlist'], ['set-limits', 'Limits'], ['set-strategy', 'Strategy'], ['set-profit', 'Profit check'], ['set-tests', 'Tests'], ['set-ai', 'AI'], ['live-switch', 'Real money']] as const;
 /** The page is long on a phone, so every part is one tap away. Wide screens show the parts side by side. */
 function Jump() {
   return (
@@ -384,6 +385,26 @@ function StrategyChoice({ now, sets, onSaved }: { now: Settings; sets: StrategyS
       {problem && <Banner tone="warn" title="The values did not change">{problem}</Banner>}
       {!sets.tuned && <Banner tone="info" title="The tuned values cannot be used">config/strategy-tuned.json is missing or has a wrong value. The default values still work.</Banner>}
     </div>
+  );
+}
+
+/** O15. One tap saves it. */
+function ProfitCheckCard({ value, onSaved }: { value: Settings['profitCheck']; onSaved: Saved }) {
+  const s = useSave('profitCheck', onSaved, value, () => undefined);
+  return (
+    <Card title="Hourly profit check" note="Stocks only. Unproven" id="set-profit">
+      <label className="tick">
+        <input type="checkbox" checked={value.enabled} disabled={s.busy} onChange={(e) => void s.save({ enabled: e.target.checked })} />
+        Close a few stock trades early when their profit gets weak
+      </label>
+      <div className="save">
+        <span role="status">{s.note ?? (value.enabled ? 'On' : 'Off')}</span>
+        {s.undo && <button className="plain-button" onClick={s.undo}>Undo</button>}
+      </div>
+      {s.errors['enabled'] && <span className="problem">{s.errors['enabled']}</span>}
+      <p className="caption">Each hour from 10:00 to 15:00. A trade is closed only with a good profit and two signs of weakness, and never more than a third of the open stock trades at once (one is always allowed).</p>
+      <p className="caption">Counts for trades opened from now on, in PAPER and LIVE. Open trades keep the rule they started with. LIVE counts only PAPER stock trades made with this switch as it is now.</p>
+    </Card>
   );
 }
 

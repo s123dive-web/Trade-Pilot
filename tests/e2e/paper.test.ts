@@ -146,7 +146,7 @@ test('Charts: every watched name has a chart, a trade comes first, and the mouse
   await expect(cards).toHaveCount(23);
   await expect(page.locator('.wall h2')).toHaveText(['Indices 3', 'Stocks 20']);
   // Far charts wait until they are near the screen, and the list of names leads to each of them.
-  expect(await page.locator('.grid canvas').count()).toBeGreaterThan(0);
+  await expect(page.locator('.grid canvas').first()).toBeVisible();
   await expect(cards.nth(21).locator('canvas')).toHaveCount(0);
   await page.getByRole('list', { name: 'Go to a chart' }).getByRole('button', { name: /^MADEUP19/ }).click();
   await expect(page.getByRole('img', { name: '15-minute candles of MADEUP19' })).toBeInViewport();
@@ -188,7 +188,7 @@ test('D83: whatever the number of trades, none is cut by the curve and the page 
   await patchState(page, (s) => ({
     ...s,
     open: Array.from({ length: open }, (_, n) => ({ id: `made-up-${n}`, symbol: n === 0 ? 'BANKNIFTY26DEC63200CE' : `MADEUP${n}`, direction: 'LONG' as const, side: 'BUY' as const, state: 'OPEN' as const, qty: 1378, entry: 1_220_700, stop: 1_210_000, target: 1_250_000, last: 1_230_000, gross: 0, charges: 9000, net: 1_200_000 - n * 300_000, set: 'default', openedAt: s.now })),
-    closed: Array.from({ length: closed }, (_, n) => ({ id: `closed-${n}`, symbol: `MADEUP${n}`, direction: 'LONG' as const, side: 'BUY' as const, qty: 10, entry: 10_000, exit: 11_000, why: 'TARGET', net: 90_000 - n * 50_000, set: null, openedAt: s.now, closedAt: s.now })),
+    closed: Array.from({ length: closed }, (_, n) => ({ id: `closed-${n}`, symbol: `MADEUP${n}`, direction: 'LONG' as const, side: 'BUY' as const, qty: 10, entry: 10_000, exit: 11_000, why: 'TARGET', note: null, net: 90_000 - n * 50_000, set: null, openedAt: s.now, closedAt: s.now })),
   }));
   await logIn(page, url);
   for (const [o, c] of [[1, 0], [2, 3], [3, 0], [4, 0], [5, 12], [7, 0], [8, 0], [11, 5], [0, 1], [0, 6]] as const) {

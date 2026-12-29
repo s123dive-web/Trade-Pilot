@@ -15,7 +15,7 @@ export interface AgentStatus {
 
 /** UNRESOLVED: LIVE only. The broker closed it on an earlier day and the price is not known here, so it has no result. */
 export type PositionState = 'ENTRY_PENDING' | 'OPEN' | 'EXITING' | 'CLOSED' | 'NOT_FILLED' | 'UNRESOLVED';
-export type ExitReason = 'STOP' | 'TARGET' | 'OPPOSITE_SIGNAL' | 'VWAP' | 'TIME' | 'DAILY_LOSS' | 'LOSS_LIMIT' | 'KILL' | 'NO_STOP_ORDER' | 'OUTSIDE';
+export type ExitReason = 'STOP' | 'TARGET' | 'OPPOSITE_SIGNAL' | 'VWAP' | 'PROFIT_CHECK' | 'TIME' | 'DAILY_LOSS' | 'LOSS_LIMIT' | 'KILL' | 'NO_STOP_ORDER' | 'OUTSIDE';
 
 export interface Position {
   id: string;
@@ -39,6 +39,10 @@ export interface Position {
   rules?: string;
   /** The PAPER test it was opened under, for as long as it lives (O13). Missing: none. */
   test?: string;
+  /** O15: the hourly profit check looks at it, for as long as it lives. Missing: it does not. */
+  profitCheck?: true;
+  /** What the hourly profit check saw when it closed this trade. */
+  exitNote?: string;
   createdAt: number;
   openedAt: number | null;
   closedAt: number | null;
@@ -162,6 +166,8 @@ export interface EngineConfig {
   charges: ChargesFile;
   /** O13. The engine looks at them in PAPER only (S11). */
   tests?: PaperTests;
+  /** O15: whether trades opened now get the hourly profit check. Never in REPLAY. */
+  profitCheck?: boolean;
   /** D78: two sets of rules side by side, in this order. PAPER only. Left out: `signal` and `limits` are the only set. */
   sets?: RuleSet[];
 }

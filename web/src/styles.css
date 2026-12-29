@@ -441,6 +441,7 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
 .each li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 .each li:first-child { border-top: 0; padding-top: 0; }
 .each small:last-child { text-align: right; }
+.each .wide small { grid-column: 1 / -1; }
 
 /* Narrow phones, and a closed foldable: the name and the kill switch share one line. */
 @media (max-width: 429px) {

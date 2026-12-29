@@ -2,19 +2,20 @@
 import { isIP } from 'node:net';
 import { ClaudeClient, type AiClient } from '../ai/client.ts';
 import { DAILY_CEILING, Explainer, summaryKey, type DaySummary } from '../ai/explainer.ts';
-import { missingCharges } from '../core/costs.ts';
+import { computeCharges, grossPnl, missingCharges, type ExecutedOrder } from '../core/costs.ts';
 import { toPaise } from '../core/money.ts';
 import { LIVE_PHRASE, liveChecks, MIN_PAPER_SESSIONS, MIN_PAPER_TRADES, phraseHolds, rulesOf, type LiveCheck, type PaperRecord } from '../core/live-gate.ts';
 import { lossFloor } from '../core/gates.ts';
 import { dayText } from '../core/reasons.ts';
 import { ema } from '../core/indicators.ts';
 import { scan, waitingFor } from '../core/signals.ts';
-import { changes, LIMITS, listChanges, LIVE_LIMITS, SIGNAL, TESTS } from '../core/setting-names.ts';
+import { changes, LIMITS, listChanges, LIVE_LIMITS, PROFIT_CHECK, SIGNAL, TESTS } from '../core/setting-names.ts';
 import { howSure } from '../core/how-sure.ts';
 import { limitsInRupees, type LimitsInRupees } from '../core/limits-in-rupees.ts';
 import { splits, summarise, type SplitTrade } from '../core/results.ts';
-import { stopPct, targetPct } from '../core/sizing.ts';
-import { CANDLE_MS, dayStatus, dayWords, SESSION_CLOSE, isSessionOpen, istDate, istMsOfDay, istTime, shortTime, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
+import { leftAlonePrice } from '../core/left-alone.ts';
+import { opposite, stopPct, targetPct } from '../core/sizing.ts';
+import { CANDLE_MS, DAY, dayStatus, dayWords, SESSION_CLOSE, isSessionOpen, istDate, istMsOfDay, istTime, shortTime, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
 import type { Candle, Instrument, Limits, Mode, SignalConfig } from '../core/types.ts';
 import { setForNow } from '../core/strategy-day.ts';
 import { KiteApi, KiteError } from '../brokers/kite/api.ts';
@@ -67,6 +68,10 @@ const closedTrade = (p: Position): SplitTrade => ({
   underlying: p.underlying, kind: p.instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK', reason: p.exitReason!, test: p.test,
 });
 
+const noteOf = (p: Position): string | null => (p.exitReason === 'PROFIT_CHECK' ? (p.exitNote ?? null) : null);
+/** Enough candles before a trade for every average: the same 14 days the price feed reads. */
+const WARM_UP_MS = 14 * DAY;
+
 /** What the owner changed, with the old and the new value. The server's address is not written down. */
 function changedText(before: Settings, after: Settings): string {
   const parts = [
@@ -75,6 +80,7 @@ function changedText(before: Settings, after: Settings): string {
     ...changes(LIVE_LIMITS, before.live, after.live).map((t) => `LIVE: ${t}`),
     ...changes(SIGNAL, before.signal, after.signal),
     ...changes(TESTS, before.tests, after.tests).map((t) => `PAPER test: ${t}`),
+    ...changes(PROFIT_CHECK, before.profitCheck, after.profitCheck),
     ...changes([['enabled', 'AI'], ['model', 'AI model']], before.ai, after.ai),
     ...(before.server.static_ip === after.server.static_ip ? [] : ['Static IP address']),
   ];
@@ -141,6 +147,7 @@ export class Runtime {
   /** The last line per watched name. State goes out up to 4 times a second, and candles change every 15 minutes. */
   /** The 15-minute check now being reported in Activity. */
   private check: { closed: number; names: Set<string>; quiet: string[]; short: string[] } | null = null;
+  private readonly alone = new Map<string, number>();
   private readonly lines = new Map<string, { candles: Candle[]; settings: Settings['signal']; line: Watching }>();
   private clock: NodeJS.Timeout | undefined;
   /** D62: when a step last failed, and which faults are in the log already. */
@@ -284,7 +291,7 @@ export class Runtime {
         circuit: async (i: Instrument) => (await this.feed?.circuit(i)) ?? null,
       },
       cfg: (): EngineConfig => ({
-        signal: this.signalConfig(mode === 'LIVE' ? this.saved : this.settings), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges,
+        signal: this.signalConfig(mode === 'LIVE' ? this.saved : this.settings), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges, profitCheck: this.saved.profitCheck.enabled,
         ...(mode === 'PAPER' ? { tests: this.saved.tests, execution: this.paperExecution, sets: this.sideBySide() } : {}),
       }),
       onChange: this.changed, onJournal: (row: JournalRow) => this.onJournal(row), onError: (where: string, err: unknown) => {
@@ -516,7 +523,9 @@ export class Runtime {
     const closed = this.db.positions('PAPER').filter((p) => p.state === 'CLOSED');
     const same = closed.filter((p) => {
       const kind = p.instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK';
-      return p.test === undefined && p.rules === rules && p.stopPct === stopPct(limits, kind) && p.targetPct === targetPct(limits, kind);
+      return p.test === undefined && p.rules === rules && p.stopPct === stopPct(limits, kind) && p.targetPct === targetPct(limits, kind)
+        // Options never get the check, so its switch says nothing about them.
+        && (kind === 'OPTION' || (p.profitCheck === true) === this.saved.profitCheck.enabled);
     });
     const { sessions, trades, net } = summarise(same.map(closedTrade));
     return { sessions, trades, net, others: closed.length - same.length, switching: this.saved.strategy.switchDaily, both: this.saved.strategy.both === true, testing: testIsOn(this.saved.tests), seen: this.db.getKv(PAPER_SEEN_KEY) === this.liveRules() };
@@ -524,7 +533,7 @@ export class Runtime {
   /** Everything LIVE would trade by, as one text. */
   private liveRules(): string {
     const { stop_loss_pct_options: a, target_pct_options: b, stop_loss_pct_stocks: c, target_pct_stocks: d } = this.settings.live;
-    return `${rulesOf(this.signalConfig(this.saved))} options=${a}/${b} stocks=${c}/${d}`;
+    return `${rulesOf(this.signalConfig(this.saved))} options=${a}/${b} stocks=${c}/${d}${this.saved.profitCheck.enabled ? ' profit-check' : ''}`;
   }
 
   /** O7, worked out from the server's own data every time. */
@@ -829,7 +838,7 @@ export class Runtime {
       closed: closed
         .map((p) => ({
           id: p.id, symbol: p.instrument.symbol, direction: p.direction, side: p.side, qty: p.filledQty, entry: p.entryPaise, exit: p.exitPaise!,
-          why: p.exitReason!, net: p.net!, set: set(p), openedAt: p.openedAt!, closedAt: p.closedAt!,
+          why: p.exitReason!, note: noteOf(p), net: p.net!, set: set(p), openedAt: p.openedAt!, closedAt: p.closedAt!,
         }))
         .reverse(),
       feed: this.db.events(this.mode, FEED_SIZE).map(({ id, ts, agent, text }) => ({ id, ts, agent, text })),
@@ -948,8 +957,21 @@ export class Runtime {
   private resultsOf(mode: Mode): ModeResults {
     const closed = this.closedPositions(mode).sort((a, b) => a.closedAt! - b.closedAt!);
     const trades = closed.map((p) => ({ ...closedTrade(p), ...(mode === 'PAPER' ? { set: this.setOf(p) } : {}) }));
-    const list = closed.map((p, i) => ({ ts: trades[i]!.closedAt, symbol: p.instrument.symbol, reason: trades[i]!.reason, net: trades[i]!.net }));
+    const list = closed.map((p, i) => ({ ts: trades[i]!.closedAt, symbol: p.instrument.symbol, reason: trades[i]!.reason, net: trades[i]!.net, note: noteOf(p), booked: p.exitReason === 'PROFIT_CHECK' ? { leftAlone: this.leftAlone(p) } : null }));
     return { ...summarise(trades), splits: splits(trades), list };
+  }
+  /** O15 item 8. In paise after charges, or null while it is not known. */
+  private leftAlone(p: Position): number | null {
+    // A closed trade never changes, and neither do its candles.
+    const known = this.alone.get(p.id);
+    if (known !== undefined) return known;
+    const candles = this.db.candles(p.underlying).filter((c) => c.ts > p.createdAt - WARM_UP_MS && istDate(c.ts) <= p.day);
+    const price = leftAlonePrice({ ...p, closedAt: p.closedAt! }, candles);
+    if (price === null) return null;
+    const executed: ExecutedOrder[] = [{ side: p.side, qty: p.filledQty, pricePaise: p.entryPaise }, { side: opposite(p.side), qty: p.filledQty, pricePaise: price }];
+    const net = grossPnl(executed) - computeCharges(executed, 'STOCK', p.instrument.exchange, this.charges).total;
+    this.alone.set(p.id, net);
+    return net;
   }
   private closedPositions(mode: Mode): Position[] {
     return this.db.positions(mode).filter((p) => p.state === 'CLOSED');

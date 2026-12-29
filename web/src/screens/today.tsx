@@ -130,7 +130,7 @@ function TradeLog({ state }: { state: AppState }) {
   const rows = [
     ...open.flatMap((p) => (p.openedAt === null ? [] : [{ key: `${p.id} in`, ts: p.openedAt, exit: false, symbol: p.symbol, right: <span className="tag quiet">OPEN</span>, text: <>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />. {why(p)}</> }])),
     ...closed.flatMap((p) => [
-      { key: `${p.id} out`, ts: p.closedAt, exit: true, symbol: p.symbol, right: <Money paise={p.net} signed />, text: <>Out at <Money paise={p.exit} /> because {EXIT_WORDS[p.why] ?? p.why}. Net of charges.</> },
+      { key: `${p.id} out`, ts: p.closedAt, exit: true, symbol: p.symbol, right: <Money paise={p.net} signed />, text: <>Out at <Money paise={p.exit} /> because {EXIT_WORDS[p.why] ?? p.why}{p.note && `: ${p.note}`}. Net of charges.</> },
       { key: `${p.id} in`, ts: p.openedAt, exit: false, symbol: p.symbol, right: null, text: <>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />. {why(p)}</> },
     ]),
   ].sort((a, b) => b.ts - a.ts);
@@ -391,7 +391,7 @@ function ClosedTrades({ state }: { state: AppState }) {
       <div><strong>{p.symbol}</strong>{p.set && <span className="tag quiet">{p.set}</span>}<span className="tag exit">Closed</span></div>
       <div className="big"><Money paise={p.net} signed /></div>
       <small>{p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} />, out at <Money paise={p.exit} /></small>
-      <small>{replay ? shortTime(p.closedAt) : istTime(p.closedAt)}, because {EXIT_WORDS[p.why] ?? p.why}</small>
+      <small>{replay ? shortTime(p.closedAt) : istTime(p.closedAt)}, because {EXIT_WORDS[p.why] ?? p.why}{p.note && `: ${p.note}`}</small>
     </li>
   ));
   return (

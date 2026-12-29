@@ -21,6 +21,8 @@ export interface Settings {
   strategy: { switchDaily: boolean; both?: boolean };
   /** O13. Missing in settings saved before 29 Dec 2026, which means both off. */
   tests: PaperTests;
+  /** O15. Missing in settings saved before it existed, which means on. */
+  profitCheck: { enabled: boolean };
   ai: { enabled: boolean; model: string };
   server: { static_ip: string };
 }
@@ -88,6 +90,8 @@ export interface ClosedPosition {
   entry: number;
   exit: number;
   why: string;
+  /** What the hourly profit check saw, or null (O15). */
+  note: string | null;
   net: number;
   set: string | null;
   openedAt: number;
@@ -166,7 +170,7 @@ export interface AiInfo {
 export type ModeResults = Results & {
   splits: Splits;
   /** Every closed trade in closing order, one for each point of the curve. */
-  list: { ts: number; symbol: string; reason: string; net: number }[];
+  list: { ts: number; symbol: string; reason: string; net: number; note: string | null; booked: { leftAlone: number | null } | null }[];
 };
 /** O12. Never for REPLAY. */
 export interface Sure {

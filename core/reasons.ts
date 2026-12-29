@@ -21,6 +21,7 @@ export const EXIT_WORDS: Record<string, string> = {
   TARGET: 'the target was reached',
   OPPOSITE_SIGNAL: 'an opposite signal fired',
   VWAP: 'a 15-minute candle closed on the other side of VWAP (PAPER test)',
+  PROFIT_CHECK: 'profit was booked by the hourly check',
   TIME: 'it was 15:10, when every position is closed',
   DAILY_LOSS: 'the daily loss limit was reached',
   LOSS_LIMIT: 'the weekly or total loss limit was reached',
@@ -35,8 +36,8 @@ export function takenText(o: { signal: string; side: 'BUY' | 'SELL'; qty: number
 export function skippedText(signal: string, code: string, detail: string): string {
   return `${signal} Skipped at ${code}: ${detail}.`;
 }
-export function exitedText(o: { symbol: string; qty: number; exit: number; reason: string; gross: number; charges: number; net: number }): string {
-  return `Closed ${o.qty} ${o.symbol} at ${formatRupees(o.exit)} because ${EXIT_WORDS[o.reason] ?? o.reason}. Net ${formatRupees(o.net)} after ${formatRupees(o.charges)} charges (gross ${formatRupees(o.gross)}).`;
+export function exitedText(o: { symbol: string; qty: number; exit: number; reason: string; note?: string | undefined; gross: number; charges: number; net: number }): string {
+  return `Closed ${o.qty} ${o.symbol} at ${formatRupees(o.exit)} because ${EXIT_WORDS[o.reason] ?? o.reason}${o.note ? `: ${o.note}` : ''}. Net ${formatRupees(o.net)} after ${formatRupees(o.charges)} charges (gross ${formatRupees(o.gross)}).`;
 }
 
 /** The day in plain code. Shown when AI is off, and always kept. */

@@ -38,6 +38,8 @@ export const TESTS: [keyof PaperTests, string][] = [
   ['vwap_exit_on', 'VWAP exit for stocks'],
 ];
 
+export const PROFIT_CHECK: [string, string][] = [['enabled', 'Hourly profit check']];
+
 type Values = Record<string, unknown>;
 const show = (v: unknown): string => (v === null || v === undefined || v === '' ? 'empty' : typeof v === 'boolean' ? (v ? 'on' : 'off') : typeof v === 'number' ? v.toLocaleString('en-IN') : String(v));
 

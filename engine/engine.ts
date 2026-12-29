@@ -6,10 +6,11 @@ import { lossFloor, runGates, type GateInput } from '../core/gates.ts';
 import { rulesOf } from '../core/live-gate.ts';
 import { formatRupees, toPaise } from '../core/money.ts';
 import { inPause, leavesVwap, markFor, pauseText } from '../core/paper-tests.ts';
+import { dueHour, inWords, isWeak, oldEnough, profitIsEnough, WAIT_MS, weakestFew, weakness } from '../core/profit-check.ts';
 import { exitedText, signalText, skippedText, takenText } from '../core/reasons.ts';
 import { scan, type ScanRow } from '../core/signals.ts';
 import { entrySide, exitLevels, opposite, sizePosition, stopPct, targetPct, usableLevels } from '../core/sizing.ts';
-import { candleClose, istDate, istTime, isSquareOffTime, weekStart } from '../core/time.ts';
+import { CANDLE_MS, candleClose, istDate, istTime, isSquareOffTime, weekStart } from '../core/time.ts';
 import type { Candle, Direction, Mode, PaperTests, Quote, TradeKind } from '../core/types.ts';
 import { isTerminal, type Broker } from '../brokers/types.ts';
 import { Executor, isOpenOrder, limitThrough } from './executor.ts';
@@ -87,6 +88,8 @@ export class Engine {
   /** Latest mark price per instrument, for open P&L. */
   private readonly marks = new Map<string, number>();
   private readonly check = { next: 0, lastOk: null as number | null, count: 0, diffs: [] as Mismatch[], timer: -Infinity, since: 0 };
+  /** O15: the candles of the last check of each watched name. */
+  private readonly latest = new Map<string, Candle[]>();
   /** Instruments with a tick job in the queue, and whether a timer or nudge job is. LIVE only: a slow broker must not build up a pile of jobs. */
   private readonly ticking = new Set<string>();
   private readonly pending = { timer: false, nudge: false };
@@ -156,6 +159,7 @@ export class Engine {
         async () => (isSquareOffTime(this.d.now(), this.d.cfg().signal.square_off) ? this.flatten('TIME') : undefined),
         () => this.advanceAll(this.live()),
         () => this.checkLosses(),
+        () => this.bookProfits(),
         async () => (due ? this.reconcile() : undefined),
       ]);
     });
@@ -175,6 +179,7 @@ export class Engine {
   /** candles: completed candles, oldest first. Only the last one can raise a signal. */
   onCandles(watch: Watch, candles: Candle[]): Promise<void> {
     return this.run('candles', async () => {
+      this.latest.set(watch.underlying, candles);
       // A fault in one set must not keep the other from its check (D48).
       await all(this.sets().map((set) => () => this.check15(watch, candles, set)));
     });
@@ -284,6 +289,47 @@ export class Engine {
     }
   }
 
+  // ---- hourly profit check (O15) ----
+
+  /** Once for each full hour, as soon as every trade it looks at has its candle and a fresh price. */
+  private async bookProfits(): Promise<void> {
+    const now = this.d.now();
+    const hour = this.mode === 'REPLAY' ? null : dueHour(now);
+    const key = `profit-check:${this.mode}`;
+    if (hour === null || this.kill().on || (this.d.store.getKv<number>(key) ?? 0) >= hour) return;
+    const { gates, charges } = this.d.cfg();
+    const open = this.live().filter((p) => p.profitCheck && p.state === 'OPEN' && p.day === istDate(now));
+    const seen = open.filter((p) => oldEnough(p.openedAt, hour)).map((p) => {
+      const candles = this.latest.get(p.underlying);
+      const q = this.d.market.quote(p.instrument.id);
+      return {
+        p, candles: candles?.at(-1)?.ts === hour - CANDLE_MS ? candles : null,
+        // What closing would really pay: the bid for shares held, the ask for shares sold.
+        price: q && now - q.ts < gates.max_tick_age_seconds * 1000 ? (p.side === 'BUY' ? q.bid : q.ask) : null,
+      };
+    });
+    if (seen.length === 0) return;
+    const unknown = seen.filter((x) => !x.candles || !x.price);
+    if (unknown.length > 0 && now < hour + WAIT_MS) return;
+    // Written first, so a crash can never close a second third.
+    this.d.store.setKv(key, hour);
+    const weak = seen.flatMap(({ p, candles, price }) => {
+      if (!candles || !price || !profitIsEnough(p, price, pnlOf(p, fillsOf(this.d.store.ordersFor(p.id)), price, charges).net)) return [];
+      const w = weakness({ ...p, openedAt: p.openedAt! }, candles);
+      return isWeak(w) ? [{ p, ...w }] : [];
+    });
+    const chosen = weakestFew(weak, open.length);
+    const names = (list: { p: Position }[]) => list.map((x) => x.p.instrument.symbol).join(', ');
+    const kept = weak.filter((x) => !chosen.includes(x));
+    this.say('RISK', 'ok', [
+      `Hourly profit check at ${istTime(hour)}: ${seen.length} trade${seen.length === 1 ? '' : 's'} looked at, ${chosen.length === 0 ? 'none' : chosen.length} closed`,
+      ...chosen.map((x) => `${x.p.instrument.symbol}: ${inWords(x.signs)}`),
+      ...(kept.length > 0 ? [`Also weak, but only a third may close at once: ${names(kept)}`] : []),
+      ...(unknown.length > 0 ? [`Left alone, because a candle or a fresh price was missing: ${names(unknown)}`] : []),
+    ].join('. '));
+    await all(chosen.map((x) => () => this.advance(this.executor.requestExit({ ...x.p, exitNote: inWords(x.signs) }, 'PROFIT_CHECK'))));
+  }
+
   // ---- pipeline ----
 
   private async decide(watch: Watch, direction: Direction, row: ScanRow, set: RuleSet | null): Promise<void> {
@@ -362,7 +408,7 @@ export class Engine {
     const p: Position = {
       id: randomUUID(), mode: this.mode, day, instrument, underlying: watch.underlying, direction, side, state: 'ENTRY_PENDING',
       plannedQty: qty, filledQty: 0, exitedQty: 0, entryPaise: price!, exitPaise: null, stopPaise: levels!.stop, targetPaise: levels!.target,
-      stopPct: slPct, targetPct: tgPct, rules: rulesOf(s), ...(mark ? { test: mark } : {}), createdAt: now, openedAt: null, closedAt: null, exitReason: null, gross: null, charges: null, net: null,
+      stopPct: slPct, targetPct: tgPct, rules: rulesOf(s), ...(mark ? { test: mark } : {}), ...(this.mode !== 'REPLAY' && kind === 'STOCK' && this.d.cfg().profitCheck ? { profitCheck: true as const } : {}), createdAt: now, openedAt: null, closedAt: null, exitReason: null, gross: null, charges: null, net: null,
     };
     this.marks.set(instrument.id, quote!.ltp);
     this.journal({
@@ -402,7 +448,7 @@ export class Engine {
         return this.journal({
           kind: 'EXITED', underlying: p.underlying, symbol: s, signal: p.direction, code: p.exitReason, qty: p.filledQty, entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise,
           exit: p.exitPaise, gross, charges, net, positionId: p.id,
-          reason: exitedText({ symbol: s, qty: p.filledQty, exit: p.exitPaise!, reason: p.exitReason!, gross, charges, net }),
+          reason: exitedText({ symbol: s, qty: p.filledQty, exit: p.exitPaise!, reason: p.exitReason!, note: p.exitReason === 'PROFIT_CHECK' ? p.exitNote : undefined, gross, charges, net }),
         });
       }
     }
