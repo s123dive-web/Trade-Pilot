@@ -6,6 +6,7 @@ import { splits, summarise, type SplitTrade } from '../core/results.ts';
 import type { Candle } from '../core/types.ts';
 import { playHistory, type HistoryOutcome, type PastPrices } from '../engine/history-run.ts';
 import type { EngineConfig, Position, RuleSet, Watch } from '../engine/types.ts';
+import { loadStockCandles } from './config.ts';
 import type { HistoryResult, HistoryRun, HistoryRunId, HistoryTrade, HistoryUsed } from './api-types.ts';
 import { marketDays, windowDays } from './history-save.ts';
 import { HistoryStore, type Step } from './history-store.ts';
@@ -41,7 +42,7 @@ function pricesOf(store: HistoryStore, used: HistoryUsed, from?: string): { pric
     const expiry = store.nearest(name, day);
     return expiry ? store.options(name, expiry) : [];
   });
-  return { prices: { days: windowDays(store, from), known: marketDays(store, '15minute'), watches, minutes: read('minute'), quarters: read('15minute'), options }, unknown };
+  return { prices: { days: windowDays(store, from), known: marketDays(store, '15minute'), watches, minutes: read('minute'), quarters: read('15minute'), stockCandles: loadStockCandles(), options }, unknown };
 }
 
 function runOf(id: HistoryRunId, sets: RuleSet[], days: string[], out: HistoryOutcome): HistoryRun {

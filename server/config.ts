@@ -31,6 +31,11 @@ export const loadCharges = (): ChargesFile => readJson('config/charges.json') as
 
 /** O16: what the replay of past days assumes, and the option expiries of days before the app kept them itself. */
 export const loadHalfSpread = (): { stocks: number; options: number } => (readJson('config/history.json') as { half_spread_pct: { stocks: number; options: number } }).half_spread_pct;
+/** D88: the candles a whole day of a stock had. For some months of 2026 trading in stocks stopped before the usual close. */
+export function loadStockCandles(): (day: string) => number {
+  const { from, to, candles, usual } = (readJson('config/history.json') as { stock_day: { from: string; to: string; candles: number; usual: number } }).stock_day;
+  return (day) => (day >= from && day <= to ? candles : usual);
+}
 export const loadPastExpiries = (): Record<string, Record<string, string>> => (readJson('config/past-expiries.json') as { nearest: Record<string, Record<string, string>> }).nearest;
 
 export function checkHolidays(raw: unknown): HolidayFile {
