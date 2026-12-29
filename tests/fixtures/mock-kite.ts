@@ -86,6 +86,10 @@ export async function mockKite() {
     candles: new Map<number, Candle[]>(),
     /** Set to answer every historical request with this trouble. */
     trouble: null as null | { status: number; error_type: string },
+    /** A historical request for this token is answered this many milliseconds late. */
+    slow: new Map<number, number>(),
+    /** When each historical request came and when it was answered, on the real clock. */
+    historyLog: [] as { token: number; asked: number; answered: number }[],
     /** Where Zerodha sends the browser after login. */
     redirect: '',
     acceptSockets: true,
@@ -248,9 +252,15 @@ export async function mockKite() {
       const history = /^\/instruments\/historical\/(\d+)\/15minute$/.exec(url.pathname);
       if (history) {
         if (state.trouble) return no(res, state.trouble.status, state.trouble.error_type, 'Made-up trouble');
-        const candles = (state.candles.get(Number(history[1])) ?? []).filter((c) => c.ts <= state.now());
+        const [token, asked] = [Number(history[1]), Date.now()];
+        const candles = (state.candles.get(token) ?? []).filter((c) => c.ts <= state.now());
         const shown = state.editCandles(candles);
-        return send(res, 200, { status: 'success', data: { candles: shown.map((c) => [`${istDate(c.ts)}T${istTime(c.ts)}:00+0530`, c.open / 100, c.high / 100, c.low / 100, c.close / 100, c.volume]) } });
+        const answer = () => {
+          state.historyLog.push({ token, asked, answered: Date.now() });
+          send(res, 200, { status: 'success', data: { candles: shown.map((c) => [`${istDate(c.ts)}T${istTime(c.ts)}:00+0530`, c.open / 100, c.high / 100, c.low / 100, c.close / 100, c.volume]) } });
+        };
+        const wait = state.slow.get(token) ?? 0;
+        return wait > 0 ? void setTimeout(answer, wait) : answer();
       }
       if (url.pathname === '/quote') {
         if (state.quoteTrouble) return no(res, state.quoteTrouble.status, state.quoteTrouble.error_type, 'Made-up trouble');

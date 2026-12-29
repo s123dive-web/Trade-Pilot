@@ -310,56 +310,65 @@ export class PriceFeed implements MarketData {
     const candlesToday = Math.min(PER_DAY, Math.floor((istMsOfDay(at) - SESSION_OPEN * MINUTE) / CANDLE_MS));
     const boundary = fromIst(istDate(at), '09:15') + candlesToday * CANDLE_MS;
     const last = boundary - CANDLE_MS;
+    // D84: every read that is due starts now, and each is dealt with when its own answer comes. The Kite client spaces
+    // the requests. A slow answer for one name then costs that name its time, not the names behind it.
+    const reads: Promise<void>[] = [];
 
     if (candlesToday > 0) {
       for (const w of this.watches) {
-        const now = this.d.now();
-        const key = this.doneKey(w.underlying);
-        const done = (this.d.store.getKv<number>(key) ?? 0) >= last;
+        const done = (this.d.store.getKv<number>(this.doneKey(w.underlying)) ?? 0) >= last;
         // After a restart the candle may be done already, but the chart still needs its candles.
-        if ((done && this.candles.has(w.instrument.id)) || now < boundary + FIRST_TRY_MS || now < (this.nextTry.get(w.underlying) ?? 0)) continue;
-        const { candles, missing: gap } = await this.load(w.instrument, token);
-        // Only a candle that may raise a signal needs the second read. A chart does not.
-        const late = this.d.now() > boundary + GIVE_UP_MS;
-        const doubt = gap || done ? null : (this.clockTrouble() ?? this.unsettled(w.underlying, candles));
-        const missing = gap ?? (late ? null : doubt);
-        if (missing && !late) {
-          this.nextTry.set(w.underlying, this.d.now() + RETRY_MS);
-          continue;
-        }
-        if (!missing) this.candles.set(w.instrument.id, candles);
-        else this.nextTry.set(w.underlying, this.d.now() + CHART_RETRY_MS);
-        if (done) continue;
-        this.firstRead.delete(w.underlying);
-        // Written before the engine runs, so a crash can never act on the same candle twice.
-        this.d.store.setKv(key, last);
-        if (late && this.startedAt > boundary) {
-          // The app or the login came after this candle closed. That is normal, not a fault.
-          this.d.say(`${w.underlying}: ready. The first candle to count is the one that closes next`);
-        } else if (late) {
-          const why = missing ? `The ${istTime(last)} candle did not arrive in time (${missing})` : `The ${istTime(last)} candle was not certain in time${doubt ? ` (${doubt})` : ''}`;
-          this.stopped.set(w.underlying, `${w.underlying}: ${why}. No signal was taken from it`);
-          this.d.say(this.stopped.get(w.underlying)!);
-        } else {
-          this.stopped.delete(w.underlying);
-          this.noticeChange(w.underlying, candles);
-          this.d.onCandles(w, candles);
-        }
-        this.d.onChange();
+        if ((done && this.candles.has(w.instrument.id)) || at < boundary + FIRST_TRY_MS || at < (this.nextTry.get(w.underlying) ?? 0)) continue;
+        reads.push(this.load(w.instrument, token).then(({ candles, missing }) => this.onRead(w, done, boundary, candles, missing)));
       }
     }
     // Contracts in a trade get a chart too, but never raise signals.
     for (const i of this.d.held()) {
       if (this.watches.some((w) => w.instrument.id === i.id)) continue;
-      if ((this.candles.get(i.id)?.at(-1)?.ts ?? 0) >= last || this.d.now() < (this.nextTry.get(i.id) ?? boundary + FIRST_TRY_MS)) continue;
-      this.nextTry.set(i.id, this.d.now() + CHART_RETRY_MS);
-      const raw = await this.raw(i, token).catch(() => null);
-      if (!raw) continue;
-      const day = istDate(this.d.now());
-      // A thinly traded contract can have gaps. That is fine for a picture, not for a signal.
-      this.candles.set(i.id, raw.map(([t, o, h, l, c, v]) => ({ ts: Date.parse(t), open: toPaise(o), high: toPaise(h), low: toPaise(l), close: toPaise(c), volume: v })).filter((c) => istDate(c.ts) === day));
-      this.d.onChange();
+      if ((this.candles.get(i.id)?.at(-1)?.ts ?? 0) >= last || at < (this.nextTry.get(i.id) ?? boundary + FIRST_TRY_MS)) continue;
+      this.nextTry.set(i.id, at + CHART_RETRY_MS);
+      reads.push(this.raw(i, token).then((raw) => {
+        const day = istDate(this.d.now());
+        // A thinly traded contract can have gaps. That is fine for a picture, not for a signal.
+        this.candles.set(i.id, raw.map(([t, o, h, l, c, v]) => ({ ts: Date.parse(t), open: toPaise(o), high: toPaise(h), low: toPaise(l), close: toPaise(c), volume: v })).filter((c) => istDate(c.ts) === day));
+        this.d.onChange();
+      }, () => undefined));
     }
+    // All of them are waited for, so the next round never asks for a name whose answer is still on its way.
+    const failed = (await Promise.allSettled(reads)).find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
+
+  /** What one read of the candle that just closed leads to. Nothing in here waits, so two answers never mix. */
+  private onRead(w: Watch, done: boolean, boundary: number, candles: Candle[], gap: string | null): void {
+    const last = boundary - CANDLE_MS;
+    // Only a candle that may raise a signal needs the second read. A chart does not.
+    const late = this.d.now() > boundary + GIVE_UP_MS;
+    const doubt = gap || done ? null : (this.clockTrouble() ?? this.unsettled(w.underlying, candles));
+    const missing = gap ?? (late ? null : doubt);
+    if (missing && !late) {
+      this.nextTry.set(w.underlying, this.d.now() + RETRY_MS);
+      return;
+    }
+    if (!missing) this.candles.set(w.instrument.id, candles);
+    else this.nextTry.set(w.underlying, this.d.now() + CHART_RETRY_MS);
+    if (done) return;
+    this.firstRead.delete(w.underlying);
+    // Written before the engine runs, so a crash can never act on the same candle twice.
+    this.d.store.setKv(this.doneKey(w.underlying), last);
+    if (late && this.startedAt > boundary) {
+      // The app or the login came after this candle closed. That is normal, not a fault.
+      this.d.say(`${w.underlying}: ready. The first candle to count is the one that closes next`);
+    } else if (late) {
+      const why = missing ? `The ${istTime(last)} candle did not arrive in time (${missing})` : `The ${istTime(last)} candle was not certain in time${doubt ? ` (${doubt})` : ''}`;
+      this.stopped.set(w.underlying, `${w.underlying}: ${why}. No signal was taken from it`);
+      this.d.say(this.stopped.get(w.underlying)!);
+    } else {
+      this.stopped.delete(w.underlying);
+      this.noticeChange(w.underlying, candles);
+      this.d.onCandles(w, candles);
+    }
+    this.d.onChange();
   }
 
   /** null when this read says exactly what the one before it said. */
