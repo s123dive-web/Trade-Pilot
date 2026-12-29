@@ -45,7 +45,7 @@ describe('PAPER on live prices', () => {
     const figures = p.rt.results().paper;
     expect(figures).toMatchObject({ trades: 1, sessions: 1 });
     // One line for each point of the curve, with what was traded.
-    expect(figures.list).toEqual([{ ts: figures.curve[0]!.ts, symbol: 'MADEUP', reason: 'TIME', net: figures.net }]);
+    expect(figures.list).toEqual([{ ts: figures.curve[0]!.ts, symbol: 'MADEUP', reason: 'TIME', net: figures.net, note: null, booked: null }]);
     // The proof: only logins and reads.
     expect(p.kite.writes()).toEqual([]);
     expect(new Set(p.kite.requests.map((r) => `${r.method} ${r.path.replace(/\d+/, 'N')}`))).toEqual(

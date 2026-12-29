@@ -18,7 +18,7 @@ export function closedPosition(n: number, day: string, over: Partial<Position> =
   const at = fromIst(day, '11:00') + n;
   return {
     id: `made-up-${over.mode ?? 'PAPER'}-${n}`, mode: 'PAPER', day, instrument: STOCK, underlying: 'MADEUP', direction: 'LONG', side: 'BUY', state: 'CLOSED', plannedQty: 1, filledQty: 1, exitedQty: 1, entryPaise: 1000, exitPaise: 1000,
-    stopPaise: 990, targetPaise: 1010, stopPct: LIVE_LIMITS.stop_loss_pct_stocks, targetPct: LIVE_LIMITS.target_pct_stocks, rules: rulesOf(strategy.signal), createdAt: at, openedAt: at, closedAt: at + 1000, exitReason: 'TIME', gross: 200, charges: 100, net: 100, ...over,
+    stopPaise: 990, targetPaise: 1010, stopPct: LIVE_LIMITS.stop_loss_pct_stocks, targetPct: LIVE_LIMITS.target_pct_stocks, rules: rulesOf(strategy.signal), profitCheck: true, createdAt: at, openedAt: at, closedAt: at + 1000, exitReason: 'TIME', gross: 200, charges: 100, net: 100, ...over,
   };
 }
 /** Made-up PAPER history: `trades` closed trades spread over `sessions` days in November. */

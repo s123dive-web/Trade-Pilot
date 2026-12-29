@@ -119,6 +119,7 @@ function Figures({ view, r }: { view: View; r: ModeResults & { sure?: Sure } }) 
             <small>A rough guide: it treats every trade as alike.</small>
           </Card>
         )}
+        <BookedCard r={r} label={label} />
         <TradeList r={r} label={label} />
       </div>
       <div className="column3">
@@ -151,14 +152,36 @@ function TradeList({ r, label }: { r: ModeResults; label: string }) {
     <Card title="Trade by trade" note={label}>
       <ol className="each scroll" tabIndex={0} aria-label="Trade by trade, newest first">
         {r.list.map((t, i) => (
-          <li key={i}>
+          <li key={i} className={t.booked ? 'wide' : undefined}>
             <strong>{t.symbol}</strong>
             <Money paise={t.net} signed />
-            <small>{shortTime(t.ts)}, {EXIT_WORDS[t.reason] ?? t.reason}</small>
+            <small>{shortTime(t.ts)}, {EXIT_WORDS[t.reason] ?? t.reason}{t.note && `: ${t.note}`}</small>
+            {t.booked && <small>If left alone: {t.booked.leftAlone === null ? 'not known yet' : <>about <Money paise={t.booked.leftAlone} signed /></>}</small>}
             <small>Total <span className="num">{formatRupees(r.curve[i]!.net, 0)}</span></small>
           </li>
         )).reverse()}
       </ol>
+    </Card>
+  );
+}
+
+/** O15: what the hourly profit check did, next to what the same trades would have made without it. */
+function BookedCard({ r, label }: { r: ModeResults; label: string }) {
+  const booked = r.list.filter((t) => t.booked);
+  if (booked.length === 0) return null;
+  const known = booked.filter((t) => t.booked!.leftAlone !== null);
+  const sum = (pick: (t: (typeof booked)[number]) => number) => known.reduce((n, t) => n + pick(t), 0);
+  return (
+    <Card title="Hourly profit check" note={label}>
+      <p>It closed {count(booked.length, 'trade')} early.</p>
+      {known.length > 0 && (
+        <dl className="facts">
+          <div><dt>Closed early, they made</dt><dd><Money paise={sum((t) => t.net)} signed /></dd></div>
+          <div><dt>Left alone, about</dt><dd><Money paise={sum((t) => t.booked!.leftAlone!)} signed /></dd></div>
+        </dl>
+      )}
+      {known.length < booked.length && <p className="caption">{count(booked.length - known.length, 'trade')} not in this comparison: the day is not over, or a candle is missing.</p>}
+      <small>Worked out from 15-minute candles, so close but not exact. A few trades are too few to judge it by.</small>
     </Card>
   );
 }

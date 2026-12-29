@@ -128,7 +128,7 @@ Tolerances: paise, counts, yes/no and `break_even_shown` exactly. `break_even_pc
 - Cap: `qty ≤ floor(capital × max_position_pct / 100 / entry_price)`, rounded down to a multiple of `lot_size`
 - `capital` here is the owner's capital setting, less what was lost since it was set, never more than the setting (D10). REPLAY always uses the setting.
 - If `qty` is 0, skip the trade with reason "size below one lot".
-- Exits: stop-loss at `stop_loss_pct` from entry, target at `target_pct` from entry, opposite signal on the same underlying, or time exit (O4-G8). Whichever comes first.
+- Exits: stop-loss at `stop_loss_pct` from entry, target at `target_pct` from entry, opposite signal on the same underlying, or time exit (O4-G8). Whichever comes first. A stock trade can also be closed early by the hourly profit check (O15).
 
 | Setting | PAPER default | LIVE |
 |---|---|---|
@@ -177,7 +177,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - L1 Env flag `LIVE_TRADING_ENABLED=true` (default false).
 - L2 `config/charges.json` filled and `verified_on` within the last 90 days.
 - L3 All LIVE settings in O3 entered by the owner.
-- L4 PAPER made money after charges over at least 10 trading sessions and 30 closed trades, counting only trades made with the entry rules, stop-loss and target that LIVE would use now (D56) and none made under a PAPER test, no PAPER test is on (O13), one set of strategy values is in use (D59, D78), and the owner has had the PAPER results on the screen (net P&L, win rate, largest loss, longest losing run).
+- L4 PAPER made money after charges over at least 10 trading sessions and 30 closed trades, counting only trades made with the entry rules, stop-loss and target that LIVE would use now (D56) and none made under a PAPER test, stock trades only when made with the hourly profit check switched as it is now (O15), no PAPER test is on (O13), one set of strategy values is in use (D59, D78), and the owner has had the PAPER results on the screen (net P&L, win rate, largest loss, longest losing run).
 - L5 A static-IP self-check passed today: the server's outbound IP equals the IP the owner recorded in settings. Choose how the server learns its outbound IP in P4 and log the choice in `docs/DECISIONS.md`.
 - L6 Today's Kite login is done.
 - L7 The owner typed the phrase `TRADE REAL MONEY` on the live switch screen today. LIVE drops back to PAPER at 06:00 IST every day.
@@ -194,9 +194,9 @@ A signal that fails any gate is skipped and logged with the gate ID.
 1. **Today**: mode badge (REPLAY / PAPER / LIVE) and kill switch always visible; four numbers (balance, trades, wins, losses); the seven agents with current status; live flow strip (scan → check → size → execute → log); under it how many signals came, how many were blocked, the journal rows and the last trade; chart of the instrument in trade with entry, stop and target lines and Buy, Sell and Exit tags, then a chart of every watched index, then one watched stock picked from a list (on a phone one chart at a time, picked from a list of all), each with the two averages of O2; trade log with every entry and exit and its reason; session result (start, now, change, share of the daily loss limit used); activity feed that names the agent. The result of the day is the largest number on the page. On a day with trades the session result is on top and every open trade is a box beside and below it, then every closed trade in its own part, highest result first; every other section comes under them (D81). On wide screens every chart is on the left, with column widths of 33%, 40% and 27% (D75).
    **Charts** (D80): next to Today in the menu, a chart of every watched name and of every contract in a trade, all at once, trades first, with a list of names that leads to each chart. The charts on Today are not affected.
 2. **Journal**: every decision, taken or skipped, filter by day and instrument, reason in plain words, CSV export. One time line for each day with its result; the numbers and the gates of each row are on the page, and a list says which checks stopped how many signals (D79).
-3. **Results**: every mode on one page with nothing to open (D76), the mode that is on first; net P&L curve, win rate, largest loss, longest losing run, charges paid, split by PAPER and LIVE, and within each by instrument, by stock or option, and by how the trade ended; every closed trade with its own result. PAPER and LIVE also say how far the result can be told apart from luck (O12), and PAPER is split by test once a test was used (O13) and by strategy values once the tuned set was used (D78).
+3. **Results**: every mode on one page with nothing to open (D76), the mode that is on first; net P&L curve, win rate, largest loss, longest losing run, charges paid, split by PAPER and LIVE, and within each by instrument, by stock or option, and by how the trade ended; every closed trade with its own result. PAPER and LIVE also say how far the result can be told apart from luck (O12), and PAPER is split by test once a test was used (O13) and by strategy values once the tuned set was used (D78). Once the hourly profit check closed a trade, a card compares it with leaving the trade alone (O15).
 4. **Connect**: the next step on top and the way to live prices under it as four stops (D79); "Log in to Zerodha" button, session status with expiry time, static IP check, charges file status, holidays file status.
-5. **Settings**: watchlist, limits (O3) with what they mean in rupees (O11), strategy values (O2) with one button each for the default set, the tuned set (D55) tuned followed by default (D59) and both side by side (D78), PAPER tests (O13), AI on/off, live switch (O7). Every value is on the page without opening anything, virtual money first and real money in a part of its own (D79).
+5. **Settings**: watchlist, limits (O3) with what they mean in rupees (O11), strategy values (O2) with one button each for the default set, the tuned set (D55) tuned followed by default (D59) and both side by side (D78), the hourly profit check (O15), PAPER tests (O13), AI on/off, live switch (O7). Every value is on the page without opening anything, virtual money first and real money in a part of its own (D79).
 
 Rules: one main action per screen; every state designed (loading, empty, error, market closed, needs login, kill switch on, data stale); errors say what happened and what to do next; no dark pattern, no confetti, no sound; numbers never jump without a visible cause in the feed; colour is never the only signal (use text or icon with red/green); one visual system (D72: near-black, gold as the one accent, profit green, loss red).
 
@@ -258,6 +258,18 @@ A new gate, checked after G10, for stock trades in PAPER and LIVE. For options a
 4. A limit that is missing, zero or could not be read fails the gate with "the circuit limits of X are not known" (N6).
 5. Gate name: "Room before the circuit limit". The reason says the price, the limit and the room.
 6. Add to `docs/OWNER_CHECKLIST.md`, first PAPER day: compare one stock's limits in Activity with the Kite app.
+
+## O15. Hourly profit check
+Closes a few stock trades that are in profit and getting weak, whatever their target is. Asked for by the owner on 29 Dec 2026. Unproven (D85).
+1. It runs once for each full hour from 10:00 to 15:00 IST, as soon as every trade it looks at has its finished 15-minute candle and a fresh price, and after 2 minutes at the latest. An app that comes back more than 5 minutes after the hour leaves that check out. The hour is stored before anything is closed.
+2. It looks at open PAPER and LIVE stock trades that carry the mark `profitCheck` and opened at least 15 minutes before the hour. Never at options, and never in REPLAY. Nothing is closed while the kill switch is on.
+3. Step 1, enough profit. At the price closing would pay now (bid for a LONG, ask for a SHORT), the move is at least two thirds of the stop-loss percentage, and the trade is above zero after charges. So the check never picks a losing trade.
+4. Step 2, weak. At least two of these four are true, read from finished candles: a third or more of the best profit since the entry is given back; the last close is worse than the close one hour earlier on the same day; the last close is on the wrong side of the EMA of 9 closes; it is on the wrong side of VWAP. A sign that cannot be worked out does not count.
+5. Step 3, only a few. At most a third of the open marked trades, rounded down, but one is always allowed. Most signs first, then the largest share given back.
+6. A trade without its candle or without a price as fresh as G9 asks is left alone (N6), and Activity says so. Activity gets one line for each check: how many were looked at, how many closed and why.
+7. Exit reason `PROFIT_CHECK`, in words "profit was booked by the hourly check" with the signs seen. The exit order is the one an opposite signal uses (D7), so in a fast market the price can still move before it fills. Stop-loss, target, opposite signal and 15:10 stay as they are. The check never moves a stop-loss or a target and never opens a trade.
+8. Results compares each closed trade with leaving it alone, worked out from the saved 15-minute candles: where the stop-loss, the target, an opposite signal or 15:10 would have ended it. With stop-loss and target in one candle the stop-loss counts. Unknown stays "not known yet".
+9. Settings has one switch, `profitCheck.enabled`, on by default. A trade gets its mark when it opens and keeps it, so the switch never changes an open trade.
 
 </objectives>
 
@@ -391,6 +403,7 @@ The owner asked on 28 Dec 2026 for P8 to P12 in one go, without the stops (D64).
 | O13 items 1 to 7 and 9 | P10 | pause cases; refusal tests; L4 tests |
 | O13 item 8 | P11 | VWAP exit cases |
 | O14 | P12 | circuit cases on the mock |
+| O15 | after P12 | `tests/unit/profit-check.test.ts`, `tests/e2e/profit-check.test.ts` |
 | S11 | P10, P11 | REPLAY and LIVE unchanged with a test on |
 | N8 items 1 to 8 | P8 to P12 | named in each phase report |
 

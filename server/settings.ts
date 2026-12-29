@@ -23,7 +23,7 @@ const LOOSER_WHEN_HIGHER = LIVE_KEYS.filter((k) => !k.startsWith('stop_loss') &&
 export function defaultSettings(s: StrategyFile): Settings {
   const { square_off: _fixed, ...signal } = s.signal;
   const live = Object.fromEntries(LIVE_KEYS.map((k) => [k, k.startsWith('stop_loss') || k.startsWith('target') ? s.paper_limits[k] : null])) as Settings['live'];
-  return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, strategy: { switchDaily: false }, tests: { ...s.paper_tests }, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
+  return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, strategy: { switchDaily: false }, tests: { ...s.paper_tests }, profitCheck: { enabled: true }, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
 }
 
 export function loadSettings(db: Db, s: StrategyFile): Settings {
@@ -189,6 +189,9 @@ export function saveSection(db: Db, strategy: StrategyFile, section: string, val
       break;
     case 'tests':
       errors = checkTests(known, current.tests);
+      break;
+    case 'profitCheck':
+      if (typeof known['enabled'] !== 'boolean') errors['enabled'] = 'Choose on or off';
       break;
     case 'ai':
       if (typeof known['enabled'] !== 'boolean') errors['enabled'] = 'Choose on or off';

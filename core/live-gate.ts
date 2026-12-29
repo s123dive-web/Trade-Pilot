@@ -24,7 +24,7 @@ export interface PaperRecord {
   trades: number;
   /** After charges, in paise. */
   net: number;
-  /** Closed PAPER trades made with other rules, or under a PAPER test. */
+  /** Closed PAPER trades made with other rules, with the hourly profit check set the other way, or under a PAPER test. */
   others: number;
   /** The daily switch between two sets is on (D59). It is for PAPER only. */
   switching: boolean;
@@ -69,7 +69,7 @@ export function liveChecks(i: LiveGateInput): LiveCheck[] {
     { id: 'L3', name: 'All LIVE limits entered', pass: empty === 0, detail: empty === 0 ? 'You entered every limit.' : `${empty} of ${Object.keys(i.limits).length} are empty. Fill in LIVE limits above.` },
     {
       id: 'L4', name: `PAPER made money with these rules: ${MIN_PAPER_SESSIONS} days, ${MIN_PAPER_TRADES} closed trades, results seen`, pass: !switching && !both && !testing && enough && net > 0 && seen,
-      detail: both ? 'The default and the tuned rules trade side by side, which is for PAPER only. Pick one set above first.' : switching ? 'The app switches between the tuned and the default values each day, which is for PAPER only. Pick one set above first.' : testing ? 'A PAPER test is on. Turn it off in Settings first.' : `${sessions} days with a closed trade, ${trades} closed trades, net ${formatRupees(net)} after charges.${paperNext}${others > 0 ? ` Not counted: ${others} closed with other entry rules, stop-loss or target than LIVE would use, or in a PAPER test.` : ''}`,
+      detail: both ? 'The default and the tuned rules trade side by side, which is for PAPER only. Pick one set above first.' : switching ? 'The app switches between the tuned and the default values each day, which is for PAPER only. Pick one set above first.' : testing ? 'A PAPER test is on. Turn it off in Settings first.' : `${sessions} days with a closed trade, ${trades} closed trades, net ${formatRupees(net)} after charges.${paperNext}${others > 0 ? ` Not counted: ${others} closed with other entry rules, stop-loss or target than LIVE would use, with the hourly profit check set the other way, or in a PAPER test.` : ''}`,
     },
     {
       id: 'L5', name: 'Server address is your static IP', pass: recorded !== '' && checkedToday && check.ip === recorded,

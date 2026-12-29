@@ -131,7 +131,7 @@ export class HandMarket implements MarketData {
 }
 
 /** An engine on a hand-driven clock and market. Uses PaperBroker unless given another broker. */
-export function paperRig(o: { broker?: Broker; db?: Db; at?: string; limits?: Partial<EngineConfig['limits']>; status?: EngineDeps['status']; tests?: Partial<PaperTests>; sets?: RuleSet[] } = {}) {
+export function paperRig(o: { broker?: Broker; db?: Db; at?: string; limits?: Partial<EngineConfig['limits']>; status?: EngineDeps['status']; tests?: Partial<PaperTests>; sets?: RuleSet[]; profitCheck?: boolean } = {}) {
   const db = o.db ?? new Db(':memory:');
   let t = fromIst('2026-12-22', o.at ?? '13:45');
   const now = () => t;
@@ -143,7 +143,7 @@ export function paperRig(o: { broker?: Broker; db?: Db; at?: string; limits?: Pa
   const tests: PaperTests = { ...strategy.paper_tests, ...o.tests };
   const engine = new Engine({
     mode: 'PAPER', store: db, broker, ...(sim ? { simTick: (id: string, q: Quote) => sim.onTick(id, q) } : {}), market, now,
-    sleep: async (ms) => { t += ms; }, cfg: () => ({ ...engineCfg(o.limits), tests, ...(o.sets ? { sets: o.sets } : {}) }),
+    sleep: async (ms) => { t += ms; }, cfg: () => ({ ...engineCfg(o.limits), tests, ...(o.sets ? { sets: o.sets } : {}), profitCheck: o.profitCheck ?? false }),
     status: o.status ?? (() => ({ sessionValid: true, dayStatus: { kind: 'TRADING' } })), onError: (w, e) => errors.push(`${w}: ${(e as Error).message}`),
   });
   return {
