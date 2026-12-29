@@ -92,6 +92,14 @@ describe('O16: a past day through the PAPER engine', () => {
     expect(r.positions).toEqual([]);
     expect(r.notChecked).toEqual([{ underlying: STOCK.underlying, day: DAY }]);
   });
+  it('D88: a day on which stocks stopped at 15:15 still warms up the indicators, a day with a hole does not', async () => {
+    const short = (day: string) => quarters.filter((c) => dayOf(c) === day && (day === DAY || istTime(c.ts) < '15:15'));
+    const signals = async (o: Partial<PastPrices>) => (await play(set({ quarters: (_id, day) => short(day), ...o }))).positions.length;
+    expect(await signals({})).toBe(0);
+    expect(await signals({ stockCandles: (day) => (day < DAY ? 24 : 25) })).toBe(1);
+    const hole = (_id: string, day: string) => quarters.filter((c) => dayOf(c) === day && (day === DAY || istTime(c.ts) !== '12:00'));
+    expect(await signals({ quarters: hole, stockCandles: (day) => (day < DAY ? 24 : 25) })).toBe(0);
+  });
   it('never looks ahead: changing what comes after a trade closed changes nothing about it', async () => {
     const before = { '13:46': IN, '13:50': [150_000, 153_000, 149_900, 150_000] } as Record<string, [number, number, number, number]>;
     const [a, b] = [await play(set({}, before)), await play(set({}, { ...before, '13:51': [1000, 900_000, 1000, 1000] }))];

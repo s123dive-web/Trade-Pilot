@@ -21,6 +21,8 @@ export interface PastPrices {
   watches: Watch[];
   minutes(id: string, day: string): Candle[] | null;
   quarters(id: string, day: string): Candle[] | null;
+  /** How many 15-minute candles a whole day of a stock had, when the exchange stopped trading in stocks earlier (D88). */
+  stockCandles?(day: string): number;
   /** The options that could be bought that day. Empty when Zerodha has none any more. */
   options(day: string): Instrument[];
 }
@@ -118,7 +120,8 @@ export async function playHistory({ prices, cfg, halfSpreadPct }: HistoryOptions
     const earlier = prices.known.filter((d) => d < day).slice(-cfg.signal.warmup_trading_days).reverse();
     for (const d of earlier) {
       const past = prices.quarters(w.instrument.id, d);
-      if (!past || past.length !== CANDLES_A_DAY) break;
+      const whole = (w.kind === 'STOCK' ? prices.stockCandles?.(d) : undefined) ?? CANDLES_A_DAY;
+      if (!past || past.length !== whole || past.at(-1)!.ts !== fromIst(d, '09:15') + (whole - 1) * CANDLE_MS) break;
       list.unshift(...past);
     }
     return list;

@@ -1,5 +1,7 @@
 {
   "_what": "What 'Paper on historical data' (O16) has to assume, because past bid and ask prices are not sold by anyone we use. Percent of the price, on each side of the last price.",
   "source": "Measured on this app's own PAPER signals of 28 and 29 Dec 2026: the whole gap was 0.02% on average over 33 stock signals and 0.33% over 4 option signals. Both are rounded up here, to 0.04% and 0.4% for the whole gap.",
-  "half_spread_pct": { "stocks": 0.02, "options": 0.2 }
+  "half_spread_pct": { "stocks": 0.02, "options": 0.2 },
+  "_stock_day": "From 3 Aug to 4 Dec 2026 normal trading in F&O stocks ended at 15:15 for the closing auction (all 20 watched stocks have prices to 15:14 only). Since 7 Dec 2026 it ends at 15:30 again: https://zerodha.com/z-connect/updates/changes-to-closing-auction-session-cas-from-december-7-2026, read 2026-12-29.",
+  "stock_day": { "from": "2026-08-03", "to": "2026-12-04", "candles": 24, "usual": 25 }
 }
