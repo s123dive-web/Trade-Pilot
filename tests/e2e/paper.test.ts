@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { niftyCandles, paperServer } from '../fixtures/paper.ts';
 import { rulesOf } from '../../core/live-gate.ts';
 import { closedPosition } from '../fixtures/live.ts';
-import { logIn, patchState, shot } from './helpers.ts';
+import { logIn, noSideScroll, patchState, shot } from './helpers.ts';
 
 let p: Awaited<ReturnType<typeof paperServer>>;
 let url: string;
@@ -125,6 +125,59 @@ test('the owner picks which watched stock to see, and the choice is remembered',
   p.rt.changeSetting('watchlist', { indices: ['NIFTY'], stocks: ['MADEUP'] });
   await expect(titles).toHaveText(['NIFTY', 'MADEUP'], { timeout: 10_000 });
   await expect(page.getByLabel('Stock to show')).toHaveCount(0);
+});
+
+test('Charts: every watched name has a chart, a trade comes first, and the mouse wheel moves the page', async ({ page }) => {
+  test.setTimeout(60_000);
+  const stocks = Array.from({ length: 20 }, (_, n) => `MADEUP${n + 1}`);
+  p.kite.state.candles.set(601, niftyCandles(0.0984));
+  p.rt.changeSetting('watchlist', { indices: ['NIFTY', 'BANKNIFTY', 'SENSEX'], stocks: [] });
+  await p.rt.switchMode('PAPER');
+  await p.zerodhaLogin();
+  // The mock server knows few stocks, so the page gets copies of an index chart under made-up names. The last one has no candles.
+  await patchState(page, (s) => {
+    const like = s.charts?.find((c) => c.symbol === 'NIFTY');
+    return like ? { ...s, stockCharts: stocks.map((symbol, n) => ({ ...like, symbol, candles: n === 19 ? [] : like.candles.slice(0, like.candles.length - n % 3) })) } : s;
+  });
+  await logIn(page, url);
+  await expect(page.locator('.chart')).toHaveCount(1);
+  await page.getByRole('navigation').getByRole('link', { name: 'Charts' }).click();
+  const cards = page.locator('.grid .card');
+  await expect(cards).toHaveCount(23);
+  await expect(page.locator('.wall h2')).toHaveText(['Indices 3', 'Stocks 20']);
+  // Far charts wait until they are near the screen, and the list of names leads to each of them.
+  expect(await page.locator('.grid canvas').count()).toBeGreaterThan(0);
+  await expect(cards.nth(21).locator('canvas')).toHaveCount(0);
+  await page.getByRole('list', { name: 'Go to a chart' }).getByRole('button', { name: /^MADEUP19/ }).click();
+  await expect(page.getByRole('img', { name: '15-minute candles of MADEUP19' })).toBeInViewport();
+  await expect(cards.last()).toContainText('No candles yet');
+
+  p.setTime('13:45');
+  p.advance(34_000);
+  await expect(page.locator('.wall h2').first()).toHaveText('Trades and indices 4', { timeout: 20_000 });
+  await expect(cards.first()).toContainText('NIFTY26D2924000CE');
+  await expect(cards.first()).toContainText('in a trade');
+  for (const [width, height, columns] of [[320, 640, 1], [360, 800, 1], [820, 900, 2], [1440, 900, 3], [1920, 1080, 4]] as const) {
+    await page.setViewportSize({ width, height });
+    await noSideScroll(page);
+    expect(await page.locator('.grid').last().evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { gridTemplateColumns: string } }).getComputedStyle(el).gridTemplateColumns.split(' ').length), `${width}`).toBe(columns);
+    await page.evaluate('scrollTo(0, 0)');
+    if (width !== 320) await shot(page, `charts-${width}`);
+  }
+  // Every chart once, for the picture of the whole page.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate('scrollTo(0, 0)');
+  await cards.first().hover();
+  await page.mouse.wheel(0, 500);
+  await expect.poll(() => page.evaluate<number>('scrollY')).toBeGreaterThan(300);
+  for (let n = 0; n < 24; n += 3) await cards.nth(n).scrollIntoViewIfNeeded();
+  await expect(page.locator('.grid .chart canvas').first()).toBeVisible();
+  await shot(page, 'charts-all-1440', true);
+  // Today keeps its own charts, with its own picker.
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
+  await expect(page.locator('.chart')).toHaveCount(1);
+  await expect(page.getByLabel('Chart to show')).toBeVisible();
 });
 
 test('a login that was not started here ends with a way back', async ({ page }) => {

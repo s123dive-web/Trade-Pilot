@@ -302,6 +302,26 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
 .out { justify-self: start; padding-inline: 0; }
 .stopped { display: grid; gap: 4px; }
 
+/* Charts: every chart at once, and one tap from its name to its chart. */
+.wall, .wall > section { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.wall { gap: 20px; }
+.wall > header { display: grid; gap: 6px; }
+.wall > section > h2 { font: 700 20px/1.25 'Sora Variable', 'Inter Variable', sans-serif; letter-spacing: -0.02em; text-transform: none; }
+/* On a phone two rows to swipe, so the first chart is on the first screen. Elsewhere all names at once. */
+.names { display: grid; gap: 6px; grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: 168px; overflow-x: auto; padding: 3px; margin: -3px; }
+@media (min-width: 700px) { .names { grid-template: none / repeat(auto-fill, minmax(172px, 1fr)); grid-auto-flow: row; overflow: visible; } }
+.names button { width: 100%; height: 100%; justify-content: space-between; padding: 6px 10px; font-size: 13px; gap: 0 8px; flex-wrap: wrap; background: var(--card); text-align: left; }
+.names .num { font-size: 12px; }
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); }
+.grid .card { align-content: start; }
+.grid .card > header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; }
+.grid h3 { font-size: 16px; color: var(--text); margin: 0; }
+.grid header > .num { font-weight: 700; }
+.grid header > :nth-child(even) { justify-self: end; text-align: right; }
+.grid header .caption { font-size: 12px; }
+.grid .caption .money { font-size: 12px; }
+.grid .chart { height: 230px; }
+
 /* Settings: a control panel. The name of a value on the left, the value on the right. */
 .jump { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-inline: -12px; padding: 3px 12px; }
 .jump button { flex: none; font-size: 14px; border-radius: 22px; }
@@ -407,7 +427,7 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
   .jump { margin-inline: 0; padding-inline: 0; }
   .scroll { max-height: 360px; }
   .card > button, .card > .button { max-width: 420px; }
-  main > :not(.today, .results, .book, .connect, .settings) { width: 100%; max-width: 760px; margin-inline: auto; }
+  main > :not(.today, .wall, .results, .book, .connect, .settings) { width: 100%; max-width: 760px; margin-inline: auto; }
   .tiles { grid-template-columns: 2fr 1fr 1fr 1fr; align-items: end; }
   .tiles div:first-child { grid-column: auto; }
   .tiles div:first-child dd { font-size: 32px; }

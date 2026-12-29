@@ -247,7 +247,7 @@ function Agents({ state: { agents }, jobs }: { state: AppState; jobs: boolean })
   );
 }
 
-function NoCandles({ now }: { now: number }) {
+export function NoCandles({ now }: { now: number }) {
   return <Empty title="No candles yet">{istMsOfDay(now) < (SESSION_OPEN + 15) * MINUTE ? 'The first candle of the day closes at 09:30.' : 'Candles show here as soon as they load.'}</Empty>;
 }
 

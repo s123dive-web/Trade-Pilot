@@ -16,7 +16,18 @@ const TARGET = '#53c556';
 const FAST = '#4aa3df';
 const SLOW = '#d8d4ca';
 
-export function CandleChart({ data, small }: { data: ChartData; small: boolean }) {
+/** What the lines and the candles mean. A page with many charts says it once. */
+export function ChartLegend({ averages }: { averages: ChartData['averages'] }) {
+  return (
+    <small className="legend">
+      {averages && <><span className="fast">Fast average ({averages.fast.n})</span><span className="slow">Slow average ({averages.slow.n})</span></>}
+      <span>Filled candles closed lower</span>
+    </small>
+  );
+}
+
+/** inList: one of many on a page. The mouse wheel then scrolls the page, not the chart, and the page has the legend. */
+export function CandleChart({ data, small, inList = false }: { data: ChartData; small: boolean; inList?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const made = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'>; fast: ISeriesApi<'Line'>; slow: ISeriesApi<'Line'>; tags: ChartTags; lines: IPriceLine[] } | null>(null);
 
@@ -29,7 +40,8 @@ export function CandleChart({ data, small }: { data: ChartData; small: boolean }
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.14, bottom: 0.14 } },
       timeScale: { borderVisible: false, timeVisible: true, rightOffsetPixels: 48, tickMarkFormatter: (t: Time, kind: number) => (kind <= 2 ? shortTime(Number(t) * 1000).split(',')[0]! : istTime(Number(t) * 1000)) },
       localization: { locale: 'en-IN', timeFormatter: (t: Time) => `${shortTime(Number(t) * 1000)} IST` },
-      handleScroll: { vertTouchDrag: false },
+      handleScroll: { vertTouchDrag: false, mouseWheel: !inList },
+      handleScale: { mouseWheel: !inList },
     });
     // Hollow up candles and filled down candles, so the two differ without colour.
     const series = chart.addSeries(CandlestickSeries, { upColor: CARD, downColor: RED, borderUpColor: GOLD, borderDownColor: RED, wickUpColor: GOLD, wickDownColor: RED });
@@ -44,7 +56,7 @@ export function CandleChart({ data, small }: { data: ChartData; small: boolean }
       made.current = null;
       chart.remove();
     };
-  }, []);
+  }, [inList]);
 
   // State arrives up to 4 times a second. Drawing only on a real change keeps the owner's own zoom and scroll.
   const shape = JSON.stringify(data);
@@ -93,10 +105,7 @@ export function CandleChart({ data, small }: { data: ChartData; small: boolean }
   return (
     <>
       <div className={small ? 'chart small' : 'chart'} ref={box} role="img" aria-label={`15-minute candles of ${data.symbol}${data.levels ? ' with entry, stop and target lines' : ''}`} />
-      <small className="legend">
-        {data.averages && <><span className="fast">Fast average ({data.averages.fast.n})</span><span className="slow">Slow average ({data.averages.slow.n})</span></>}
-        <span>Filled candles closed lower</span>
-      </small>
+      {!inList && <ChartLegend averages={data.averages} />}
     </>
   );
 }
