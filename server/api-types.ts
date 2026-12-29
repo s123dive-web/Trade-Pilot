@@ -244,6 +244,14 @@ export interface HistoryPage {
   real: { day: string; trades: number; net: number }[];
 }
 
+/** O16 point 10: a longer run made by scripts/play-history.ts. Each run lists only its newest trades. */
+export interface HistoryLongPage {
+  result: HistoryResult | null;
+  changed: boolean;
+  /** Why the file could not be shown. */
+  problem: string | null;
+}
+
 export interface FileStatus {
   ok: boolean;
   text: string;

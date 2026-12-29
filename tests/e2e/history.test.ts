@@ -1,5 +1,5 @@
 // O16 in the browser: "Paper on historical data" at the bottom of Results. All prices are made-up.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -99,6 +99,34 @@ test('O16: every state has a next step, and ten full days fit every width', asyn
   await expect(box.getByRole('button', { name: 'Run it now' })).toBeEnabled();
   await box.scrollIntoViewIfNeeded();
   await shot(page, 'past-days-problem');
+});
+
+test('O16: the 180 days stand under the ten days, and fit every width', async ({ page }) => {
+  await open('16:00');
+  await p.zerodhaLogin();
+  p.rt.runHistory();
+  await expect.poll(() => p.rt.historyPage()?.result?.runs.length, { timeout: 30_000 }).toBe(3);
+  const ten = tenDays(p.rt.historyPage()!).result!;
+  // 123 weekdays from 2 July, with the made-up days over and over.
+  const days = Array.from({ length: 180 }, (_, n) => new Date(Date.UTC(2026, 6, 2 + n))).filter((d) => d.getUTCDay() % 6 !== 0).slice(0, 123).map((d) => d.toISOString().slice(0, 10));
+  const runs = ten.runs.map((x) => ({ ...x, days: days.map((day, i) => ({ ...x.days[i % 10]!, day })), trades: 2_680, list: Array.from({ length: 250 }, (_, i) => x.list[i % 12]!) }));
+  mkdirSync(join(dir, 'history-180'));
+  writeFileSync(join(dir, 'history-180', 'result.json'), JSON.stringify({ ...ten, days, runs }));
+  await logIn(page, url);
+  await page.goto(`${url}/#results`);
+  const box = page.getByRole('region', { name: 'Longer run on historical data' });
+  await expect(box).toContainText('Simulated on past prices, not real');
+  await expect(box).toContainText('123 market days');
+  await expect(box.getByRole('table', { name: 'Month by month' }).getByRole('row')).toHaveCount(7);
+  await expect(box.getByRole('table', { name: 'Day by day' }).getByRole('row')).toHaveCount(124);
+  await expect(box).toContainText('Newest 200 of 2680');
+  await expect(section(page)).toBeVisible();
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    await noSideScroll(page);
+    expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.past .card')].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.innerText.slice(0, 30))`), `cards at ${width}`).toEqual([]);
+    if (width === 360) await shot(page, `past-180-${width}`, true);
+  }
 });
 
 /** Ten made-up days with large numbers in every cell. */

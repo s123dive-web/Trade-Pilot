@@ -1,9 +1,11 @@
 // O16, "Paper on historical data": saves past prices after the market has closed, and plays them through the PAPER engine.
 // It holds back while the market is open, so it never takes Zerodha requests or computer time from real checks.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { DAY, istMsOfDay, istWeekday, MINUTE } from '../core/time.ts';
 import { KiteError, type KiteApi } from '../brokers/kite/api.ts';
-import type { HistoryPage, HistoryResult, HistoryUsed, ModeAnswer } from './api-types.ts';
+import type { HistoryLongPage, HistoryPage, HistoryResult, HistoryUsed, ModeAnswer } from './api-types.ts';
 import { loadPastExpiries } from './config.ts';
 import { saveHistory, windowDays } from './history-save.ts';
 import { HistoryStore } from './history-store.ts';
@@ -12,6 +14,27 @@ import type { HistoryAnswer, HistoryJobInput } from './history-worker.ts';
 const QUIET_FROM = (15 * 60 + 45) * MINUTE;
 const QUIET_TO = 9 * 60 * MINUTE;
 const RETRY_MS = 10 * MINUTE;
+
+/** The longer run lies beside history.db, where scripts/play-history.ts --out data/history-180 writes it (D89). */
+const LONG_RUN = join('history-180', 'result.json');
+/** So the page stays quick on a phone. The totals still count every trade. */
+const LONG_TRADES = 200;
+
+/** The file comes from outside the app, so its shape is checked before the page draws it (N6). */
+function isResult(v: unknown): v is HistoryResult {
+  const r = v as HistoryResult | null;
+  const day = (d: unknown) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+  const whole = (...n: unknown[]) => n.every((x) => Number.isSafeInteger(x));
+  return typeof r === 'object' && r !== null && whole(r.ranAt) && Array.isArray(r.days) && r.days.length > 0 && r.days.every(day)
+    && Array.isArray(r.noPrice) && r.noPrice.every((x) => typeof x.underlying === 'string' && day(x.day) && whole(x.signals))
+    && Array.isArray(r.notChecked) && r.notChecked.every((x) => typeof x.underlying === 'string' && day(x.day))
+    && Array.isArray(r.used?.sets) && r.used.sets.length > 0 && r.used.sets.every((s) => (s.name === 'default' || s.name === 'tuned') && typeof s.signal === 'object' && whole(s.limits?.capital_rupees))
+    && Array.isArray(r.used.watchlist?.indices) && Array.isArray(r.used.watchlist.stocks) && typeof r.used.tests === 'object' && typeof r.used.halfSpreadPct === 'object'
+    && Array.isArray(r.runs) && r.runs.length > 0 && r.runs.every((x) => ['default', 'tuned', 'both'].includes(x.id) && whole(x.net, x.charges, x.trades, x.wins)
+      && Array.isArray(x.kinds) && x.kinds.every((k) => whole(k.net, k.trades, k.wins))
+      && Array.isArray(x.days) && x.days.length === r.days.length && x.days.every((d, i) => d.day === r.days[i] && whole(d.trades, d.net))
+      && Array.isArray(x.list) && x.list.every((t) => typeof t.symbol === 'string' && whole(t.openedAt, t.closedAt, t.qty, t.entry, t.exit, t.net)));
+}
 
 export interface HistoryDeps {
   path: string;
@@ -74,6 +97,22 @@ export class History {
       changed: result !== null && JSON.stringify(result.used) !== JSON.stringify(this.d.used()),
       real: (result?.days ?? []).map((day) => ({ day, ...real(day) })).filter((r) => r.trades > 0),
     };
+  }
+  /** The longer run, when there is one. It is only shown: nothing in the app plays it again. */
+  longPage(): HistoryLongPage {
+    const path = join(dirname(this.d.path), LONG_RUN);
+    if (!existsSync(path)) return { result: null, changed: false, problem: null };
+    try {
+      const result: unknown = JSON.parse(readFileSync(path, 'utf8'));
+      if (!isResult(result)) throw new Error('the file does not have the expected shape');
+      return {
+        result: { ...result, runs: result.runs.map((x) => ({ ...x, list: x.list.slice(-LONG_TRADES) })) },
+        changed: JSON.stringify(result.used) !== JSON.stringify(this.d.used()), problem: null,
+      };
+    } catch (err) {
+      this.d.onError('the longer run', err);
+      return { result: null, changed: false, problem: 'The file with the longer run could not be read. Nothing else is affected. The server log says why.' };
+    }
   }
   idle(): Promise<void> {
     return this.work;

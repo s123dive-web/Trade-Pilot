@@ -282,7 +282,7 @@ The last 10 market days, played through the PAPER engine with the PAPER settings
 7. Reading and playing wait while the market is open (weekdays 09:00 to 15:45). After each close the app does both once by itself when there is a Zerodha login. "Run again" does it at any other time. It plays in a thread of its own.
 8. It never changes a PAPER or LIVE trade, a setting or a result, places no order, and does not count for L4 (S11).
 9. Everything is labelled "Simulated on past prices, not real" (S8). The page says that 10 days is a small sample and that the watchlist is the one of today.
-10. The owner can ask for a longer run (D88). `scripts/save-history.ts --days N` saves its prices in a file of its own, `history-N.db`, and `scripts/play-history.ts` plays it with the same engine and writes the trades. It is not in the app, and the 10 days on Results stay as they are.
+10. The owner can ask for a longer run (D88). `scripts/save-history.ts --days N` saves its prices in a file of its own, `history-N.db`, and `scripts/play-history.ts` plays it with the same engine and writes the trades. The app never plays it. When its result lies in `data/history-180/`, Results shows it as it was made, in a section under the 10 days: also month by month, and with the newest 200 trades of each run (D89).
 
 </objectives>
 
