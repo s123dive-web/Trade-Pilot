@@ -54,3 +54,6 @@ export function listChanges(before: string[], after: string[]): string[] {
   const removed = before.filter((x) => !after.includes(x));
   return [added.length > 0 && `added ${added.join(', ')}`, removed.length > 0 && `removed ${removed.join(', ')}`].filter((x) => x !== false);
 }
+
+/** D92: with 3 indices, two reads of every name still fit between 35 and 90 seconds after a candle closes (D14). */
+export const MAX_STOCKS = 50;

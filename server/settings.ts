@@ -1,4 +1,5 @@
 // Owner settings, checked on the server (S6).
+import { MAX_STOCKS } from '../core/setting-names.ts';
 import { parseHhmm } from '../core/time.ts';
 import type { Limits } from '../core/types.ts';
 import type { IndexName, SettingErrors, Settings, StrategySets, StrategyValues } from './api-types.ts';
@@ -6,7 +7,6 @@ import type { StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
 
 export const INDICES: IndexName[] = ['NIFTY', 'BANKNIFTY', 'SENSEX'];
-export const MAX_STOCKS = 20;
 export type Section = keyof Settings;
 
 const KEY = 'settings';

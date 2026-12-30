@@ -349,3 +349,19 @@ test('D86: Results shows all trades, the default and the tuned values in one gra
     if ([1440, 820, 360].includes(width)) await shot(page, `results-both-sets-${width}`, true);
   }
 });
+
+test('Settings takes 50 stocks, and the count stays on one line', async ({ page }) => {
+  await logIn(page, url);
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  const card = page.locator('#set-watchlist');
+  await card.getByRole('textbox').fill(Array.from({ length: 50 }, (_, n) => `MADE&UP${n}`).join(', '));
+  const count = card.locator('.line b');
+  await expect(count).toHaveText('50');
+  for (const width of [320, 360, 820, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect((await count.boundingBox())!.height, `${width}`).toBeLessThan(30);
+    await noSideScroll(page);
+  }
+  await card.getByRole('button', { name: 'Save watchlist' }).click();
+  await expect(card.getByText('Saved')).toBeVisible();
+});

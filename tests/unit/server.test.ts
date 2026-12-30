@@ -91,7 +91,7 @@ describe('S6 the client is never trusted', () => {
       ['paper', { ...before.paper, capital_rupees: '200000' }, 'capital_rupees'],
       ['signal', { ...before.signal, entry_to: '15:10' }, 'entry_to'],
       ['signal', { ...before.signal, ema_fast: 30 }, 'ema_fast'],
-      ['watchlist', { indices: ['NIFTY'], stocks: Array.from({ length: 21 }, (_, i) => `S${i}`) }, 'stocks'],
+      ['watchlist', { indices: ['NIFTY'], stocks: Array.from({ length: 51 }, (_, i) => `S${i}`) }, 'stocks'],
       ['watchlist', { indices: ['GOLD'], stocks: [] }, 'indices'],
       ['ai', { enabled: true, model: '' }, 'model'],
       ['square_off', { at: '18:00' }, 'section'],
