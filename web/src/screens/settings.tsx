@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { limitsText, type LimitsInRupees } from '../../../core/limits-in-rupees.ts';
-import { LIMITS, LIVE_LIMITS, SIGNAL } from '../../../core/setting-names.ts';
+import { LIMITS, LIVE_LIMITS, MAX_STOCKS, SIGNAL } from '../../../core/setting-names.ts';
 import type { Mode } from '../../../core/types.ts';
 import type { AiInfo, IndexName, LiveInfo, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues } from '../../../server/api-types.ts';
 import { api, ApiError, useApi } from '../api.ts';
@@ -503,8 +503,8 @@ function Watchlist({ value, onSaved }: { value: Settings['watchlist']; onSaved: 
       </fieldset>
       {s.errors['indices'] && <span className="problem">{s.errors['indices']}</span>}
       <label>
-        <span className="line"><span>NSE stock symbols, separated by commas (at most 20)</span><b className="num">{names.length}</b></span>
-        <textarea rows={3} spellCheck={false} value={stocks} aria-invalid={'stocks' in s.errors} onChange={(e) => setStocks(e.target.value)} />
+        <span className="line"><span>NSE stock symbols, separated by commas (at most {MAX_STOCKS})</span><b className="num">{names.length}</b></span>
+        <textarea rows={6} spellCheck={false} value={stocks} aria-invalid={'stocks' in s.errors} onChange={(e) => setStocks(e.target.value)} />
         {s.errors['stocks'] && <span className="problem">{s.errors['stocks']}</span>}
       </label>
       <SaveBar s={s} what="watchlist" dirty={dirty} onSave={() => void s.save({ indices, stocks: names })} />

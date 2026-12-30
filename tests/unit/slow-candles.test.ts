@@ -1,5 +1,7 @@
 // D84: one slow answer from Kite must not hold up the names behind it. PAPER on a mock Kite server. All prices are made-up.
 import { afterEach, describe, expect, it } from 'vitest';
+import { MAX_STOCKS } from '../../core/setting-names.ts';
+import { sampleCandles } from '../fixtures/load.ts';
 import { BANKNIFTY_TOKEN, NIFTY_TOKEN, paperServer, SENSEX_TOKEN, STOCK_TOKEN } from '../fixtures/paper.ts';
 
 const closers: (() => Promise<void>)[] = [];
@@ -64,4 +66,28 @@ describe('D84: candle reads do not wait for each other', () => {
     for (const line of stopped) expect(line).toContain('13:30 candle did not arrive in time');
     expect(p.db.journal({ mode: 'PAPER' })).toEqual([]);
   }, 20_000);
+
+  it('D92: a full watchlist is read twice in time, also when the last name answers 5 seconds late', async () => {
+    const p = await paperServer({ at: '13:44' });
+    closers.push(p.close);
+    // One name has the & that some NSE symbols have. Flat prices, so no name has a signal.
+    const names = Array.from({ length: MAX_STOCKS }, (_, i) => (i === 7 ? 'MADE&UP' : `FLAT${i}`));
+    p.kite.state.lists = { ...p.kite.state.lists, NSE: [...p.kite.state.lists['NSE']!, ...names.map((n, i) => `${2001 + i},${i},${n},"MADE UP",0,,0,0.05,1,EQ,NSE,NSE`)] };
+    names.forEach((_, i) => p.kite.state.candles.set(2001 + i, sampleCandles().map((c) => ({ ...c, open: 100_000, high: 100_000, low: 100_000, close: 100_000 }))));
+    expect(p.rt.changeSetting('watchlist', { indices: ['NIFTY', 'BANKNIFTY', 'SENSEX'], stocks: names }).errors).toEqual({});
+    p.kite.state.slow.set(2000 + MAX_STOCKS, 5_000);
+    await p.rt.switchMode('PAPER');
+    await p.zerodhaLogin();
+    await p.step();
+    p.setTime('13:45');
+    p.advance(35_000);
+    // The clock of this test runs at normal speed, so this takes as long as it would on a market day.
+    const checked = () => p.db.events('PAPER', 50).map((r) => r.text).find((t) => t.includes('13:45 checked'));
+    for (let i = 0; i < 200 && !checked(); i++) {
+      await p.step();
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    expect(p.rt.connect().feed.stopped).toEqual([]);
+    for (const n of names) expect(checked()).toContain(n);
+  }, 180_000);
 });

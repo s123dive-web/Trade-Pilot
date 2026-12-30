@@ -23,7 +23,7 @@ AI never decides, sizes, places or changes a trade, and never changes a limit.
 
 ## C2. Owner's decisions (fixed for this build)
 - Market: India. Broker: Zerodha via Kite Connect v3. Own account only, single user.
-- Instruments: index options (NIFTY, BANKNIFTY, SENSEX; buy CE or PE only) and intraday stocks (MIS, long and short) from an owner-set watchlist of at most 20 NSE symbols.
+- Instruments: index options (NIFTY, BANKNIFTY, SENSEX; buy CE or PE only) and intraday stocks (MIS, long and short) from an owner-set watchlist of at most 50 NSE symbols (D92).
 - Rules decide, AI explains.
 - Paper first, then live. Three modes: REPLAY (sample candles, no account), PAPER (live prices, virtual money), LIVE (real orders).
 - Language: English only. Indian number format (₹1,00,000) and IST everywhere.
