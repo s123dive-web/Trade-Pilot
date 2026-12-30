@@ -3,12 +3,12 @@ import { howSureText, type HowSure } from '../../../core/how-sure.ts';
 import { formatRupees } from '../../../core/money.ts';
 import { markWords } from '../../../core/paper-tests.ts';
 import { EXIT_WORDS } from '../../../core/reasons.ts';
-import { shortTime } from '../../../core/time.ts';
-import type { Part } from '../../../core/results.ts';
+import { istDate, shortTime } from '../../../core/time.ts';
+import { summarise, type Part } from '../../../core/results.ts';
 import type { Mode } from '../../../core/types.ts';
 import type { ModeResults, Results, ResultsPage, Sure } from '../../../server/api-types.ts';
 import { api, useApi } from '../api.ts';
-import { Curve } from '../curve.tsx';
+import { Curve, Lines } from '../curve.tsx';
 import { Card, Empty, Failed, Loading, Money } from '../ui.tsx';
 import { LongRun, PastDays } from './history.tsx';
 
@@ -111,6 +111,7 @@ function Figures({ view, r }: { view: View; r: ModeResults & { sure?: Sure } }) 
         </div>
       </div>
       <div className="column3">
+        {view !== 'replay' && <ByKind r={r} label={label} />}
         {r.sure && (
           <Card title="How sure is this?" note={label}>
             <SureLine title="All trades" h={r.sure.all} />
@@ -126,7 +127,7 @@ function Figures({ view, r }: { view: View; r: ModeResults & { sure?: Sure } }) 
         <Card title="Where it came from" note={label}>
           <div className="splits">
             <Split title="By instrument" parts={r.splits.underlying} />
-            <Split title="Stocks and options" parts={r.splits.kind} words={KINDS} />
+            {view === 'replay' && <Split title="Stocks and options" parts={r.splits.kind} words={KINDS} />}
             <Split title="By how the trade ended" parts={r.splits.reason} words={ENDS} />
             {r.splits.set && (
               <Split title="By strategy values" parts={r.splits.set} words={SETS}>
@@ -160,26 +161,78 @@ function Wins({ r }: { r: Results }) {
   );
 }
 
+/** One of two groups of trades that stand side by side. */
+function Side({ one }: { one: Results }) {
+  const money = (v: number | null) => (v === null ? 'None' : <Money paise={v} signed />);
+  if (one.trades === 0) return <p>No closed trades yet.</p>;
+  return (
+    <>
+      <Wins r={one} />
+      <dl>
+        <div><dt>Net result</dt><dd><Money paise={one.net} signed /></dd></div>
+        <div><dt>Average win</dt><dd>{money(one.averageWin)}</dd></div>
+        <div><dt>Average loss</dt><dd>{money(one.averageLoss)}</dd></div>
+        <div><dt>Largest loss</dt><dd>{money(one.largestLoss)}</dd></div>
+      </dl>
+    </>
+  );
+}
+
+type Row = ModeResults['list'][number];
+/** Every contract name ends in its strike and CE or PE. A stock such as RELIANCE has no digit there. */
+const isOption = (t: Row) => /\d(CE|PE)$/.test(t.symbol);
+/** The figures of some of the trades. The list has results after charges only, so gross and charges are not used from here. */
+const figuresOf = (list: Row[]): Results => summarise(list.map((t) => ({ closedAt: t.ts, day: istDate(t.ts), net: t.net, gross: t.net, charges: 0 })));
+
+/** D91: stocks and options apart, and in each of them the default and the tuned values. */
+function ByKind({ r, label }: { r: ModeResults; label: string }) {
+  const kinds = [['stocks', 'Stocks', (t: Row) => !isOption(t)], ['options', 'Options', isOption]] as const;
+  const lines = kinds.map(([className, name, is]) => {
+    let sum = 0;
+    return { name, className, at: [0, ...r.list.map((t) => (sum += is(t) ? t.net : 0))] };
+  });
+  return (
+    <Card title="Stocks and options" note={label}>
+      <Lines
+        lines={lines.toReversed()} title="Net result after each trade" when={(i) => `After trade ${i}, ${shortTime(r.list[i - 1]!.ts)}`} end={shortTime(r.list.at(-1)!.ts)}
+        label="Net result of stocks and of options after each closed trade. The list Trade by trade has the same numbers."
+      />
+      <div className="versus">
+        {kinds.map(([id, name, is]) => {
+          const mine = r.list.filter(is);
+          return (
+            <section key={id} className={id} aria-label={name}>
+              <h3>{name}, {count(mine.length, 'trade')}</h3>
+              <Side one={figuresOf(mine)} />
+              {r.sets && mine.length > 0 && (
+                <dl className="sets">
+                  {['default', 'tuned', 'other'].map((set) => [set, figuresOf(mine.filter((t) => t.set === set))] as const).filter(([set, one]) => set !== 'other' || one.trades > 0).map(([set, one]) => (
+                    <div key={set} className={set}>
+                      <dt>{SETS[set]}</dt>
+                      <dd>{one.trades === 0 ? 'No trades' : <Money paise={one.net} signed />}</dd>
+                      {one.trades > 0 && <small>{one.wins} of {one.trades} won</small>}
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </section>
+          );
+        })}
+      </div>
+      <small>One option trade can move as much money as many stock trades, so look at each on its own.</small>
+    </Card>
+  );
+}
+
 /** D86: the wins and losses of the default and the tuned values, side by side. */
 function BySet({ r, sets }: { r: ModeResults; sets: NonNullable<ModeResults['sets']> }) {
   const both = [['default', 'Default', sets.default], ['tuned', 'Tuned', sets.tuned]] as const;
-  const money = (v: number | null) => (v === null ? 'None' : <Money paise={v} signed />);
   return (
     <div className="versus">
       {both.map(([id, name, one]) => (
         <section key={id} className={id} aria-label={`${name} values`}>
           <h3>{name} values</h3>
-          {one.trades === 0 ? <p>No closed trades yet.</p> : (
-            <>
-              <Wins r={one} />
-              <dl>
-                <div><dt>Net result</dt><dd><Money paise={one.net} signed /></dd></div>
-                <div><dt>Average win</dt><dd>{money(one.averageWin)}</dd></div>
-                <div><dt>Average loss</dt><dd>{money(one.averageLoss)}</dd></div>
-                <div><dt>Largest loss</dt><dd>{money(one.largestLoss)}</dd></div>
-              </dl>
-            </>
-          )}
+          <Side one={one} />
         </section>
       ))}
       <h3>All {count(r.trades, 'trade')}</h3>

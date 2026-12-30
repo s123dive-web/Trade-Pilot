@@ -230,6 +230,10 @@ summary { cursor: pointer; min-height: 44px; display: list-item; align-content: 
 .plot b { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--accent); border: 2px solid var(--card); }
 .curve .default, .versus .default { --set: #3987e5; }
 .curve .tuned, .versus .tuned { --set: #e08cf0; }
+.curve .stocks, .versus .stocks { --set: #2aa5b3; }
+.curve .options, .versus .options { --set: #dd7a30; }
+.curve polyline:is(.stocks, .options) { stroke: var(--set); }
+.plot b:is(.stocks, .options) { background: var(--set); }
 .curve polyline:is(.default, .tuned) { stroke: var(--set); }
 .curve:has(.legend3) polyline.all { stroke-width: 3; }
 .plot b:is(.default, .tuned) { background: var(--set); }
@@ -447,6 +451,10 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
 .versus dl { display: grid; gap: 4px; }
 .versus dt { color: var(--muted); font-size: 12px; }
 .versus dd { font-weight: 600; font-size: 14px; }
+.versus .sets { gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.versus .sets div { border-left: 3px solid var(--set, var(--edge)); padding-left: 8px; }
+.versus .other { --set: var(--edge); }
+.versus .sets small { font-size: 12px; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .facts div { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .facts dd { font-size: 15px; }

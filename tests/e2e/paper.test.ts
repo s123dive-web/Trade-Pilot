@@ -295,8 +295,8 @@ test('D78: with both sets in use, ten open trades and the results say which rule
   await expect(split).toContainText('Tuned values');
   await expect(split).toContainText('Default values');
   // D86: a line for all trades and one for each set, the numbers of all three, and wins and losses for each set.
-  await expect(page.locator('.curve polyline')).toHaveCount(3);
-  await expect(page.locator('.legend3 li')).toHaveText(['All trades+₹400.00', 'Default+₹1,200.00', 'Tuned−₹800.00']);
+  await expect(page.locator('.curve').first().locator('polyline')).toHaveCount(3);
+  await expect(page.locator('.curve').first().locator('.legend3 li')).toHaveText(['All trades+₹400.00', 'Default+₹1,200.00', 'Tuned−₹800.00']);
   await expect(page.getByRole('region', { name: 'Default values' })).toContainText('1 won, 0 lost');
   await expect(page.getByRole('region', { name: 'Tuned values' })).toContainText('0 won, 1 lost');
   await shot(page, 'results-by-set', true);
@@ -305,8 +305,12 @@ test('D78: with both sets in use, ten open trades and the results say which rule
 test('D86: Results shows all trades, the default and the tuned values in one graph, with their wins and losses, at every size', async ({ page }) => {
   const tuned = rulesOf({ ...p.rt.strategySets.tuned!.signal, square_off: '15:10' });
   const other = rulesOf({ ...p.rt.strategySets.tuned!.signal, square_off: '15:10', ema_fast: 7 });
+  // Every third trade is an option. RELIANCE ends in CE too, and is a stock.
+  const option = (n: number) => n % 3 === 0;
+  const stock = closedPosition(0, '2026-12-22').instrument;
+  const contract = { ...stock, symbol: 'NIFTY26D2224000CE', kind: 'OPTION' as const };
   const nets = [348_155, -259_020, 121_050, -84_230, 1_339_383, -188_700, 96_400, 0, -1_007_524, 431_000, -152_310, 208_800, 77_150, -298_460, 512_345];
-  nets.forEach((net, n) => p.db.savePosition(closedPosition(n + 1, '2026-12-22', { rules: n === 5 ? other : n % 2 === 0 ? tuned : rulesOf({ ...p.rt.strategySets.default.signal, square_off: '15:10' }), net, gross: net + 9000, charges: 9000 })));
+  nets.forEach((net, n) => p.db.savePosition(closedPosition(n + 1, '2026-12-22', { rules: n === 5 ? other : n % 2 === 0 ? tuned : rulesOf({ ...p.rt.strategySets.default.signal, square_off: '15:10' }), net, gross: net + 9000, charges: 9000, ...(option(n) ? { instrument: contract, underlying: 'NIFTY' } : {}) })));
   await p.rt.switchMode('PAPER');
   await logIn(page, url);
   await page.getByRole('navigation').getByRole('link', { name: 'Results' }).click();
@@ -320,9 +324,21 @@ test('D86: Results shows all trades, the default and the tuned values in one gra
   // The three lines do not add up when a trade had other values, so the page says so.
   await expect(page.getByText('1 trade made with other values, −₹1,887.00, is only in the line of all trades.')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Trade by trade, newest first' })).toContainText('tuned values');
+  // D91: stocks and options apart, equal to the server's own split, and each with its default and tuned values.
+  const kinds = p.rt.results().paper.splits.kind;
+  for (const [name, kind, is] of [['Stocks', 'STOCK', (n: number) => !option(n)], ['Options', 'OPTION', option]] as const) {
+    const part = kinds.find((k) => k.name === kind)!;
+    const side = page.getByRole('region', { name, exact: true });
+    await expect(side).toContainText(`${name}, ${part.trades} trades`);
+    await expect(side).toContainText(`${part.wins} won, `);
+    await expect(side.locator('dl').first().locator('dd').first()).toHaveText(words(part.net));
+    await expect(side.locator('.sets .default')).toContainText(words(sum((n) => is(n) && n % 2 === 1 && n !== 5)));
+    await expect(side.locator('.sets .tuned')).toContainText(words(sum((n) => is(n) && n % 2 === 0)));
+    await expect(page.locator(`.legend3 .${name.toLowerCase()} .money`)).toHaveText(words(part.net));
+  }
   // Pointing at the start shows where every line began, and leaving shows today's totals again.
-  await page.locator('.plot svg').hover({ position: { x: 1, y: 60 } });
-  await expect(page.locator('.legend3 .money')).toHaveText(['₹0.00', '₹0.00', '₹0.00']);
+  await page.locator('.plot svg').first().hover({ position: { x: 1, y: 60 } });
+  await expect(page.locator('.curve').first().locator('.legend3 .money')).toHaveText(['₹0.00', '₹0.00', '₹0.00']);
   await page.mouse.move(0, 0);
   await expect(all).toHaveText(ends[0]!);
   for (const [width, height] of [[1440, 900], [1920, 1080], [1200, 800], [1000, 800], [820, 900], [700, 800], [320, 640], [360, 800]] as const) {
