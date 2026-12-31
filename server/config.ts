@@ -34,9 +34,13 @@ export interface NamedStrategy {
   past: PastTest | null;
 }
 /** Shown only, so a file without it still trades. */
+const MORE = ['average_win', 'average_loss', 'largest_win', 'largest_loss', 'deepest_fall', 'losing_run', 'charges', 'at_target', 'at_stop', 'other_end'] as const;
 function pastTest(raw: unknown): PastTest | null {
   const p = raw as PastTest | undefined;
-  return p && isDate(p.from) && isDate(p.to) && Array.isArray(p.of) && typeof p.says === 'string' && p.of.every((x) => typeof x?.name === 'string' && [x.trades, x.won, x.net_rupees, x.average_rupees].every(Number.isFinite)) ? p : null;
+  const whole = p && (p.more === undefined || MORE.every((k) => Number.isFinite(p.more![k])))
+    && (p.months === undefined || (Array.isArray(p.months) && p.months.every((m) => /^\d{4}-\d{2}$/.test(m?.month) && [m.trades, m.won, m.net_rupees].every(Number.isFinite))))
+    && (p.points === undefined || (Array.isArray(p.points) && p.points.every((t) => typeof t === 'string')));
+  return p && whole && isDate(p.from) && isDate(p.to) && Array.isArray(p.of) && typeof p.says === 'string' && p.of.every((x) => typeof x?.name === 'string' && [x.trades, x.won, x.net_rupees, x.average_rupees].every(Number.isFinite)) ? p : null;
 }
 /** D103: the owner's own named strategies, one file each. One that is missing or broken is left out and does not trade. */
 export function loadNamed(files: string[] = ['config/shraddha-1.json', 'config/shraddha-2.json', 'config/shraddha-3.json']): NamedStrategy[] {

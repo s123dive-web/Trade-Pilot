@@ -1,6 +1,6 @@
 // O16: plays past market days through the PAPER engine, minute by minute, on a clock of its own.
 // It has no network and no file. Every rule, gate, size, stop, target, exit and charge is the engine's, not a copy.
-import { covers, warmupOf } from '../core/named.ts';
+import { covers, opensWith, warmupOf } from '../core/named.ts';
 import { roundToTick } from '../core/money.ts';
 import { CANDLE_MS, candleClose, fromIst, MINUTE, SESSION_CLOSE, SESSION_OPEN } from '../core/time.ts';
 import type { Candle, Instrument, Quote } from '../core/types.ts';
@@ -120,6 +120,9 @@ export async function playHistory({ prices, cfg, halfSpreadPct }: HistoryOptions
     }
   };
 
+  /** Earlier days the named strategies ask for. */
+  const moreFor = (w: Watch): number => Math.max(0, ...(cfg.sets ?? []).flatMap((s) => (s.named && covers(s.named, w) ? [warmupOf(s.named)] : [])));
+
   /** Completed candles of today and up to `warmup` earlier market days, without a hole, as the app hands them to the engine. */
   const candlesFor = (w: Watch, close: number, days: number): Candle[] | null => {
     const today = (prices.quarters(w.instrument.id, day) ?? []).filter((c) => candleClose(c.ts) <= close);
@@ -165,15 +168,24 @@ export async function playHistory({ prices, cfg, halfSpreadPct }: HistoryOptions
     // PAPER would stay stopped until the owner turns the switch off. Here every day starts with it off.
     if (engine.kill().on) await engine.setKill(false, 'a new day in the simulation');
     const holes = new Set<string>();
+    const opening = prices.watches.filter((w) => (cfg.sets ?? []).some((s) => s.named && covers(s.named, w) && opensWith(s.named))).map((w) => ({ w, before: candlesFor(w, open, moreFor(w))! }));
     for (let ts = open; ts < open + CANDLES_A_DAY * CANDLE_MS; ts += MINUTE) {
       now = ts;
       steady += MINUTE;
       await tickOpens(ts);
+      // Live prices are looked at every second as the market opens (D109). Here the first price of each minute is known for sure.
+      for (const { w, before } of ts <= open + CANDLE_MS ? opening : []) {
+        const bar = minuteOf(w.instrument.id, ts);
+        if (!bar) continue;
+        at.set(w.instrument.id, quoteAt(w.instrument, bar.open));
+        engine.onOpening(w, before);
+        await engine.idle();
+      }
       const close = ts - CHECK_AFTER_MS;
       if (close > open && (close - open) % CANDLE_MS === 0) {
         for (const w of prices.watches) {
           const candles = candlesFor(w, close, cfg.signal.warmup_trading_days);
-          const more = Math.max(0, ...(cfg.sets ?? []).flatMap((s) => (s.named && covers(s.named, w) ? [warmupOf(s.named)] : [])));
+          const more = moreFor(w);
           if (candles) await engine.onCandles(w, candles, more > cfg.signal.warmup_trading_days ? candlesFor(w, close, more)! : candles);
           else holes.add(w.underlying);
         }

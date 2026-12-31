@@ -241,6 +241,10 @@ summary { cursor: pointer; min-height: 44px; display: list-item; align-content: 
 @media (max-width: 350px) { .past-test .values, .versus.five .values { font-size: 11px; } .past-test .values :is(th, td) { padding-inline: 1px; } }
 .past-test .values td { color: var(--text); }
 .past-test { display: grid; gap: 8px; }
+.past-test h4 { margin: 10px 0 0; font-size: 14px; }
+.past-test .notes { margin: 0; }
+.alike { grid-column: 1 / -1; display: grid; gap: 8px; }
+.alike p { margin: 0; }
 .curve .stocks, .versus .stocks { --set: #2aa5b3; }
 .curve .options, .versus .options { --set: #dd7a30; }
 .curve polyline:is(.stocks, .options) { stroke: var(--set); }
@@ -310,7 +314,7 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
 .inline { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
 
 /* Journal: a log book. One rail for each day, one stop on it for each decision. */
-.book, .book .days, .connect, .settings, .panel, .basics, .limits, .real { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.book, .book .days, .connect, .settings, .panel, .basics, .run, .extras, .lower, .abouts, .real { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .book > header, .day > header, .real > header { display: grid; gap: 4px; }
 .book > aside { display: contents; }
 .book .days { gap: 28px; order: 1; }
@@ -393,13 +397,9 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
 .jump button { flex: none; font-size: 14px; border-radius: 22px; }
 .settings .card { scroll-margin-top: 90px; }
 .panel > div { display: contents; }
-.panel > .strategy { order: 1; }
-.about { order: 2; }
-#set-tests { order: 3; }
-#set-ai { order: 4; }
-#set-mode { order: -3; }
-#set-watchlist { order: -2; }
-#set-limits { order: -1; }
+/* The two that matter most come first: the mode, and what trades. */
+#set-mode { order: -2; }
+#set-run { order: -1; }
 .options { display: grid; gap: 8px; }
 .options button { display: grid; justify-items: start; align-content: start; justify-content: stretch; grid-template-columns: minmax(0, 1fr); gap: 2px; text-align: left; padding: 10px 12px 10px 40px; position: relative; font-weight: 400; background: transparent; }
 .options button::before { content: ''; position: absolute; left: 12px; top: 13px; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--edge); }
@@ -546,10 +546,9 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
   .route li { grid-template-columns: minmax(0, 1fr); padding: 0 20px 0 0; align-content: start; }
   .route li:not(:last-child)::before, .route li.good:not(:last-child)::before { left: 36px; right: 0; top: 17px; bottom: auto; border-left: 0; border-top: 2px dashed var(--edge); }
   .route li.good:not(:last-child)::before { border-top: 2px solid var(--accent); }
-  .panel, .limits { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .panel, .lower, .abouts, .panel > .extras { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .panel > div { display: grid; }
-  .panel > .strategy { order: 0; }
-  .panel > .limits { grid-column: 1 / -1; order: 1; }
+  .panel > .extras { grid-column: 1 / -1; }
   .real .rows { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 28px; }
   #live-switch .gates { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 28px; }
   .splits { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 28px; }
@@ -601,8 +600,9 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
   .journal > li { grid-template-columns: 42px 24px minmax(0, 1fr) minmax(300px, 38%); }
   .figs { grid-column: 4; padding-left: 28px; }
   .jump { display: none; }
-  .panel { grid-template-columns: minmax(0, 28fr) minmax(0, 34fr) minmax(0, 38fr); }
-  .panel > .limits { grid-column: auto; order: 0; grid-template-columns: minmax(0, 1fr); }
+  .panel { grid-template-columns: minmax(0, 30fr) minmax(0, 38fr) minmax(0, 32fr); }
+  .panel > .extras { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
+  .abouts { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); }
   .real .rows { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   #live-switch .gates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .agents { grid-template-columns: minmax(0, 1fr); }

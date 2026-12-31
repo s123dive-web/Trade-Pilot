@@ -367,6 +367,13 @@ test('O17, D107: every strategy has its own tick, trades on Today and figures on
   const past = page.getByRole('region', { name: 'Each strategy on past prices' });
   await expect(past).toContainText('Simulated on past prices, not real');
   await expect(past.locator('.versus > section h3')).toHaveText(['Shraddha 1', 'Shraddha 2 Jurik', 'Shraddha 3 Stocks', 'Default values', 'Tuned values']);
+  await expect(past.getByRole('region', { name: 'Shraddha 1' })).toContainText('1 Jan 2026 to 29 Dec 2026, 244 market days');
+  await expect(past.getByRole('row', { name: /^Won 61 \(29%\) 55/ })).toBeVisible();
+  await expect(past.getByRole('row', { name: /^Lost 146 \(71%\)/ })).toBeVisible();
+  await expect(past.getByRole('table', { name: 'Shraddha 1, month by month' }).getByRole('row', { name: /Oct 2026 16 11 \(69%\) 5/ })).toBeVisible();
+  await expect(past.getByRole('table', { name: /month by month/ })).toHaveCount(3);
+  await expect(past.getByRole('table', { name: 'Shraddha 2 Jurik, more figures' }).getByRole('row', { name: 'Best month Jul 2026' })).toBeVisible();
+  await expect(past).toContainText('the same program code as PAPER and LIVE');
   await shot(page, 'shraddha-results', true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await shot(page, 'shraddha-results-1440', true);

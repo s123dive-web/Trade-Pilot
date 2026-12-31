@@ -2,9 +2,10 @@
 import { randomUUID } from 'node:crypto';
 import { computeCharges } from '../core/costs.ts';
 import { insurers, pickInsured, pickOption, type ContractPick } from '../core/contracts.ts';
-import { lossFloor, runGates, type GateInput } from '../core/gates.ts';
+import { lossFloor, runGates, tooWide, type GateInput } from '../core/gates.ts';
 import { rulesOf } from '../core/live-gate.ts';
 import { formatRupees, toPaise } from '../core/money.ts';
+import { daysBefore, openingBreak, openingText } from '../core/day-break.ts';
 import { checkNamed, covers, namedText, type NamedCheck } from '../core/named.ts';
 import { levelsText, reached } from '../core/opening-range.ts';
 import { inPause, leavesVwap, markFor, pauseText } from '../core/paper-tests.ts';
@@ -13,8 +14,8 @@ import { dueHour, inWords, isWeak, oldEnough, profitIsEnough, WAIT_MS, weakestFe
 import { exitedText, signalText, skippedText, takenText } from '../core/reasons.ts';
 import { accountRefused } from '../core/refusal.ts';
 import { scan, type ScanRow } from '../core/signals.ts';
-import { entrySide, exitLevels, opposite, pointLevels, priceLevels, sizePosition, stopPct, targetPct, usableLevels } from '../core/sizing.ts';
-import { CANDLE_MS, candleClose, istDate, istTime, isSquareOffTime, weekStart } from '../core/time.ts';
+import { entrySide, exitLevels, opposite, pointLevels, sizePosition, stopPct, targetPct, usableLevels } from '../core/sizing.ts';
+import { CANDLE_MS, candleClose, fromIst, inEntryWindow, istDate, istTime, isSquareOffTime, weekStart } from '../core/time.ts';
 import type { Candle, Direction, Mode, PaperTests, Quote, TradeKind } from '../core/types.ts';
 import { isTerminal, type Broker } from '../brokers/types.ts';
 import { Executor, isOpenOrder, limitThrough } from './executor.ts';
@@ -25,6 +26,8 @@ import { AGENTS, type Agent, type AgentState, type AgentStatus, type EngineConfi
 export const KILL_KEY = 'kill';
 /** The day on which the broker refused a trade because of the account itself (D95). */
 export const ACCOUNT_REFUSED_KEY = 'account-refused:LIVE';
+/** The last day on which this strategy had its signal on this stock (D109). Shared by PAPER and LIVE, as the used candles are. */
+export const openingKey = (id: string, underlying: string): string => `opening-done:${id}:${underlying}`;
 export interface KillState {
   on: boolean;
   why: string;
@@ -55,12 +58,14 @@ const CONFIRM = 3;
 const RECONCILE_STALE_MS = 3 * RECONCILE_MS;
 /** A longer pause than this between timer calls means the comparison was not running, so it starts waiting afresh. */
 const TIMER_GAP_MS = 10_000;
+/** D109: how long before the end of the opening it stops waiting for a better price. */
+const LAST_LOOK_MS = 5_000;
 const OUR_TAG = /^TP[0-9a-f]{18}$/;
 
 /** What the trades of this set are marked with. */
 const rulesOfSet = (s: RuleSet): string => (s.named ? namedText(s.named) : rulesOf(s.signal));
 /** Made by a named strategy. It has its own ends, so the rules of another set never close it. */
-const isNamed = (p: Position): boolean => p.byIndex !== undefined || p.byPrice !== undefined;
+const isNamed = (p: Position): boolean => p.named === true || p.byIndex !== undefined;
 
 const signedOpen = (p: Position): number => (p.side === 'BUY' ? 1 : -1) * (p.filledQty - p.exitedQty);
 
@@ -204,6 +209,7 @@ export class Engine {
   }
   /** The 15-minute check of one set of rules. */
   private async check15(watch: Watch, candles: Candle[], set: RuleSet | null, long: Candle[]): Promise<void> {
+    if (set?.named?.kind === 'day-break') return;
     if (set?.named) return covers(set.named, watch) ? this.checkOwn(watch, candles, set, checkNamed(long, set.named, watch.underlying)) : undefined;
     const row = scan(candles, watch.kind === 'STOCK', (set ?? this.d.cfg()).signal).at(-1);
     if (!row) return;
@@ -225,6 +231,38 @@ export class Engine {
       ts: row.ts, text: signalText(row.signal, row, watch.kind === 'STOCK'),
       indicators: { emaFast: row.emaFast, emaSlow: row.emaSlow, rsi: row.rsi, adx: row.adx, vwap: watch.kind === 'STOCK' ? row.vwap : null, close: row.close },
     }, set, candles);
+  }
+
+  /**
+   * D109: looks at the live price of a stock while the market opens, for a named strategy that goes by the days before.
+   * Called every second. before: whole candles of earlier days, oldest first, none of today.
+   */
+  onOpening(watch: Watch, before: Candle[]): void {
+    const now = this.d.now();
+    const day = istDate(now);
+    for (const set of this.sets()) {
+      const r = set?.named;
+      if (!set || r?.kind !== 'day-break' || !covers(r, watch) || !inEntryWindow(now, r.entry_from, r.entry_to)) continue;
+      const key = openingKey(r.id, watch.underlying);
+      if (this.d.store.getKv<string>(key) === day) continue;
+      const q = this.d.market.quote(watch.instrument.id);
+      // A price from before the open, or an old one, is not a price of this opening.
+      if (!q || q.ts < fromIst(day, r.entry_from) || now - q.ts >= this.d.cfg().gates.max_tick_age_seconds * 1000) continue;
+      const b = daysBefore(before, r, day);
+      const signal = openingBreak(b, q.ltp);
+      if (signal === 'NONE') continue;
+      // In the first seconds bid and ask can be far apart. It waits for them, and near the end G6 says no and why.
+      if (tooWide(q, this.d.cfg().gates.max_spread_pct_stocks) && inEntryWindow(now + LAST_LOOK_MS, r.entry_from, r.entry_to)) continue;
+      // Written before anything is sent, so a crash can never act on it twice. One signal a day for each stock.
+      this.d.store.setKv(key, day);
+      const text = openingText(b, r, watch.underlying, q.ltp);
+      const first: Candle = { ts: fromIst(day, r.entry_from), open: q.ltp, high: q.ltp, low: q.ltp, close: q.ltp, volume: 0 };
+      void this.run('opening', async () => {
+        this.say('SCANNER', 'ok', `${watch.underlying} at ${istTime(now)}, ${set.name} rules: ${signal} signal`);
+        // The price goes along as a candle, so a split-up overnight shows as a jump.
+        await this.decide(watch, signal, { ts: first.ts, at: now, text, indicators: null }, set, [...before, first]);
+      });
+    }
   }
 
   /** O17: the same check for a named strategy. It looks at the names it covers and at nothing else. */
@@ -386,7 +424,7 @@ export class Engine {
 
   // ---- pipeline ----
 
-  private async decide(watch: Watch, direction: Direction, row: { ts: number; text: string; indicators: JournalRow['indicators'] }, set: RuleSet | null, candles: Candle[], check?: NamedCheck): Promise<void> {
+  private async decide(watch: Watch, direction: Direction, row: { ts: number; /** When the signal came, if not at the close of the candle. */ at?: number; text: string; indicators: JournalRow['indicators'] }, set: RuleSet | null, candles: Candle[], check?: NamedCheck): Promise<void> {
     const { gates, execution, charges, orderMax } = this.d.cfg();
     const { signal: s, limits } = set ?? this.d.cfg();
     const named = set?.named;
@@ -447,21 +485,12 @@ export class Engine {
     const circuit = kind === 'STOCK' && this.mode !== 'REPLAY' ? await this.d.market.circuit(instrument) : null;
     const quote = await this.d.market.ensureQuote(instrument);
     const price = quote ? (side === 'BUY' ? quote.ask : quote.bid) : null;
-    let byPrice: Position['byPrice'];
-    if (named?.kind === 'day-break' && check && price) {
-      byPrice = { stop: check.levels(price, direction).stop, reward: named.reward };
-      const far = (((side === 'BUY' ? 1 : -1) * (price - byPrice.stop)) / price) * 100;
-      if (far <= 0 || far > named.max_stop_pct) {
-        const text = far <= 0 ? 'the price is already back at the stop-loss' : `the stop-loss would be ${far.toFixed(1)}% away, and ${named.max_stop_pct}% is the most`;
-        return this.skip({ ...base, symbol: instrument.symbol, code: 'STOP_FAR', reason: skippedText(why, 'the size of the stop-loss', text) }, 'RISK', text);
-      }
-    }
     // An option can cost less than the index is away from its stop. Its own order then stands at a tenth of its price (D105).
     if (byIndex && price && byIndex.away.target === null) byIndex.away.stop = Math.min(byIndex.away.stop, Math.floor(price * 0.9));
     // For a strategy in points these two only size the trade and are kept with it. applyFills() uses the points.
-    const own = !price ? null : byIndex ? pointLevels(price, side, byIndex.away, instrument.tickPaise) : byPrice ? priceLevels(price, byPrice, instrument.tickPaise) : null;
-    const slPct = byPrice && price ? (Math.abs(price - byPrice.stop) / price) * 100 : byIndex && price ? (byIndex.away.stop / price) * 100 : stopPct(limits, kind);
-    const tgPct = byPrice ? slPct * byPrice.reward : byIndex && price ? ((byIndex.away.target ?? 0) / price) * 100 : targetPct(limits, kind);
+    const own = !price ? null : byIndex ? pointLevels(price, side, byIndex.away, instrument.tickPaise) : null;
+    const slPct = named?.kind === 'day-break' ? named.stop_pct : byIndex && price ? (byIndex.away.stop / price) * 100 : stopPct(limits, kind);
+    const tgPct = named?.kind === 'day-break' ? named.target_pct : byIndex && price ? ((byIndex.away.target ?? 0) / price) * 100 : targetPct(limits, kind);
     const levels = !price ? null : own ?? exitLevels(price, side, slPct, tgPct, instrument.tickPaise);
     // D1: Risk Check previews the size with the Sizer's own function, because G7 needs it.
     const size = price
@@ -489,7 +518,7 @@ export class Engine {
       quote, qty,
       targetProfit: levels && price ? Math.abs(goal - price) * qty : 0,
       estimatedCharges: levels && price && qty > 0 ? computeCharges([{ side, qty, pricePaise: price }, { side: opposite(side), qty, pricePaise: goal }], kind, instrument.exchange, charges).total : 0,
-      signalCloseTs: candleClose(row.ts), entryFrom: s.entry_from, entryTo: s.entry_to, squareOff: s.square_off,
+      signalCloseTs: row.at ?? candleClose(row.ts), entryFrom: s.entry_from, entryTo: s.entry_to, squareOff: s.square_off,
       marginAvailable, orderValue: (price ?? 0) * qty, name: watch.underlying, circuit,
     };
     const { results, failed } = runGates(input, gates);
@@ -508,7 +537,7 @@ export class Engine {
     const p: Position = {
       id: randomUUID(), mode: this.mode, day, instrument, underlying: watch.underlying, direction, side, state: 'ENTRY_PENDING',
       plannedQty: qty, filledQty: 0, exitedQty: 0, entryPaise: price!, exitPaise: null, stopPaise: levels!.stop, targetPaise: levels!.target,
-      stopPct: slPct, targetPct: tgPct, rules: named ? namedText(named) : rulesOf(s), ...(byIndex ? { byIndex } : {}), ...(byPrice ? { byPrice } : {}), ...(mark ? { test: mark } : {}), ...(this.mode !== 'REPLAY' && kind === 'STOCK' && !named && this.d.cfg().profitCheck ? { profitCheck: true as const } : {}), createdAt: now, openedAt: null, closedAt: null, exitReason: null, gross: null, charges: null, net: null,
+      stopPct: slPct, targetPct: tgPct, rules: named ? namedText(named) : rulesOf(s), ...(byIndex ? { byIndex } : {}), ...(named ? { named: true as const } : {}), ...(mark ? { test: mark } : {}), ...(this.mode !== 'REPLAY' && kind === 'STOCK' && !named && this.d.cfg().profitCheck ? { profitCheck: true as const } : {}), createdAt: now, openedAt: null, closedAt: null, exitReason: null, gross: null, charges: null, net: null,
     };
     this.marks.set(instrument.id, quote!.ltp);
     this.journal({

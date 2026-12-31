@@ -1,32 +1,54 @@
 {
-  "_note": "The owner's own strategy, as told on 31 Dec 2026 (D106). Unproven. REPLAY never uses it.",
+  "_note": "The owner's own strategy, as told on 31 Dec 2026 (D106) and changed the same evening (D109). Unproven. REPLAY never uses it.",
   "kind": "day-break",
   "id": "shraddha-3",
   "name": "Shraddha 3 Stocks",
   "told_on": "2026-12-31",
   "momentum_days": 5,
   "momentum_pct": 3,
-  "entry_from": "09:30",
-  "entry_to": "14:45",
-  "stop_at": "today",
-  "max_stop_pct": 1,
-  "reward": 2,
+  "entry_from": "09:15",
+  "entry_to": "09:30",
+  "stop_pct": 0.5,
+  "target_pct": 1,
   "about": [
     "Stocks of your watchlist only. A stock that rose 3% or more over the last 5 market days may only be bought. One that fell 3% or more may only be sold.",
-    "It buys when a 15-minute candle closes above yesterday's high, and sells when one closes below yesterday's low. That price is then always on the right side of yesterday's pivot too. One signal a day for each stock, from 9:30 to 14:45.",
-    "The stop-loss is today's low so far for a buy and today's high so far for a sell. If that is more than 1% away there is no trade. The target is twice as far as the stop-loss. Everything closes at 15:10.",
+    "It trades only as the market opens, from 9:15 to 9:30. It buys at once when the price is above yesterday's high, and sells at once when it is below yesterday's low. It waits for no candle. That price is always on the right side of yesterday's pivot too. One signal a day for each stock.",
+    "The stop-loss is 0.5% and the target 1% from the price it got. Everything still open closes at 15:10.",
     "The 3% is the app's own reading of \"momentum\". No number was given."
   ],
   "past": {
-    "from": "2026-07-02",
+    "from": "2026-01-01",
     "to": "2026-12-29",
-    "days": 123,
+    "days": 244,
     "capital_rupees": 1000000,
     "of": [
-      { "name": "All", "trades": 113, "won": 37, "net_rupees": -31518, "average_rupees": -279, "profit_factor": 0.73 },
-      { "name": "Buys", "trades": 55, "won": 18, "net_rupees": -13812, "average_rupees": -251, "profit_factor": 0.75 },
-      { "name": "Sells", "trades": 58, "won": 19, "net_rupees": -17706, "average_rupees": -305, "profit_factor": 0.71 }
+      { "name": "All", "trades": 1031, "won": 323, "net_rupees": -273792, "average_rupees": -266, "profit_factor": 0.68 },
+      { "name": "Buys", "trades": 498, "won": 130, "net_rupees": -212691, "average_rupees": -427, "profit_factor": 0.53 },
+      { "name": "Sells", "trades": 533, "won": 193, "net_rupees": -61102, "average_rupees": -115, "profit_factor": 0.85 }
     ],
-    "says": "It lost money, on 20 stocks. 262 more signals were skipped because the stop-loss was more than 1% away."
+    "says": "It lost money, and by more than bad luck explains. Played on 48 stocks: the 20 of your first watchlist from June on, and 33 large ones, 28 of them others, up to 19 October. Real prices at the open have a wider gap between buying and selling than assumed here, so real trades can do worse.",
+    "more": {"average_win": 1839, "average_loss": -1226, "largest_win": 2343, "largest_loss": -1454, "deepest_fall": -283362, "losing_run": 15, "charges": 126805, "at_target": 287, "at_stop": 699, "other_end": 45},
+    "months": [
+      { "month": "2026-01", "trades": 81, "won": 23, "net_rupees": -35012 },
+      { "month": "2026-02", "trades": 71, "won": 17, "net_rupees": -41200 },
+      { "month": "2026-03", "trades": 97, "won": 37, "net_rupees": -3320 },
+      { "month": "2026-04", "trades": 101, "won": 33, "net_rupees": -18612 },
+      { "month": "2026-05", "trades": 73, "won": 29, "net_rupees": 2568 },
+      { "month": "2026-06", "trades": 118, "won": 36, "net_rupees": -33797 },
+      { "month": "2026-07", "trades": 105, "won": 28, "net_rupees": -46221 },
+      { "month": "2026-08", "trades": 75, "won": 19, "net_rupees": -36106 },
+      { "month": "2026-09", "trades": 92, "won": 31, "net_rupees": -20819 },
+      { "month": "2026-10", "trades": 97, "won": 34, "net_rupees": -11483 },
+      { "month": "2026-11", "trades": 88, "won": 27, "net_rupees": -19260 },
+      { "month": "2026-12", "trades": 33, "won": 9, "net_rupees": -10530 }
+    ],
+    "points": [
+      "Most profitable trade: 2 January, NTPC, 9:16 to 10:20, bought at ₹337.55 and sold at ₹340.90, +₹2,343.",
+      "11 of the 12 months lost, a little each. That is a pattern, not one bad stretch.",
+      "Charges took ₹1.27 lakh, almost half of the loss. With a 1% target they weigh a lot.",
+      "540 of 1,031 trades were closed within 5 minutes, and 427 of those lost. In the first minutes 0.5% is a normal swing.",
+      "Buying was worse than selling: 26% of buys won, 36% of sells.",
+      "Up to 20 trades on one day. With your PAPER limits for open positions and trades per day not all of them would be taken."
+    ]
   }
 }

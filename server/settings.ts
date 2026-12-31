@@ -194,7 +194,7 @@ export function saveSection(db: Db, strategy: StrategyFile, section: string, val
       errors = checkSignal(known, strategy.signal.square_off);
       break;
     case 'strategy':
-      errors['switchDaily'] = 'Use the buttons under Strategy values';
+      errors['switchDaily'] = 'Use the buttons under Numbers for Default and Tuned';
       break;
     case 'tests':
       errors = checkTests(known, current.tests);

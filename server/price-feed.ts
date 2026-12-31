@@ -80,6 +80,9 @@ export interface FeedDeps {
   want: () => { stocks: string[]; indices: string[]; warmupDays: number };
   /** O17: market days of candles before today that the named strategies need of this name. */
   warmupFor?: (w: Watch) => number;
+  /** D109: market days it needs for a strategy that trades as the market opens. 0: none does. */
+  openingDays?: (w: Watch) => number;
+  onOpening?: (w: Watch, before: Candle[]) => void;
   /** Instruments of open positions: always subscribed and charted. */
   held: () => Instrument[];
   onTick: (instrumentId: string, q: Quote) => void;
@@ -97,6 +100,8 @@ export class PriceFeed implements MarketData {
   readonly candles = new Map<string, Candle[]>();
   /** The same reads with the extra days the named strategies ask for. */
   readonly long = new Map<string, Candle[]>();
+  /** D109: the whole days before today, read once a day ahead of the open. */
+  readonly before = new Map<string, { day: string; candles: Candle[] }>();
   /** Watched name to why it is stopped (N6: unknown stops trading and shows the reason). */
   readonly stopped = new Map<string, string>();
   watches: Watch[] = [];
@@ -219,6 +224,7 @@ export class PriceFeed implements MarketData {
     const token = this.d.accessToken();
     if (!token || !this.d.isTradingDay()) return this.stop();
     if (this.ticker && this.tickerToken !== token) this.stop();
+    this.opening();
     if (this.busy) return;
     this.busy = this.work(token)
       .then(() => {
@@ -233,6 +239,16 @@ export class PriceFeed implements MarketData {
       .finally(() => {
         this.busy = null;
       });
+  }
+  /** The first 15 minutes, before any candle of today has closed. */
+  private opening(): void {
+    const now = this.d.now();
+    // One minute more, so the strategy itself decides at which second its window ends.
+    if (!this.d.onOpening || !isSessionOpen(now) || istMsOfDay(now) > SESSION_OPEN * MINUTE + CANDLE_MS + MINUTE || this.clockTrouble()) return;
+    for (const w of this.watches) {
+      const b = this.before.get(w.instrument.id);
+      if (b?.day === istDate(now)) this.d.onOpening(w, b.candles);
+    }
   }
   /** Resolves when the work started by second() is done. */
   async idle(): Promise<void> {
@@ -358,6 +374,21 @@ export class PriceFeed implements MarketData {
     // the requests. A slow answer for one name then costs that name its time, not the names behind it.
     const reads: Promise<void>[] = [];
 
+    if (istMsOfDay(at) < SESSION_OPEN * MINUTE + CANDLE_MS) {
+      const today = istDate(at);
+      for (const w of this.watches) {
+        const days = this.d.openingDays?.(w) ?? 0;
+        if (days === 0 || this.before.get(w.instrument.id)?.day === today || at < (this.nextTry.get(`before:${w.underlying}`) ?? 0)) continue;
+        this.nextTry.set(`before:${w.underlying}`, at + CHART_RETRY_MS);
+        reads.push(this.raw(w.instrument, token, daysBack(days)).then((raw) => {
+          const { candles, missing } = cleanCandles(raw.filter(([t]) => istDate(Date.parse(t)) < today), fromIst(today, '09:00'), days);
+          if (missing) this.d.say(`${w.underlying}: the days before today could not be used, because ${missing}`);
+          else this.before.set(w.instrument.id, { day: today, candles });
+        }, (err: unknown) => {
+          if (!(err instanceof KiteError) || err.kind === 'TOKEN') throw err;
+        }));
+      }
+    }
     if (candlesToday > 0) {
       for (const w of this.watches) {
         const done = (this.d.store.getKv<number>(this.doneKey(w.underlying)) ?? 0) >= last;

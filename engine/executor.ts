@@ -2,7 +2,7 @@
 // It is safe to call at any time and any number of times, so a restart simply calls it again.
 import { randomBytes } from 'node:crypto';
 import { pctOf, roundToTick } from '../core/money.ts';
-import { exitLevels, opposite, pointLevels, priceLevels } from '../core/sizing.ts';
+import { exitLevels, opposite, pointLevels } from '../core/sizing.ts';
 import { isSessionOpen, istDate } from '../core/time.ts';
 import type { Instrument, Quote, Side } from '../core/types.ts';
 import { isTerminal, OrderRejected, type Broker, type OrderRequest, type OrderType } from '../brokers/types.ts';
@@ -190,7 +190,7 @@ export class Executor {
 
   private applyFills(p: Position, orders: OrderRecord[]): Position {
     const f = fillsOf(orders);
-    const levels = p.byIndex ? pointLevels(f.entryAvg, p.side, p.byIndex.away, p.instrument.tickPaise) : p.byPrice ? priceLevels(f.entryAvg, p.byPrice, p.instrument.tickPaise) : exitLevels(f.entryAvg, p.side, p.stopPct, p.targetPct, p.instrument.tickPaise);
+    const levels = p.byIndex ? pointLevels(f.entryAvg, p.side, p.byIndex.away, p.instrument.tickPaise) : exitLevels(f.entryAvg, p.side, p.stopPct, p.targetPct, p.instrument.tickPaise);
     const next = this.save({
       ...p,
       filledQty: f.entryQty,
