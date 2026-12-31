@@ -46,7 +46,7 @@ describe('exits', () => {
   });
   it('D45: an exit order the price has left behind is moved after 5 seconds, not 30', async () => {
     const { b, rig, p } = await held();
-    await rig.tick(STOCK.id, p().targetPaise, 5);
+    await rig.tick(STOCK.id, p().targetPaise!, 5);
     const first = b.live('LIMIT');
     await rig.wait(1_000);
     await rig.tick(STOCK.id, PRICE - 2000, 5);

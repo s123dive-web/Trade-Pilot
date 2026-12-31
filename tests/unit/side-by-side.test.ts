@@ -103,7 +103,7 @@ describe('D78 in the running app', () => {
     p.rt.changeSetting('paper', { ...p.rt.getSettings().paper, capital_rupees: 1_000_000, max_daily_loss_pct: 20, max_open_positions: 10, max_trades_per_day: 30 });
     expect(p.rt.changeStrategy('both', undefined).errors).toEqual({});
     expect(p.rt.getSettings()).toMatchObject({ strategy: { switchDaily: false, both: true }, signal: { ema_fast: 9 }, paper: { stop_loss_pct_options: 25, capital_rupees: 1_000_000, max_open_positions: 10 } });
-    expect(p.rt.settingsPage().inRupees.paper).toMatchObject({ daily: 20_000_000, optionsAtOnce: 3 });
+    expect(p.rt.settingsPage().inRupees.paper).toMatchObject({ daily: 20_000_000, optionsAtOnce: 4 });
     await p.rt.switchMode('PAPER');
     await p.zerodhaLogin();
     await p.step();
@@ -132,7 +132,7 @@ describe('D78 in the running app', () => {
     expect(Object.keys(rt.changeSetting('paper', { ...now.paper, stop_loss_pct_options: 60 }).errors)).toEqual(['stop_loss_pct_options']);
     expect(rt.changeSetting('paper', { ...now.paper, max_trades_per_day: 30 }).errors).toEqual({});
     expect(rt.changeSetting('tests', { ...now.tests, vwap_exit_on: true }).errors['vwap_exit_on']).toContain('both sets are in use');
-    expect(rt.changeStrategy('default', undefined).settings.strategy).toEqual({ switchDaily: false, named: ['shraddha-1'] });
+    expect(rt.changeStrategy('default', undefined).settings.strategy).toEqual({ switchDaily: false, named: ['shraddha-1', 'shraddha-2', 'shraddha-3'] });
     expect(rt.changeSetting('tests', { ...now.tests, vwap_exit_on: true }).errors).toEqual({});
     expect(rt.changeStrategy('both', undefined).errors['use']).toContain('A PAPER test is on');
   });

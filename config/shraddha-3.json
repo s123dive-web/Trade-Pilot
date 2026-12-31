@@ -1,0 +1,32 @@
+{
+  "_note": "The owner's own strategy, as told on 31 Dec 2026 (D106). Unproven. REPLAY never uses it.",
+  "kind": "day-break",
+  "id": "shraddha-3",
+  "name": "Shraddha 3 Stocks",
+  "told_on": "2026-12-31",
+  "momentum_days": 5,
+  "momentum_pct": 3,
+  "entry_from": "09:30",
+  "entry_to": "14:45",
+  "stop_at": "today",
+  "max_stop_pct": 1,
+  "reward": 2,
+  "about": [
+    "Stocks of your watchlist only. A stock that rose 3% or more over the last 5 market days may only be bought. One that fell 3% or more may only be sold.",
+    "It buys when a 15-minute candle closes above yesterday's high, and sells when one closes below yesterday's low. That price is then always on the right side of yesterday's pivot too. One signal a day for each stock, from 9:30 to 14:45.",
+    "The stop-loss is today's low so far for a buy and today's high so far for a sell. If that is more than 1% away there is no trade. The target is twice as far as the stop-loss. Everything closes at 15:10.",
+    "The 3% is the app's own reading of \"momentum\". No number was given."
+  ],
+  "past": {
+    "from": "2026-07-02",
+    "to": "2026-12-29",
+    "days": 123,
+    "capital_rupees": 1000000,
+    "of": [
+      { "name": "All", "trades": 113, "won": 37, "net_rupees": -31518, "average_rupees": -279, "profit_factor": 0.73 },
+      { "name": "Buys", "trades": 55, "won": 18, "net_rupees": -13812, "average_rupees": -251, "profit_factor": 0.75 },
+      { "name": "Sells", "trades": 58, "won": 19, "net_rupees": -17706, "average_rupees": -305, "profit_factor": 0.71 }
+    ],
+    "says": "It lost money, on 20 stocks. 262 more signals were skipped because the stop-loss was more than 1% away."
+  }
+}

@@ -7,6 +7,7 @@ import { dayWords, istTime, shortTime } from '../../../core/time.ts';
 import type { HistoryLongPage, HistoryPage, HistoryResult, HistoryRun, HistoryRunId, HistoryUsed } from '../../../server/api-types.ts';
 import { api, useApi } from '../api.ts';
 import { Lines } from '../curve.tsx';
+import { factorText, FACTOR_SAYS } from '../past.tsx';
 import { Banner, Card, Empty, Money } from '../ui.tsx';
 
 const LABEL = 'Simulated on past prices, not real';
@@ -122,10 +123,12 @@ function Figures({ r, real, long = false }: { r: HistoryResult; real: HistoryPag
             across('Trades', (x) => x.trades),
             across('Won', (x) => x.wins),
             across('Won %', wonShare),
+            across('Per trade', (x) => <Rupees paise={x.trades > 0 ? Math.round(x.net / x.trades) : null} />),
+            across('Profit factor', (x) => (x.profitFactor === undefined ? 'Not known' : factorText(x.profitFactor))),
             across('Worst day', (x) => { const low = Math.min(...x.days.map((d) => d.net)); return <Rupees paise={low < 0 ? low : null} />; }),
             across('Deepest fall', (x) => <Rupees paise={x.deepestFall === null ? null : -Math.abs(x.deepestFall)} />),
           ]} />
-          <small>Net result is after all charges. Each column starts with its own {formatRupees(r.used.sets[0]!.limits.capital_rupees * 100, 0)}.{runs.length > 1 ? ' "Both together" is one account of that size that takes the trades of both. It is not the sum of the other two: its trades are sized on what that one account has left.' : ' The tuned values cannot be used now, so only the default ones are here.'}</small>
+          <small>{FACTOR_SAYS} Net result is after all charges. Each column starts with its own {formatRupees(r.used.sets[0]!.limits.capital_rupees * 100, 0)}.{runs.length > 1 ? ' "Both together" is one account of that size that takes the trades of both. It is not the sum of the other two: its trades are sized on what that one account has left.' : ' The tuned values cannot be used now, so only the default ones are here.'}</small>
           <Lines lines={runs.toSorted((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)).map((x) => ({ name: NAMES[x.id], className: CLASSES[x.id], at: totals(x) }))} title="Net result after each day" when={(i) => `After ${shortDay(days[i - 1]!)}`} end={shortDay(days.at(-1)!)} label="Net result after each day, one line for each run. The table Day by day has the same numbers." />
         </Card>
         {kinds.length > 0 && (

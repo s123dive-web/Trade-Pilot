@@ -3,9 +3,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { profitFactor } from '../core/results.ts';
 import { DAY, istMsOfDay, istWeekday, MINUTE } from '../core/time.ts';
 import { KiteError, type KiteApi } from '../brokers/kite/api.ts';
-import type { HistoryLongPage, HistoryPage, HistoryResult, HistoryUsed, ModeAnswer } from './api-types.ts';
+import type { HistoryLongPage, HistoryPage, HistoryResult, HistoryRun, HistoryUsed, ModeAnswer } from './api-types.ts';
 import { loadPastExpiries } from './config.ts';
 import { saveHistory, windowDays } from './history-save.ts';
 import { HistoryStore } from './history-store.ts';
@@ -35,6 +36,9 @@ function isResult(v: unknown): v is HistoryResult {
       && Array.isArray(x.days) && x.days.length === r.days.length && x.days.every((d, i) => d.day === r.days[i] && whole(d.trades, d.net))
       && Array.isArray(x.list) && x.list.every((t) => typeof t.symbol === 'string' && whole(t.openedAt, t.closedAt, t.qty, t.entry, t.exit, t.net)));
 }
+
+/** A run saved before the profit factor was kept gets it from its trades (D107). */
+const withFactor = (x: HistoryRun): HistoryRun => (x.profitFactor !== undefined || x.list.length !== x.trades ? x : { ...x, profitFactor: profitFactor(x.list.map((t) => t.net)) });
 
 export interface HistoryDeps {
   path: string;
@@ -91,7 +95,8 @@ export class History {
     return { ok: true };
   }
   page(real: (day: string) => { trades: number; net: number }): HistoryPage {
-    const result = this.store.getKv<HistoryResult>('result');
+    const saved = this.store.getKv<HistoryResult>('result');
+    const result = saved && { ...saved, runs: saved.runs.map(withFactor) };
     return {
       state: this.state, result, problem: this.problem, loggedIn: this.d.accessToken() !== null,
       changed: result !== null && JSON.stringify(result.used) !== JSON.stringify(this.d.used()),
@@ -106,7 +111,7 @@ export class History {
       const result: unknown = JSON.parse(readFileSync(path, 'utf8'));
       if (!isResult(result)) throw new Error('the file does not have the expected shape');
       return {
-        result: { ...result, runs: result.runs.map((x) => ({ ...x, list: x.list.slice(-LONG_TRADES) })) },
+        result: { ...result, runs: result.runs.map((x) => ({ ...withFactor(x), list: x.list.slice(-LONG_TRADES) })) },
         changed: JSON.stringify(result.used) !== JSON.stringify(this.d.used()), problem: null,
       };
     } catch (err) {

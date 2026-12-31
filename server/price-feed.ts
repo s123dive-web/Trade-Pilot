@@ -24,6 +24,8 @@ const OLD_PRICE_MS = 10_000;
 const CHART_RETRY_MS = 30_000;
 const PREPARE_RETRY_MS = 30_000;
 const DAYS_BACK = 14;
+/** Calendar days that hold this many market days, with room for holidays (D105). */
+const daysBack = (sessions: number): number => Math.max(DAYS_BACK, Math.ceil(sessions * 1.4) + 14);
 const PER_DAY = ((SESSION_CLOSE - SESSION_OPEN) * MINUTE) / CANDLE_MS;
 
 /**
@@ -61,6 +63,13 @@ export function cleanCandles(raw: RawCandle[], now: number, days: number): { can
 /** The first message about a new instrument can come without bid and ask (D52). An index never has them. */
 const complete = (i: Instrument, q: Quote): boolean => i.kind === 'INDEX' || (q.bid !== null && q.ask !== null);
 
+interface Loaded {
+  candles: Candle[];
+  /** The same with the extra days a named strategy asks for. */
+  long: Candle[];
+  missing: string | null;
+}
+
 export interface FeedDeps {
   api: KiteApi;
   wsRoot: string;
@@ -69,10 +78,12 @@ export interface FeedDeps {
   accessToken: () => string | null;
   isTradingDay: () => boolean;
   want: () => { stocks: string[]; indices: string[]; warmupDays: number };
+  /** O17: market days of candles before today that the named strategies need of this name. */
+  warmupFor?: (w: Watch) => number;
   /** Instruments of open positions: always subscribed and charted. */
   held: () => Instrument[];
   onTick: (instrumentId: string, q: Quote) => void;
-  onCandles: (w: Watch, candles: Candle[]) => void;
+  onCandles: (w: Watch, candles: Candle[], long: Candle[]) => void;
   onRefused: () => void;
   /** The price line was refused, which does not have to mean that the login is over (D97). */
   onLineRefused: () => void;
@@ -84,6 +95,8 @@ export interface FeedDeps {
 
 export class PriceFeed implements MarketData {
   readonly candles = new Map<string, Candle[]>();
+  /** The same reads with the extra days the named strategies ask for. */
+  readonly long = new Map<string, Candle[]>();
   /** Watched name to why it is stopped (N6: unknown stops trading and shows the reason). */
   readonly stopped = new Map<string, string>();
   watches: Watch[] = [];
@@ -140,6 +153,19 @@ export class PriceFeed implements MarketData {
       else this.d.say(`The circuit limits could not be read: ${err.message}`);
     }
     return this.circuits.get(i.id) ?? null;
+  }
+  /** D105: read afresh for each signal. What Kite says nothing about is left out. */
+  async volumes(list: Instrument[]): Promise<ReadonlyMap<string, number> | null> {
+    const token = this.d.accessToken();
+    if (!token) return null;
+    try {
+      return await this.d.api.volumes(list.map((i) => i.id), token);
+    } catch (err) {
+      if (!(err instanceof KiteError)) throw err;
+      if (err.kind === 'TOKEN') this.d.onRefused();
+      else this.d.say(`The traded volume of the options could not be read: ${err.message}`);
+      return null;
+    }
   }
   async ensureQuote(i: Instrument): Promise<Quote | null> {
     this.subscribe([i]);
@@ -337,7 +363,7 @@ export class PriceFeed implements MarketData {
         const done = (this.d.store.getKv<number>(this.doneKey(w.underlying)) ?? 0) >= last;
         // After a restart the candle may be done already, but the chart still needs its candles.
         if ((done && this.candles.has(w.instrument.id)) || at < boundary + FIRST_TRY_MS || at < (this.nextTry.get(w.underlying) ?? 0)) continue;
-        reads.push(this.load(w.instrument, token).then(({ candles, missing }) => this.onRead(w, done, boundary, candles, missing)));
+        reads.push(this.load(w, token).then((read) => this.onRead(w, done, boundary, read)));
       }
     }
     // Contracts in a trade get a chart too, but never raise signals.
@@ -358,18 +384,21 @@ export class PriceFeed implements MarketData {
   }
 
   /** What one read of the candle that just closed leads to. Nothing in here waits, so two answers never mix. */
-  private onRead(w: Watch, done: boolean, boundary: number, candles: Candle[], gap: string | null): void {
+  private onRead(w: Watch, done: boolean, boundary: number, { candles, long, missing: gap }: Loaded): void {
     const last = boundary - CANDLE_MS;
     // Only a candle that may raise a signal needs the second read. A chart does not.
     const late = this.d.now() > boundary + GIVE_UP_MS;
-    const doubt = gap || done ? null : (this.clockTrouble() ?? this.unsettled(w.underlying, candles));
+    const doubt = gap || done ? null : (this.clockTrouble() ?? this.unsettled(w.underlying, long));
     const missing = gap ?? (late ? null : doubt);
     if (missing && !late) {
       this.nextTry.set(w.underlying, this.d.now() + RETRY_MS);
       return;
     }
-    if (!missing) this.candles.set(w.instrument.id, candles);
-    else this.nextTry.set(w.underlying, this.d.now() + CHART_RETRY_MS);
+    if (!missing) {
+      this.candles.set(w.instrument.id, candles);
+      this.long.set(w.instrument.id, long);
+    }
+    if (missing) this.nextTry.set(w.underlying, this.d.now() + CHART_RETRY_MS);
     if (done) return;
     this.firstRead.delete(w.underlying);
     // Written before the engine runs, so a crash can never act on the same candle twice.
@@ -384,7 +413,7 @@ export class PriceFeed implements MarketData {
     } else {
       this.stopped.delete(w.underlying);
       this.noticeChange(w.underlying, candles);
-      this.d.onCandles(w, candles);
+      this.d.onCandles(w, candles, long);
     }
     this.d.onChange();
   }
@@ -406,15 +435,18 @@ export class PriceFeed implements MarketData {
     this.used.set(name, candles.at(-1)!);
   }
 
-  private raw(i: Instrument, token: string): Promise<RawCandle[]> {
+  private raw(i: Instrument, token: string, back = DAYS_BACK): Promise<RawCandle[]> {
     const now = this.d.now();
-    return this.d.api.candles(i.token, `${istDate(now - DAYS_BACK * DAY)} 09:15:00`, `${istDate(now)} 15:30:00`, token);
+    return this.d.api.candles(i.token, `${istDate(now - back * DAY)} 09:15:00`, `${istDate(now)} 15:30:00`, token);
   }
-  private async load(i: Instrument, token: string): Promise<{ candles: Candle[]; missing: string | null }> {
+  private async load(w: Watch, token: string): Promise<Loaded> {
     try {
-      return cleanCandles(await this.raw(i, token), this.d.now(), this.d.want().warmupDays);
+      const [usual, more] = [this.d.want().warmupDays, this.d.warmupFor?.(w) ?? 0];
+      const raw = await this.raw(w.instrument, token, daysBack(more));
+      const read = cleanCandles(raw, this.d.now(), usual);
+      return { ...read, long: more > usual ? cleanCandles(raw, this.d.now(), more).candles : read.candles };
     } catch (err) {
-      if (err instanceof KiteError && err.kind !== 'TOKEN') return { candles: [], missing: err.message };
+      if (err instanceof KiteError && err.kind !== 'TOKEN') return { candles: [], long: [], missing: err.message };
       throw err;
     }
   }

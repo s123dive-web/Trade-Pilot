@@ -1,5 +1,6 @@
 // O16: plays past market days through the PAPER engine, minute by minute, on a clock of its own.
 // It has no network and no file. Every rule, gate, size, stop, target, exit and charge is the engine's, not a copy.
+import { covers, warmupOf } from '../core/named.ts';
 import { roundToTick } from '../core/money.ts';
 import { CANDLE_MS, candleClose, fromIst, MINUTE, SESSION_CLOSE, SESSION_OPEN } from '../core/time.ts';
 import type { Candle, Instrument, Quote } from '../core/types.ts';
@@ -79,6 +80,10 @@ export async function playHistory({ prices, cfg, halfSpreadPct }: HistoryOptions
       return at.get(i.id) ?? null;
     },
     options: () => chain,
+    volumes: async (list) => new Map(list.flatMap((i) => {
+      const bars = prices.minutes(i.id, day)?.filter((c) => c.ts < now - (now % MINUTE)) ?? [];
+      return bars.length > 0 ? [[i.id, bars.reduce((n, c) => n + c.volume, 0)]] : [];
+    })),
     // Past circuit limits are not known. These are wide enough to let every stock through (O16).
     circuit: async () => ({ upper: Number.MAX_SAFE_INTEGER, lower: 1, ts: now }),
   };
@@ -116,12 +121,12 @@ export async function playHistory({ prices, cfg, halfSpreadPct }: HistoryOptions
   };
 
   /** Completed candles of today and up to `warmup` earlier market days, without a hole, as the app hands them to the engine. */
-  const candlesFor = (w: Watch, close: number): Candle[] | null => {
+  const candlesFor = (w: Watch, close: number, days: number): Candle[] | null => {
     const today = (prices.quarters(w.instrument.id, day) ?? []).filter((c) => candleClose(c.ts) <= close);
     const open = fromIst(day, '09:15');
     if (today.length !== (close - open) / CANDLE_MS || !today.every((c, n) => c.ts === open + n * CANDLE_MS)) return null;
     const list = [...today];
-    const earlier = prices.known.filter((d) => d < day).slice(-cfg.signal.warmup_trading_days).reverse();
+    const earlier = prices.known.filter((d) => d < day).slice(-days).reverse();
     for (const d of earlier) {
       const past = prices.quarters(w.instrument.id, d);
       const whole = (w.kind === 'STOCK' ? prices.stockCandles?.(d) : undefined) ?? CANDLES_A_DAY;
@@ -134,17 +139,17 @@ export async function playHistory({ prices, cfg, halfSpreadPct }: HistoryOptions
   /** Inside one minute only its lowest and highest price are known. If a stop and a target both lie in it, the stop counts. */
   const insideMinute = async (ts: number): Promise<void> => {
     const hits = engine.live().filter((p) => p.state === 'OPEN').flatMap((p) => {
-      const look = (on: Instrument, up: boolean, l: { stop: number; target: number }) => {
+      const look = (on: Instrument, up: boolean, l: { stop: number; target: number | null }) => {
         const bar = minuteOf(on.id, ts);
         if (!bar) return [];
         const stop = up ? bar.low <= l.stop : bar.high >= l.stop;
-        const target = up ? bar.high >= l.target : bar.low <= l.target;
-        return stop || target ? [{ p, on, stop, both: stop && target, price: stop ? l.stop : l.target }] : [];
+        const target = l.target !== null && (up ? bar.high >= l.target : bar.low <= l.target);
+        return stop || target ? [{ p, on, stop, both: stop && target, price: stop ? l.stop : l.target!, far: Math.abs((stop ? l.stop : l.target!) - bar.open) / bar.open }] : [];
       };
       return [...(p.byIndex ? look(p.byIndex.index, p.direction === 'LONG', p.byIndex) : []), ...look(p.instrument, p.side === 'BUY', { stop: p.stopPaise, target: p.targetPaise })];
     });
     // Stops first. A trade whose target is in the same minute goes before the rest, or their prices could give it the target.
-    hits.sort((a, b) => Number(b.stop) - Number(a.stop) || Number(b.both) - Number(a.both) || Math.abs(a.price - a.p.entryPaise) - Math.abs(b.price - b.p.entryPaise));
+    hits.sort((a, b) => Number(b.stop) - Number(a.stop) || Number(b.both) - Number(a.both) || a.far - b.far);
     for (const { p, on, price } of hits) {
       const still = () => engine.live().some((x) => x.id === p.id);
       // The first tick reaches the price, and the order it sets off is filled by the next one.
@@ -167,8 +172,9 @@ export async function playHistory({ prices, cfg, halfSpreadPct }: HistoryOptions
       const close = ts - CHECK_AFTER_MS;
       if (close > open && (close - open) % CANDLE_MS === 0) {
         for (const w of prices.watches) {
-          const candles = candlesFor(w, close);
-          if (candles) await engine.onCandles(w, candles);
+          const candles = candlesFor(w, close, cfg.signal.warmup_trading_days);
+          const more = Math.max(0, ...(cfg.sets ?? []).flatMap((s) => (s.named && covers(s.named, w) ? [warmupOf(s.named)] : [])));
+          if (candles) await engine.onCandles(w, candles, more > cfg.signal.warmup_trading_days ? candlesFor(w, close, more)! : candles);
           else holes.add(w.underlying);
         }
       }

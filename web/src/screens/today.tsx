@@ -337,7 +337,7 @@ function OpenTrades({ state }: { state: AppState }) {
               <div className="big">{waiting ? <span>No result yet</span> : <Money paise={p.net} signed />}</div>
               <small>{waiting ? `Order sent to ${p.side === 'BUY' ? 'buy' : 'sell'}` : p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} /></small>
               <Range p={p} />
-              {p.byIndex && <small>Closes when {p.byIndex.name} is at {points(p.byIndex.stop)} (stop-loss) or {points(p.byIndex.target)} (target). The prices in the bar are the second line of defence.</small>}
+              {p.byIndex && <small>{p.byIndex.target === null ? <>Closes when {p.byIndex.name} touches its Jurik line, now {points(p.byIndex.stop)}, or when the line or MACD turns. The stop above is the second line of defence.</> : <>Closes when {p.byIndex.name} is at {points(p.byIndex.stop)} (stop-loss) or {points(p.byIndex.target)} (target). The prices in the bar are the second line of defence.</>}</small>}
             </li>
           );
         })}
@@ -411,6 +411,9 @@ function ClosedTrades({ state }: { state: AppState }) {
 
 /** Where the last price is between the stop and the target. The words carry the same facts as the picture. */
 function Range({ p }: { p: AppState['open'][number] }) {
+  const now = <span>Now{p.last === null ? <b>no price yet</b> : <Money paise={p.last} />}</span>;
+  // Without a target there is no far end to draw towards (D105).
+  if (p.target === null) return <div className="range"><div className="ends flat"><span>Stop<Money paise={p.stop} /></span>{now}<span>Target<b>none</b></span></div></div>;
   // t runs from 0 at the stop to 1 at the target, along the curve M6 32 Q100 -20 194 32.
   const t = p.last === null ? null : Math.max(0, Math.min(1, (p.last - p.stop) / (p.target - p.stop)));
   return (
@@ -419,7 +422,7 @@ function Range({ p }: { p: AppState['open'][number] }) {
         <path d="M6 32Q100-20 194 32" />
         {t !== null && <circle cx={6 + 188 * t} cy={32 - 104 * t * (1 - t)} r="5" />}
       </svg>
-      <div className="ends"><span>Stop<Money paise={p.stop} /></span><span>Now{p.last === null ? <b>no price yet</b> : <Money paise={p.last} />}</span><span>Target<Money paise={p.target} /></span></div>
+      <div className="ends"><span>Stop<Money paise={p.stop} /></span>{now}<span>Target<Money paise={p.target} /></span></div>
     </div>
   );
 }

@@ -152,7 +152,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - G4 Trades taken today < `max_trades_per_day`; open positions < `max_open_positions`.
 - G5 No open position and no pending order on the same underlying; at least 30 minutes since the last exit on it. For index options, also none on another index in the same direction (D60). With several strategies in PAPER, each looks at its own trades only (D78, D103). In LIVE every trade counts, whichever strategy made it (D103, D104).
 - G6 Liquidity: best bid and ask both present; spread ≤ 0.5% of last price for options, ≤ 0.1% for stocks; option last price ≥ ₹20.
-- G7 Worth it after costs: `target profit in rupees ≥ 3 × estimated round-trip charges` (O5).
+- G7 Worth it after costs: `target profit in rupees ≥ 3 × estimated round-trip charges` (O5). A trade without a target counts a gain as large as its risk (D105).
 - G8 Time: entries only from signals inside the O2 window. At 15:10 IST exit every open position and cancel every pending order. No position is ever carried overnight.
 - G9 Data is fresh: last tick for the instrument is under 5 seconds old; otherwise skip. A tick that the exchange made more than 10 seconds before it arrived counts with its real age (D98).
 - A stock whose price jumped 10% or more overnight inside the candles in use gets no new trade in PAPER, in LIVE and in the simulation of past days (D100).
@@ -288,11 +288,14 @@ The last 10 market days, played through the PAPER engine with the PAPER settings
 10. The owner can ask for a longer run (D88). `scripts/save-history.ts --days N` saves its prices in a file of its own, `history-N.db`, and `scripts/play-history.ts` plays it with the same engine and writes the trades. The app never plays it. When its result lies in `data/history-180/`, Results shows it as it was made, in a section under the 10 days: also month by month, and with the newest 200 trades of each run (D89).
 
 ## O17. Named strategies, and several at once
-1. A named strategy has a file of its own in `config/`. A file with a wrong or missing value is not used, and nothing trades by it. The first is Shraddha 1, `config/shraddha-1.json` (D103).
+1. A named strategy has a file of its own in `config/`. A file with a wrong or missing value is not used, and nothing trades by it. There are three: Shraddha 1 (D103), Shraddha 2 Jurik (D105) and Shraddha 3 Stocks (D106).
 2. Shraddha 1 looks at NIFTY and BANKNIFTY, when they are on the watchlist. The 09:15 candle is skipped. The high and low of the 09:30 candle are the range. The first later 15-minute candle that closes above the high is LONG (buys a call), the first that closes below the low is SHORT (buys a put). Equal is not a break. One signal a day for each index, last entry 14:45. A missing candle today means no signal.
 3. Its stop-loss is 25 index points and its target 50, from the index price at entry. The position closes when the live index price reaches either, or at 15:10. The option's own stop-loss order rests ₹25 under the entry and its target is ₹50 above, as a second defence. The size comes from the ₹25.
 4. The owner ticks the strategies that trade in Settings: default, tuned and each named one. At least one stays ticked. Capital, open positions, trades a day and all loss limits are shared by all of them. Trades carry the name of the strategy, and Results shows each apart.
-5. LIVE takes the same ticks (D104). While LIVE is on nothing can be added, a named one can be taken off. REPLAY never uses them, and the runs of O16 do not either.
+5. Shraddha 2 Jurik looks at NIFTY and BANKNIFTY on 1-hour candles from 09:15. LONG when the Jurik line (length 9, phase 0.15) is green, MACD (12, 26, 9) is above its signal line and the close is above the line; SHORT when all three are the other way. It counts only at the first hour close at which line and MACD agree, 10:15 to 14:45. It buys one option: that of the in-the-money strike whose insuring option has the highest volume today, nearest expiry that is not today. This equals the future plus option the owner asked for, without a future (N3). It closes when the index touches the line, which moves every hour, when line or MACD turns, or at 15:10. No target.
+6. Shraddha 3 Stocks looks at the stocks of the watchlist. Moved 3% or more up over 5 market days and a 15-minute close above yesterday's high is LONG; 3% or more down and a close below yesterday's low is SHORT. One signal a day for each stock, 09:30 to 14:45. Stop-loss at today's low (LONG) or high (SHORT) so far; more than 1% away means no trade. The target is twice as far.
+7. Results shows for each strategy its share won, net result, result per trade and profit factor, from its own trades, and beside that what it did on the same past prices, labelled as simulated (D107).
+8. LIVE takes the same ticks (D104). While LIVE is on nothing can be added, a named one can be taken off. REPLAY never uses them, and the runs of O16 do not either.
 
 </objectives>
 
@@ -428,7 +431,7 @@ The owner asked on 28 Dec 2026 for P8 to P12 in one go, without the stops (D64).
 | O14 | P12 | circuit cases on the mock |
 | O15 | after P12 | `tests/unit/profit-check.test.ts`, `tests/e2e/profit-check.test.ts` |
 | O16 | after P12 | `tests/unit/history-save.test.ts`, `tests/unit/history-run.test.ts`, `tests/unit/history-server.test.ts`, `tests/e2e/history.test.ts` |
-| O17 | after P12 | `tests/unit/shraddha.test.ts`, `tests/unit/side-by-side.test.ts`, `tests/e2e/paper.test.ts` |
+| O17 | after P12 | `tests/unit/shraddha.test.ts`, `tests/unit/shraddha-2-3.test.ts`, `tests/unit/side-by-side.test.ts`, `tests/e2e/paper.test.ts` |
 | S11 | P10, P11 | REPLAY and LIVE unchanged with a test on |
 | N8 items 1 to 8 | P8 to P12 | named in each phase report |
 

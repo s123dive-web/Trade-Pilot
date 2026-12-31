@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChargesFile } from '../core/costs.ts';
 import { toPaise } from '../core/money.ts';
-import { checkRangeRules, type RangeRules } from '../core/opening-range.ts';
+import { checkNamedRules, type NamedRules } from '../core/named.ts';
 import { fromIst, type HolidayFile } from '../core/time.ts';
+import type { PastTest } from './api-types.ts';
 import type { Candle, ExecutionConfig, GateConfig, Limits, PaperTests, SignalConfig } from '../core/types.ts';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -28,16 +29,22 @@ export function loadTuned(): unknown {
   }
 }
 export interface NamedStrategy {
-  rules: RangeRules;
+  rules: NamedRules;
   about: string[];
+  past: PastTest | null;
+}
+/** Shown only, so a file without it still trades. */
+function pastTest(raw: unknown): PastTest | null {
+  const p = raw as PastTest | undefined;
+  return p && isDate(p.from) && isDate(p.to) && Array.isArray(p.of) && typeof p.says === 'string' && p.of.every((x) => typeof x?.name === 'string' && [x.trades, x.won, x.net_rupees, x.average_rupees].every(Number.isFinite)) ? p : null;
 }
 /** D103: the owner's own named strategies, one file each. One that is missing or broken is left out and does not trade. */
-export function loadNamed(files: string[] = ['config/shraddha-1.json']): NamedStrategy[] {
+export function loadNamed(files: string[] = ['config/shraddha-1.json', 'config/shraddha-2.json', 'config/shraddha-3.json']): NamedStrategy[] {
   return files.flatMap((file) => {
     try {
-      const raw = readJson(file) as { about?: unknown };
-      const rules = checkRangeRules(raw);
-      return rules ? [{ rules, about: Array.isArray(raw.about) ? raw.about.filter((t) => typeof t === 'string') : [] }] : [];
+      const raw = readJson(file) as { about?: unknown; past?: unknown };
+      const rules = checkNamedRules(raw);
+      return rules ? [{ rules, about: Array.isArray(raw.about) ? raw.about.filter((t) => typeof t === 'string') : [], past: pastTest(raw.past) }] : [];
     } catch {
       return [];
     }
@@ -45,6 +52,16 @@ export function loadNamed(files: string[] = ['config/shraddha-1.json']): NamedSt
 }
 export const loadReplayCharges = (): ChargesFile => readJson('config/charges.replay-fixture.json') as ChargesFile;
 export const loadCharges = (): ChargesFile => readJson('config/charges.json') as ChargesFile;
+
+/** What the default and the tuned values did on the same past prices (D107). Shown only. */
+export function loadPastValues(): { default: PastTest | null; tuned: PastTest | null } {
+  try {
+    const raw = readJson('config/past-values.json') as { default?: unknown; tuned?: unknown };
+    return { default: pastTest(raw.default), tuned: pastTest(raw.tuned) };
+  } catch {
+    return { default: null, tuned: null };
+  }
+}
 
 /** O16: what the replay of past days assumes, and the option expiries of days before the app kept them itself. */
 export const loadHalfSpread = (): { stocks: number; options: number } => (readJson('config/history.json') as { half_spread_pct: { stocks: number; options: number } }).half_spread_pct;

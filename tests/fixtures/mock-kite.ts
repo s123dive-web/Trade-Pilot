@@ -107,6 +107,8 @@ export async function mockKite() {
     clockAhead: 0,
     /** What a quote says about a stock, in rupees. Made-up and far from every price, so G11 passes unless a test sets others. */
     circuit: (_id: string): Record<string, unknown> | null => ({ upper_circuit_limit: 100_000, lower_circuit_limit: 1 }),
+    /** How much of it was traded today. */
+    volume: (_id: string): unknown => 1000,
     quoteTrouble: null as null | { status: number; error_type: string },
     /** Changes what a historical request answers. */
     editCandles: (list: Candle[]) => list,
@@ -284,7 +286,7 @@ export async function mockKite() {
         // A name Kite has nothing about is left out of the answer.
         const rows = url.searchParams.getAll('i').filter((id) => listed().has(id)).flatMap((id) => {
           const row = state.circuit(id);
-          return row ? [[id, { instrument_token: 0, last_price: 1, ...row }]] : [];
+          return row ? [[id, { instrument_token: 0, last_price: 1, volume: state.volume(id), ...row }]] : [];
         });
         return send(res, 200, { status: 'success', data: Object.fromEntries(rows) });
       }

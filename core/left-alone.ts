@@ -17,7 +17,7 @@ export interface Booked {
   day: string;
   direction: Direction;
   stopPaise: number;
-  targetPaise: number;
+  targetPaise: number | null;
   closedAt: number;
   rules?: string | undefined;
   test?: string | undefined;
@@ -38,7 +38,7 @@ export function leftAlonePrice(p: Booked, candles: Candle[]): number | null {
     if (!seen) return null;
     const { row, c } = seen;
     if (long ? c.low <= p.stopPaise : c.high >= p.stopPaise) return ts === first ? p.stopPaise : long ? Math.min(c.open, p.stopPaise) : Math.max(c.open, p.stopPaise);
-    if (long ? c.high >= p.targetPaise : c.low <= p.targetPaise) return p.targetPaise;
+    if (p.targetPaise !== null && (long ? c.high >= p.targetPaise : c.low <= p.targetPaise)) return p.targetPaise;
     if (istMsOfDay(ts) + CANDLE_MS > parseHhmm(cfg.square_off) * MINUTE) return c.close;
     if (row.signal !== 'NONE' && row.signal !== p.direction) return c.close;
     if (p.test === VWAP_EXIT && leavesVwap({ kind: 'STOCK', test: p.test, direction: p.direction }, row.close / 100, row.vwap)) return c.close;

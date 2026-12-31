@@ -1,0 +1,34 @@
+{
+  "_note": "The owner's own strategy, as told on 31 Dec 2026 (D105). Unproven. REPLAY never uses it.",
+  "kind": "jurik",
+  "id": "shraddha-2",
+  "name": "Shraddha 2 Jurik",
+  "told_on": "2026-12-31",
+  "indices": ["NIFTY", "BANKNIFTY"],
+  "length": 9,
+  "phase": 0.15,
+  "macd": [12, 26, 9],
+  "warmup_days": 25,
+  "entry_from": "10:15",
+  "entry_to": "14:45",
+  "strikes": 10,
+  "about": [
+    "NIFTY and BANKNIFTY only, on 1-hour candles. The Jurik line has length 9 and phase 0.15, the MACD 12, 26 and 9, as on your TradingView chart.",
+    "When the Jurik line is green, the MACD is above its signal and the price closes above the line, it buys a call. When all three point down, it buys a put. It acts once, at the hour in which they first agree, from 10:15 to 14:45.",
+    "The stop-loss is the Jurik line itself and moves with it every hour. It also closes when the line or the MACD turns the other way, and always at 15:10. There is no target.",
+    "You described a future with an option as a hedge. A future plus a put wins and loses nearly the same as a call at that strike, and the other way round. So the app buys that one option: in the money, nearest weekly or monthly expiry, the strike with the most volume. No future is traded.",
+    "As a second line of defence the option has its own stop-loss order. It is never further than 90% under the price paid."
+  ],
+  "past": {
+    "from": "2026-07-02",
+    "to": "2026-12-29",
+    "days": 123,
+    "capital_rupees": 1000000,
+    "of": [
+      { "name": "All", "trades": 42, "won": 19, "net_rupees": 389369, "average_rupees": 9271, "profit_factor": 2.39 },
+      { "name": "NIFTY", "trades": 30, "won": 13, "net_rupees": 398630, "average_rupees": 13288, "profit_factor": 2.97 },
+      { "name": "BANKNIFTY", "trades": 12, "won": 6, "net_rupees": -9261, "average_rupees": -772, "profit_factor": 0.88 }
+    ],
+    "says": "One NIFTY trade on 8 July made about ₹4.2 lakh. Without it the other 41 lost about ₹32,000 together, so this good number is not proof. 54 signals had no option price and are not in it."
+  }
+}
