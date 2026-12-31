@@ -36,10 +36,10 @@ describe('WebSocket ticks', () => {
     ltp.writeInt32BE(1234, 4);
     const all = frame([packet({ token: 111, ltp: 150000, bid: 149995, ask: 150000 }), packet({ token: 256265, ltp: 2400000 }), quote, ltp, Buffer.alloc(13), packet({ token: 7, ltp: 0, bid: 1, ask: 1 })]);
     expect(parseTicks(all)).toEqual([
-      { token: 111, ltp: 150000, bid: 149995, ask: 150000, bids: [[149995, 500]], asks: [[150000, 500]] },
-      { token: 256265, ltp: 2400000, bid: null, ask: null },
-      { token: 5, ltp: 999, bid: null, ask: null },
-      { token: 6, ltp: 1234, bid: null, ask: null },
+      { token: 111, ltp: 150000, bid: 149995, ask: 150000, bids: [[149995, 500]], asks: [[150000, 500]], madeAt: null },
+      { token: 256265, ltp: 2400000, bid: null, ask: null, madeAt: null },
+      { token: 5, ltp: 999, bid: null, ask: null, madeAt: null },
+      { token: 6, ltp: 1234, bid: null, ask: null, madeAt: null },
     ]);
     expect(parseTicks(packet({ token: 1, ltp: 1, bid: 0, ask: 5 }).subarray(0, 1))).toEqual([]);
     expect(parseTicks(all.subarray(0, 100))).toEqual([]);
@@ -53,6 +53,10 @@ describe('WebSocket ticks', () => {
       p.writeInt32BE(200 - price, 128 + i * 12);
     }
     expect(parseTicks(frame([p]))[0]).toMatchObject({ bids: [[99, 500], [98, 40], [95, 7]], asks: [[101, 500], [102, 41], [103, 1], [105, 8]] });
+  });
+  it('D98: reads when the exchange made the price, for a stock and for an index', () => {
+    const madeAt = fromIst('2026-12-22', '10:00');
+    expect(parseTicks(frame([packet({ token: 1, ltp: 100, bid: 99, ask: 101, madeAt }), packet({ token: 2, ltp: 100, madeAt })])).map((t) => t.madeAt)).toEqual([madeAt, madeAt]);
   });
   it('an empty side of the book is null, not 0', () => {
     expect(parseTicks(frame([packet({ token: 1, ltp: 100, bid: 0, ask: 105 })]))[0]).toMatchObject({ bid: null, ask: 105 });

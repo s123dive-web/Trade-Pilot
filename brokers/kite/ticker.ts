@@ -11,12 +11,16 @@ export interface Tick {
   /** Only in a full packet. */
   bids?: Depth;
   asks?: Depth;
+  /** When the exchange made this price, in UTC milliseconds. null when the packet does not say. Whole seconds. */
+  madeAt: number | null;
 }
 
 const LTP = 8;
 const INDEX = [28, 32];
 const QUOTE = 44;
 const FULL = 184;
+/** Where the exchange's own time stands. The other packets have none. */
+const TIME_AT: Record<number, number> = { 32: 28, [FULL]: 60 };
 const price = (v: number): number | null => (v > 0 ? v : null);
 /** Five levels of 12 bytes each: quantity, price, orders. Empty levels are left out. */
 const levels = (p: Buffer, from: number): Depth =>
@@ -36,7 +40,8 @@ export function parseTicks(buf: Buffer): Tick[] {
     if (ltp === null) continue;
     const full = size === FULL;
     // Five bids start at byte 64 and five offers at 124.
-    out.push({ token: p.readUInt32BE(0), ltp, bid: full ? price(p.readInt32BE(68)) : null, ask: full ? price(p.readInt32BE(128)) : null, ...(full ? { bids: levels(p, 64), asks: levels(p, 124) } : {}) });
+    const seconds = TIME_AT[size] === undefined ? 0 : p.readInt32BE(TIME_AT[size]);
+    out.push({ token: p.readUInt32BE(0), ltp, bid: full ? price(p.readInt32BE(68)) : null, ask: full ? price(p.readInt32BE(128)) : null, ...(full ? { bids: levels(p, 64), asks: levels(p, 124) } : {}), madeAt: seconds > 0 ? seconds * 1000 : null });
   }
   return out;
 }
@@ -48,7 +53,7 @@ export interface TickerDeps {
   url: string;
   onTicks: (ticks: Tick[]) => void;
   onStatus: () => void;
-  /** Kite refused the token. */
+  /** The line was refused with a 403. That can be the login, but also a short block, so it has to be checked (D97). */
   onRefused: () => void;
   /** An order changed. Only a hint: the message itself is not used. */
   onOrder: () => void;

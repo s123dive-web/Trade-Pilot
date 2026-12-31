@@ -170,6 +170,8 @@ export interface EngineConfig {
   profitCheck?: boolean;
   /** D78: two sets of rules side by side, in this order. PAPER only. Left out: `signal` and `limits` are the only set. */
   sets?: RuleSet[];
+  /** D99: the most the exchange takes in one order, in units, by index. Left out in REPLAY and for past days: not checked. */
+  orderMax?: Record<string, number>;
 }
 
 /** Entry rules with their stop-loss and target. Capital, counts and loss limits are the same in every set. */

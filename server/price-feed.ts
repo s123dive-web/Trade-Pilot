@@ -19,6 +19,8 @@ const MAX_CLOCK_OFF_MS = 5_000;
 /** G11: signals of one check share one read of the circuit limits. */
 const CIRCUIT_REUSE_MS = 60_000;
 const QUOTE_WAIT_MS = 5_000;
+/** D98: a price that the exchange made longer ago than this before it arrived is an old one, sent again or sent late. */
+const OLD_PRICE_MS = 10_000;
 const CHART_RETRY_MS = 30_000;
 const PREPARE_RETRY_MS = 30_000;
 const DAYS_BACK = 14;
@@ -72,6 +74,8 @@ export interface FeedDeps {
   onTick: (instrumentId: string, q: Quote) => void;
   onCandles: (w: Watch, candles: Candle[]) => void;
   onRefused: () => void;
+  /** The price line was refused, which does not have to mean that the login is over (D97). */
+  onLineRefused: () => void;
   /** Kite says one of the owner's orders changed. */
   onOrder: () => void;
   onChange: () => void;
@@ -160,7 +164,7 @@ export class PriceFeed implements MarketData {
   get connected(): boolean {
     return this.ticker?.connected ?? false;
   }
-  /** Prices should be moving but nothing has arrived for 10 seconds. */
+  /** Prices should be moving but nothing new has arrived for 10 seconds. Old prices do not count. */
   stale(): boolean {
     const now = this.d.now();
     return this.ticker !== null && isSessionOpen(now) && now - Math.max(this.lastTick, this.startedAt) > 10_000;
@@ -245,7 +249,7 @@ export class PriceFeed implements MarketData {
       this.tickerToken = token;
       this.ticker = new KiteTicker({
         url: `${this.d.wsRoot}?${new URLSearchParams({ api_key: this.d.api.apiKey, access_token: token })}`,
-        onTicks: (t) => this.onTicks(t), onStatus: this.d.onChange, onRefused: this.d.onRefused, onOrder: this.d.onOrder,
+        onTicks: (t) => this.onTicks(t), onStatus: this.d.onChange, onRefused: this.d.onLineRefused, onOrder: this.d.onOrder,
       });
       this.ticker.subscribe([...this.byToken.keys()]);
     }
@@ -294,12 +298,26 @@ export class PriceFeed implements MarketData {
     for (const t of ticks) {
       const i = this.byToken.get(t.token);
       if (!i) continue;
-      const q: Quote = { bid: t.bid, ask: t.ask, ltp: t.ltp, ts, ...(t.bids && t.asks ? { bids: t.bids, asks: t.asks } : {}) };
+      const made = this.oldSince(t, ts);
+      const q: Quote = { bid: t.bid, ask: t.ask, ltp: t.ltp, ts: made ?? ts, ...(t.bids && t.asks ? { bids: t.bids, asks: t.asks } : {}) };
+      if (made !== null) {
+        // Kept with its real age, so every check of freshness sees it. It fills nothing and reaches no target.
+        if ((this.quotes.get(i.id)?.ts ?? 0) < made) this.quotes.set(i.id, q);
+        continue;
+      }
       this.lastTick = ts;
       this.quotes.set(i.id, q);
       if (complete(i, q)) for (const done of this.waiting.get(i.id) ?? []) done();
       this.d.onTick(i.id, q);
     }
+  }
+
+  /** D98: when an old price was made, on this computer's clock. null for a price of now, and when it cannot be told. */
+  private oldSince(t: Tick, arrived: number): number | null {
+    const off = this.d.api.clockOffMs();
+    if (t.madeAt === null || off === null) return null;
+    const made = t.madeAt + off;
+    return arrived - made > OLD_PRICE_MS ? made : null;
   }
 
   /** Shared by PAPER and LIVE, so switching mode never acts on a candle that was already used (D26). */

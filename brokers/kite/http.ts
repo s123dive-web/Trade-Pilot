@@ -1,7 +1,7 @@
 // The one place that talks HTTP to Kite. It knows no addresses: api.ts has the reads, orders.ts has the orders.
 import { maskClientId } from '../../core/refusal.ts';
 
-/** TOKEN: log in again. RATE: slow down. NETWORK: no answer, or Kite's side is down. REFUSED: Kite said no. DATA: the answer was not usable. */
+/** TOKEN: log in again. RATE: slow down, or blocked for a moment. NETWORK: no answer, or Kite's side is down. REFUSED: Kite said no. DATA: the answer was not usable. */
 export type KiteTrouble = 'TOKEN' | 'RATE' | 'NETWORK' | 'REFUSED' | 'DATA';
 export class KiteError extends Error {
   readonly kind: KiteTrouble;
@@ -50,6 +50,8 @@ export class KiteHttp {
     // On a 5xx or a 408 nobody can say whether the request was carried out.
     if (res.status >= 500 || res.status === 408) throw new KiteError('NETWORK', words);
     if (res.status === 429) throw new KiteError('RATE', words);
+    // Kite names the kind of every error of its own. A 403 without one comes from the guard in front of Kite, so Kite never saw the request (D97).
+    if (res.status === 403 && typeof said?.error_type !== 'string') throw new KiteError('RATE', 'the request was blocked before it reached Kite (status 403)');
     throw new KiteError('REFUSED', words);
   }
   private readClock(res: Response, asked: number): void {

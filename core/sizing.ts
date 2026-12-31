@@ -9,13 +9,15 @@ export interface SizeInput {
   stopLossPct: number;
   entryPaise: number;
   lotSize: number;
+  /** D99: the most the exchange takes in one order. Left out: not checked. */
+  maxOrderQty?: number;
 }
 export interface SizeResult {
   qty: number;
   /** Before rounding down to whole lots. */
   byRisk: number;
   byCap: number;
-  limitedBy: 'RISK' | 'CAP';
+  limitedBy: 'RISK' | 'CAP' | 'ORDER';
 }
 
 const wholeLots = (qty: number, lot: number): number => Math.floor(qty / lot) * lot;
@@ -23,11 +25,13 @@ const wholeLots = (qty: number, lot: number): number => Math.floor(qty / lot) * 
 export function sizePosition(i: SizeInput): SizeResult {
   const byRisk = floorRatio(i.capitalPaise, i.riskPerTradePct, i.entryPaise, i.stopLossPct);
   const byCap = floorRatio(i.capitalPaise, i.maxPositionPct, i.entryPaise, 100);
+  const qty = Math.min(wholeLots(byRisk, i.lotSize), wholeLots(byCap, i.lotSize));
+  const most = i.maxOrderQty === undefined ? qty : wholeLots(i.maxOrderQty, i.lotSize);
   return {
-    qty: Math.min(wholeLots(byRisk, i.lotSize), wholeLots(byCap, i.lotSize)),
+    qty: Math.min(qty, most),
     byRisk,
     byCap,
-    limitedBy: byRisk <= byCap ? 'RISK' : 'CAP',
+    limitedBy: most < qty ? 'ORDER' : byRisk <= byCap ? 'RISK' : 'CAP',
   };
 }
 
