@@ -138,7 +138,7 @@ function LiveSwitch({ mode }: { mode: Mode }) {
     const t = setInterval(reload, RECHECK_MS);
     return () => clearInterval(t);
   }, [mode, reload]);
-  const ask = async (body: { mode: Mode; phrase?: string }) => {
+  const ask = async (body: { mode: Mode; phrase?: string; closePaper?: boolean }) => {
     setBusy(true);
     setProblem(null);
     try {
@@ -151,6 +151,8 @@ function LiveSwitch({ mode }: { mode: Mode }) {
     setBusy(false);
   };
   const on = mode === 'LIVE';
+  const open = data?.paperOpen ?? 0;
+  const trades = `${open} PAPER trade${open === 1 ? '' : 's'}`;
   return (
     <div id="live-switch">
       <Card title="Live switch" note={on ? 'On: real money' : data?.ready ? 'Ready' : 'Locked'}>
@@ -167,14 +169,15 @@ function LiveSwitch({ mode }: { mode: Mode }) {
             className="fields"
             onSubmit={(e) => {
               e.preventDefault();
-              void ask({ mode: 'LIVE', phrase });
+              void ask({ mode: 'LIVE', phrase, ...(open > 0 ? { closePaper: true } : {}) });
             }}
           >
+            {open > 0 && <p><strong>{trades} {open === 1 ? 'is' : 'are'} open.</strong> The button closes {open === 1 ? 'it' : 'them'} at the current price, with the result kept in PAPER, and then starts LIVE.</p>}
             <label>
               Type {data.phrase} to switch on
               <input value={phrase} autoComplete="off" autoCapitalize="characters" spellCheck={false} onChange={(e) => setPhrase(e.target.value)} />
             </label>
-            <button className="danger" disabled={busy || phrase !== data.phrase}>Switch to LIVE</button>
+            <button className="danger" disabled={busy || phrase !== data.phrase}>{busy && open > 0 ? `Closing ${trades}…` : open > 0 ? `Close ${trades} and switch to LIVE` : 'Switch to LIVE'}</button>
           </form>
         )}
         {on && <button disabled={busy} onClick={() => void ask({ mode: 'PAPER' })}>Go back to PAPER</button>}

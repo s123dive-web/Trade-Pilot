@@ -1,7 +1,7 @@
 // O7, S9 and S10: what must be true before a real order, checked on the mock Kite. All values are made-up.
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { liveChecks, phraseHolds, type LiveCheckId, type LiveGateInput } from '../../core/live-gate.ts';
+import { liveChecks, paperProven, phraseHolds, type LiveCheckId, type LiveGateInput } from '../../core/live-gate.ts';
 import { fromIst } from '../../core/time.ts';
 import type { Instrument } from '../../core/types.ts';
 import { KiteHttp } from '../../brokers/kite/http.ts';
@@ -29,6 +29,8 @@ const GOOD: LiveGateInput = {
   now: NOW, enabled: true, charges: { missing: [], verifiedOn: '2026-12-01' }, limits: LIVE_LIMITS, paper: { sessions: 10, trades: 30, net: 1, others: 0, seen: true, switching: false, testing: false },
   staticIp: { recorded: STATIC_IP, check: { ip: STATIC_IP, ts: NOW - 1000 } }, loggedIn: true, phraseAt: NOW - 1000,
 };
+/** PAPER as it stood when the owner asked for D93. */
+const UNPROVEN = { sessions: 2, trades: 14, net: -2_390_104, others: 48, seen: false, switching: false, testing: false };
 const failing = (over: Partial<LiveGateInput>) => liveChecks({ ...GOOD, ...over }).filter((c) => !c.pass).map((c) => c.id);
 
 describe('O7 live gate: each item alone keeps LIVE shut', () => {
@@ -83,6 +85,26 @@ describe('O7 live gate: each item alone keeps LIVE shut', () => {
     const { rules: _none, ...old } = closedPosition(50, '2026-11-20');
     s.db.savePosition(old);
     expect(l4()).toMatchObject({ pass: true, detail: expect.stringContaining('Not counted: 1 closed') });
+  });
+  it('D93: up to ₹50,000 of LIVE capital L4 needs no PAPER result, and says so', () => {
+    const at = (capital: number, over: Partial<LiveGateInput['paper']> = {}) => ({ limits: { ...LIVE_LIMITS, capital_rupees: capital }, paper: { ...UNPROVEN, ...over } });
+    const l4 = (over: Partial<LiveGateInput>) => liveChecks({ ...GOOD, ...over })[3]!;
+    expect(failing(at(50_000))).toEqual([]);
+    expect(l4(at(50_000)).detail).toMatch(/^PAPER has not shown that these rules make money\. You chose on .*31 Dec.* with at most ₹50,000 and stocks only\. PAPER so far: 2 days .* 14 closed trades, net −₹23,901\.04/);
+    expect(failing(at(50_001))).toEqual(['L4']);
+    expect(l4(at(50_001)).detail).toContain('a capital of ₹50,000 or less');
+    // Which rules LIVE would use must still be clear.
+    for (const over of [{ both: true }, { switching: true }, { testing: true }]) expect(failing(at(50_000, over))).toEqual(['L4']);
+    // Every other item still keeps LIVE shut.
+    expect(failing({ ...at(50_000), enabled: false, loggedIn: false, phraseAt: null, staticIp: { recorded: '', check: null } })).toEqual(['L1', 'L5', 'L6', 'L7']);
+  });
+  it('D93: with no PAPER trades LIVE starts at ₹50,000 with the phrase, and not at more', async () => {
+    const s = await live({ history: [1, 0] });
+    expect(await s.goLive()).toEqual({ ok: false, why: expect.stringMatching(/^L4/) });
+    expect(s.rt.changeSetting('live', { ...LIVE_LIMITS, capital_rupees: 50_000 }).errors).toEqual({});
+    expect(await s.rt.switchMode('LIVE')).toEqual({ ok: false, why: expect.stringContaining('TRADE REAL MONEY') });
+    expect(await s.goLive()).toEqual({ ok: true });
+    expect(s.rt.changeSetting('live', { ...LIVE_LIMITS, capital_rupees: 50_001 }).errors).toHaveProperty('capital_rupees');
   });
   it('D59: LIVE cannot start while the daily switch is on, and can again after it', async () => {
     const s = await live();
@@ -217,7 +239,7 @@ describe('S10: one door to real orders', () => {
     const k = await mockKite();
     closers.push(k.close);
     k.accessTokens.add('good');
-    return { k, broker: openLiveBroker({ http: new KiteHttp({ root: k.env.KITE_API_ROOT, apiKey: k.apiKey, now: Date.now, steady: () => performance.now() }), accessToken: () => 'good', onRefused: () => undefined, checks: () => liveChecks({ ...GOOD, ...over }), open: () => open }) };
+    return { k, broker: openLiveBroker({ http: new KiteHttp({ root: k.env.KITE_API_ROOT, apiKey: k.apiKey, now: Date.now, steady: () => performance.now() }), accessToken: () => 'good', onRefused: () => undefined, checks: () => liveChecks({ ...GOOD, ...over }), stocksOnly: () => !paperProven(over.paper ?? GOOD.paper), open: () => open }) };
   };
   const buy: OrderRequest = { tag: 'TPabc', instrument: STOCK, side: 'BUY', qty: 5, type: 'LIMIT', product: 'MIS', validity: 'DAY', limitPaise: 150000 };
   it('with any one item missing, an opening order never leaves the server', async () => {
@@ -240,6 +262,21 @@ describe('S10: one door to real orders', () => {
     await expect(broker.placeOrder({ ...buy, instrument: ce, side: 'SELL', qty: 65 })).rejects.toThrow('only ever bought');
     await expect(broker.placeOrder({ ...buy, type: 'MARKET', marketProtection: -1 })).rejects.toThrow('LIMIT');
     expect(k.requests).toEqual([]);
+  });
+  it('D93: without the PAPER result a stock order leaves, an option order never does, and an open option can still be closed', async () => {
+    const over = { paper: UNPROVEN, limits: { ...LIVE_LIMITS, capital_rupees: 50_000 } };
+    const ce: Instrument = { ...STOCK, id: 'NFO:NIFTY26D2924000CE', symbol: 'NIFTY26D2924000CE', exchange: 'NFO', kind: 'OPTION', lotSize: 65 };
+    const { k, broker } = await door(over);
+    await expect(broker.placeOrder({ ...buy, instrument: ce, qty: 65 })).rejects.toThrow('stocks only');
+    expect(k.requests).toEqual([]);
+    await expect(broker.placeOrder(buy)).resolves.toMatchObject({ orderId: expect.any(String) });
+    const held = await door(over, [{ ...closedPosition(1, '2026-12-22', { mode: 'LIVE' }), instrument: ce, state: 'OPEN', filledQty: 65, exitedQty: 0 }]);
+    await held.broker.placeOrder({ ...buy, instrument: ce, side: 'SELL', qty: 65 });
+    expect(held.k.orderCalls()).toEqual(['POST']);
+    // With the PAPER result, options may be bought as before.
+    const proven = await door();
+    await proven.broker.placeOrder({ ...buy, instrument: ce, qty: 65 });
+    expect(proven.k.orderCalls()).toEqual(['POST']);
   });
   it('closing what the app opened works with the gate shut, but not one unit more', async () => {
     const open = [{ ...closedPosition(1, '2026-12-22', { mode: 'LIVE' }), state: 'OPEN' as const, filledQty: 5, exitedQty: 0 }];
