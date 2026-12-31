@@ -1,6 +1,6 @@
 // D95: Zerodha refuses an order because of the account itself. On the mock Kite, all words and prices are made-up.
 import { expect, it, vi } from 'vitest';
-import { accountRefused } from '../../core/refusal.ts';
+import { accountRefused, maskClientId } from '../../core/refusal.ts';
 import { ACCOUNT_REFUSED_KEY } from '../../engine/engine.ts';
 import { candlesToSignal, STOCK_WATCH } from '../fixtures/harness.ts';
 import { codes, conditions, inTrade, orders, signal, start, WAIT, type Live } from '../fixtures/live-steps.ts';
@@ -12,8 +12,22 @@ const refuse = (s: Live, message = DORMANT.message) => {
 
 it('tells a refusal about the account from one about a stock, the price, the margin or the address', () => {
   for (const m of [DORMANT.message, 'KYC verification required', 'Your account is blocked for trading', 'Client is suspended', 'This account has been frozen by the exchange']) expect([m, accountRefused(m)]).toEqual([m, true]);
-  for (const m of ['Insufficient funds. Required margin is 100', 'This stock is blocked for MIS', 'Price is outside the circuit limit', 'The IP is not allowed', 'Trading in this scrip is suspended', 'Add funds to your account', 'live gate L4: PAPER', '']) expect([m, accountRefused(m)]).toEqual([m, false]);
+  for (const m of ['Insufficient funds. Required margin is 100', 'This stock is blocked for MIS', 'Price is outside the circuit limit', 'The IP is not allowed', 'Trading in this scrip is suspended', 'RMS:Blocked for nse_cm|MADEUP-EQ MIS Remarks: Blocked for MIS for entity account-AB1234 across exchange', 'Add funds to your account', 'live gate L4: PAPER', '']) expect([m, accountRefused(m)]).toEqual([m, false]);
 });
+
+it('S7: a client ID in the words of Zerodha is masked in both places they come in, and nothing else is', async () => {
+  expect(maskClientId('entity account-AB1234 across, NIFTY2710525200CE at 11068.00, MADEUP2, order 261222000000001')).toBe('entity account-****34 across, NIFTY2710525200CE at 11068.00, MADEUP2, order 261222000000001');
+  const s = await start();
+  refuse(s, `${'Made-up words. '.repeat(20)}Blocked for MIS for entity account-AB1234`);
+  await signal(s);
+  await vi.waitFor(() => expect(codes(s)).toContain('ORDER'), WAIT);
+  const all = JSON.stringify([s.rt.state(), s.db.events('LIVE', 100), s.db.journal({ mode: 'LIVE' })]);
+  expect(all).toContain('account-****34');
+  expect(all).not.toContain('AB1234');
+  s.kite.addOrder({ exchange: 'NSE', tradingsymbol: 'MADEUP', transaction_type: 'BUY', quantity: 1, status: 'REJECTED', status_message: 'Refused for AB1234' });
+  const list = await s.rt['live']!.engine['d'].broker.orders();
+  expect(list.map((o) => o.message)).toContain('Refused for ****34');
+}, 20_000);
 
 it('one such refusal stops new LIVE trades for the day with a banner, also after a restart, and the next day is free', async () => {
   const s = await start();
