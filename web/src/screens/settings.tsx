@@ -40,6 +40,7 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
           <div className="panel">
             <div className="basics">
               <ModeCard mode={mode} />
+              {sets.data && <RunCard now={data} sets={sets.data} onSaved={set} />}
               <Watchlist value={data.watchlist} onSaved={set} />
               <ProfitCheckCard value={data.profitCheck} onSaved={set} />
               <PaperTestsCard value={data.tests} onSaved={set} />
@@ -52,6 +53,11 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
                   <ul className="notes">{[...sets.data.tuned.about, ...sets.data.tuned.limits].map((line) => <li key={line}>{line}</li>)}</ul>
                 </Card>
               )}
+              {sets.data?.named.map(({ rules, about }) => (
+                <Card key={rules.id} title={`About ${rules.name}`} className="about">
+                  <ul className="notes">{about.map((line) => <li key={line}>{line}</li>)}</ul>
+                </Card>
+              ))}
             </div>
             <StrategyCard now={data} loaded={sets} onSaved={set} />
           </div>
@@ -72,7 +78,7 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
   );
 }
 
-const PARTS = [['set-mode', 'Mode'], ['set-watchlist', 'Watchlist'], ['set-limits', 'Limits'], ['set-strategy', 'Strategy'], ['set-profit', 'Profit check'], ['set-tests', 'Tests'], ['set-ai', 'AI'], ['live-switch', 'Real money']] as const;
+const PARTS = [['set-mode', 'Mode'], ['set-run', 'Strategies'], ['set-watchlist', 'Watchlist'], ['set-limits', 'Limits'], ['set-strategy', 'Values'], ['set-profit', 'Profit check'], ['set-tests', 'Tests'], ['set-ai', 'AI'], ['live-switch', 'Real money']] as const;
 /** The page is long on a phone, so every part is one tap away. Wide screens show the parts side by side. */
 function Jump() {
   return (
@@ -371,12 +377,12 @@ function StrategyChoice({ now, sets, onSaved }: { now: Settings; sets: StrategyS
     options.push(
       ['tuned', 'Use tuned values', `The best of a search on past prices. New trades until ${until}.`],
       ['switch', `Use tuned until ${until}, then default`, 'Every day starts on the tuned values. The default values take over once all trades opened before then have closed. PAPER only: LIVE stays locked while this is on.'],
-      ['both', 'Use both side by side', 'Each set takes its own trades, so both can hold the same instrument. Capital, open positions, trades per day and the daily loss limit are shared. PAPER only: LIVE stays locked while this is on.'],
+      ['both', 'Use both side by side', 'Each set takes its own trades, so both can hold the same instrument. Capital, open positions, trades per day and the daily loss limit are shared.'],
     );
   }
   return (
     <div className="choice">
-      <p>In use: <strong>{NAMES[inUse]}</strong></p>
+      <p>In use: <strong>{NAMES[inUse]}</strong>{now.strategy.namedOnly && ', but waiting: only your own strategy opens new trades now.'}</p>
       <div className="options" role="group" aria-label="Strategy values in use">
         {options.map(([id, name, about]) => <button key={id} aria-pressed={inUse === id} disabled={busy} onClick={() => inUse !== id && void use(id)}><strong>{name}</strong><small>{about}</small></button>)}
       </div>
@@ -388,6 +394,61 @@ function StrategyChoice({ now, sets, onSaved }: { now: Settings; sets: StrategyS
       {problem && <Banner tone="warn" title="The values did not change">{problem}</Banner>}
       {!sets.tuned && <Banner tone="info" title="The tuned values cannot be used">config/strategy-tuned.json is missing or has a wrong value. The default values still work.</Banner>}
     </div>
+  );
+}
+
+/** O17, D103: what may trade, one tick each. The server refuses what cannot be and says why. */
+function RunCard({ now, sets, onSaved }: { now: Settings; sets: StrategySets; onSaved: Saved }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [last, setLast] = useState<{ before: Settings; after: Settings; undo: boolean } | null>(null);
+  const known = sets.named.map((n) => n.rules);
+  const broken = (now.strategy.named ?? []).filter((id) => !known.some((r) => r.id === id));
+  const own = !howUsed(now) && !same(now, sets.default) && !(sets.tuned && same(now, sets.tuned));
+  const ticked = (s: Settings): string[] => {
+    const tuned = sets.tuned !== null && same(s, sets.tuned);
+    const base = s.strategy.namedOnly ? [] : howUsed(s) ? ['default', 'tuned'] : [tuned ? 'tuned' : 'default'];
+    return [...base, ...known.map((r) => r.id).filter((id) => s.strategy.named?.includes(id))];
+  };
+  const on = ticked(now);
+  const save = async (body: { run: string[]; use?: string; values?: Settings }) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const { settings } = await api<{ settings: SettingsPage }>('/api/settings/strategy', 'POST', body);
+      onSaved(settings);
+      setLast({ before: now, after: settings, undo: body.use === undefined });
+    } catch (err) {
+      setLast(null);
+      setProblem((err as Error).message);
+    }
+    setBusy(false);
+  };
+  const said = last && ticked(last.after).join() === on.join() ? last : null;
+  const rows: [string, string, string][] = [
+    ['default', own ? 'Your own values' : 'Default', 'Stocks and indices.'],
+    ...(sets.tuned ? [['tuned', 'Tuned', 'Stocks and indices.'] satisfies [string, string, string]] : []),
+    ...known.map((r): [string, string, string] => [r.id, r.name, `${r.indices.join(' and ')} only. Stop-loss ${r.stop_points} points, target ${r.target_points} points.`]),
+  ];
+  return (
+    <Card title="Strategies that trade" note="Unproven. Not for REPLAY" id="set-run">
+      <div className="choice" role="group" aria-label="Strategies that trade">
+        {rows.map(([id, name, text]) => (
+          <label key={id} className="tick">
+            <input type="checkbox" checked={on.includes(id)} disabled={busy} onChange={(e) => void save({ run: e.target.checked ? [...on, id] : on.filter((x) => x !== id) })} />
+            <span><strong>{name}</strong><small>{text}</small></span>
+          </label>
+        ))}
+        <div className="save" role="status">
+          {said ? (said.undo ? 'Saved. It counts from the next candle.' : 'Put back.') : now.strategy.switchDaily && !now.strategy.namedOnly ? 'Default and tuned take turns each day.' : `${on.length} ${on.length === 1 ? 'strategy trades' : 'strategies trade'} now.`}
+          {said?.undo && <button className="plain-button" disabled={busy} onClick={() => void save({ run: ticked(said.before), use: howUsed(said.before) ?? 'own', values: said.before })}>Undo</button>}
+        </div>
+        {problem && <Banner tone="warn" title="Nothing changed">{problem}</Banner>}
+        {broken.map((id) => <Banner key={id} tone="warn" title={`${id} does not trade`}>config/{id}.json is missing or has a wrong value.</Banner>)}
+        <p className="caption">Tick several to run them at the same time, in PAPER and in LIVE. Each takes its own trades and has its own figures on Results. Capital, open positions, trades per day and the loss limits are shared by all of them.</p>
+        <p className="caption">In LIVE two of them never hold the same stock, or two index trades in the same direction. With more than ₹50,000 each one first needs its own good PAPER result (10 days, 30 closed trades, money made). Up to ₹50,000 LIVE trades stocks only, so {known.length > 0 ? `${known.map((r) => r.name).join(' and ')} ${known.length === 1 ? 'does' : 'do'} not trade there` : 'no index trade opens there'}. Pick before you go LIVE: nothing can be added while it is on.</p>
+      </div>
+    </Card>
   );
 }
 

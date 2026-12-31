@@ -172,7 +172,8 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
 
   app.get('/api/settings/strategy', async () => rt.strategySets);
   app.post('/api/settings/strategy', async (req, reply) => {
-    const r = rt.changeStrategy(field(req.body, 'use'), field(req.body, 'values'));
+    const [run, use, values] = [field(req.body, 'run'), field(req.body, 'use'), field(req.body, 'values')];
+    const r = run === undefined ? rt.changeStrategy(use, values) : rt.changeRunning(run, use, values);
     return reply.code(Object.keys(r.errors).length > 0 ? 400 : 200).send({ ...r, settings: rt.settingsPage() });
   });
 

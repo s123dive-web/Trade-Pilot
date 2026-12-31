@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { rulesOf } from '../../core/live-gate.ts';
 import type { RuleSet } from '../../engine/types.ts';
 import { candlesToSignal, engineCfg, paperRig, replayRig, STOCK, STOCK_WATCH } from '../fixtures/harness.ts';
-import { closedPosition, liveServer } from '../fixtures/live.ts';
-import { closers, WAIT } from '../fixtures/live-steps.ts';
+import { closedPosition, LIVE_LIMITS, liveServer } from '../fixtures/live.ts';
+import { closers, signal as signalNow, WAIT } from '../fixtures/live-steps.ts';
 import { strategy } from '../fixtures/load.ts';
 import { paperServer } from '../fixtures/paper.ts';
 
@@ -103,7 +103,7 @@ describe('D78 in the running app', () => {
     p.rt.changeSetting('paper', { ...p.rt.getSettings().paper, capital_rupees: 1_000_000, max_daily_loss_pct: 20, max_open_positions: 10, max_trades_per_day: 30 });
     expect(p.rt.changeStrategy('both', undefined).errors).toEqual({});
     expect(p.rt.getSettings()).toMatchObject({ strategy: { switchDaily: false, both: true }, signal: { ema_fast: 9 }, paper: { stop_loss_pct_options: 25, capital_rupees: 1_000_000, max_open_positions: 10 } });
-    expect(p.rt.settingsPage().inRupees.paper).toMatchObject({ daily: 20_000_000, optionsAtOnce: 2 });
+    expect(p.rt.settingsPage().inRupees.paper).toMatchObject({ daily: 20_000_000, optionsAtOnce: 3 });
     await p.rt.switchMode('PAPER');
     await p.zerodhaLogin();
     await p.step();
@@ -113,7 +113,7 @@ describe('D78 in the running app', () => {
     await p.candleCloses('10:45');
     await vi.waitFor(() => expect(p.rt.state().open.map((x) => [x.state, x.set])).toEqual([['OPEN', 'default'], ['OPEN', 'tuned']]), WAIT);
     expect(p.db.positions('PAPER').map((x) => [x.direction, x.stopPct, x.targetPct])).toEqual([['SHORT', 25, 50], ['SHORT', 60, 300]]);
-    expect(p.rt.state().watching[0]!.text).toMatch(/^Default rules: .+\. Tuned rules: SHORT signal on this candle$/);
+    expect(p.rt.state().watching[0]!.text).toMatch(/^Default rules: .+\. Tuned rules: SHORT signal on this candle\. Shraddha 1: /);
     await p.rt.setKill(true);
     await vi.waitFor(() => expect(p.rt.state().closed).toHaveLength(2), WAIT);
     const results = p.rt.results().paper;
@@ -132,18 +132,41 @@ describe('D78 in the running app', () => {
     expect(Object.keys(rt.changeSetting('paper', { ...now.paper, stop_loss_pct_options: 60 }).errors)).toEqual(['stop_loss_pct_options']);
     expect(rt.changeSetting('paper', { ...now.paper, max_trades_per_day: 30 }).errors).toEqual({});
     expect(rt.changeSetting('tests', { ...now.tests, vwap_exit_on: true }).errors['vwap_exit_on']).toContain('both sets are in use');
-    expect(rt.changeStrategy('default', undefined).settings.strategy).toEqual({ switchDaily: false });
+    expect(rt.changeStrategy('default', undefined).settings.strategy).toEqual({ switchDaily: false, named: ['shraddha-1'] });
     expect(rt.changeSetting('tests', { ...now.tests, vwap_exit_on: true }).errors).toEqual({});
     expect(rt.changeStrategy('both', undefined).errors['use']).toContain('A PAPER test is on');
   });
-  it('LIVE cannot start while both are in use, and both cannot be picked in LIVE', async () => {
+  it('D104: LIVE can run both once each has a PAPER record of its own, and nothing is added while it is on', async () => {
     const s = await liveServer();
     closers.push(s.close);
     s.rt.changeStrategy('both', undefined);
-    expect(await s.goLive()).toMatchObject({ ok: false, why: expect.stringContaining('side by side') });
-    s.rt.changeStrategy('default', undefined);
+    const l4 = () => s.rt.liveInfo().checks.find((c) => c.id === 'L4')!;
+    // The default set has its record. The tuned one has none, so it speaks for both.
+    expect(l4()).toMatchObject({ pass: false, detail: expect.stringContaining('The tuned rules, the weaker of the two: 0 days') });
+    expect(await s.goLive()).toMatchObject({ ok: false, why: expect.stringMatching(/^L4/) });
+    const rules = rulesOf({ ...s.rt.strategySets.tuned!.signal, square_off: strategy.signal.square_off });
+    for (let n = 0; n < 30; n += 1) s.db.savePosition(closedPosition(100 + n, `2026-11-${String(1 + (n % 10)).padStart(2, '0')}`, { rules }));
+    expect(l4()).toMatchObject({ pass: false, detail: expect.stringContaining('Now open Results') });
+    s.rt.paperResultsSeen();
+    expect(l4().pass).toBe(true);
     expect(await s.goLive()).toEqual({ ok: true });
     expect(s.rt.changeStrategy('both', undefined).errors['use']).toContain('LIVE is on');
+  }, 30_000);
+  it('D104: in LIVE two sets never hold the same stock, and the limits are shared', async () => {
+    const s = await liveServer();
+    closers.push(s.close);
+    s.rt.changeSetting('live', { ...LIVE_LIMITS, capital_rupees: 50_000, max_position_pct: 70, risk_per_trade_pct: 5 });
+    // Made-up: the tuned set fires on the same candle as the default one.
+    s.rt.strategySets.tuned!.signal = { ...strategy.signal, adx_min: 19 };
+    s.rt.changeStrategy('both', undefined);
+    expect(await s.goLive()).toEqual({ ok: true });
+    await s.step();
+    await vi.waitFor(() => expect(s.kite.subscribed.get(111)).toBe('full'), WAIT);
+    await signalNow(s);
+    await vi.waitFor(() => expect(s.db.journal({ mode: 'LIVE' }).map((x) => x.code ?? x.kind).sort()).toEqual(['G5', 'TAKEN']), WAIT);
+    // One entry and its stop-loss order, not two of each. Stop and target are the LIVE ones for either set.
+    await vi.waitFor(() => expect(s.kite.state.orders.map((o) => `${o.order_type} ${o.transaction_type}`)).toEqual(['LIMIT BUY', 'SL SELL']), WAIT);
+    expect(s.db.livePositions('LIVE')).toMatchObject([{ stopPct: LIVE_LIMITS.stop_loss_pct_stocks, targetPct: LIVE_LIMITS.target_pct_stocks }]);
   }, 30_000);
   it('PAPER may send 1,000 order requests a day before the kill switch, and the LIVE number stays 100', async () => {
     expect(strategy.execution).toMatchObject({ max_order_requests_per_day: 100, paper_max_order_requests_per_day: 1000 });

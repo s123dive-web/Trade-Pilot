@@ -94,7 +94,7 @@ describe('O7 live gate: each item alone keeps LIVE shut', () => {
     expect(failing(at(50_001))).toEqual(['L4']);
     expect(l4(at(50_001)).detail).toContain('a capital of ₹50,000 or less');
     // Which rules LIVE would use must still be clear.
-    for (const over of [{ both: true }, { switching: true }, { testing: true }]) expect(failing(at(50_000, over))).toEqual(['L4']);
+    for (const over of [{ switching: true }, { testing: true }]) expect(failing(at(50_000, over))).toEqual(['L4']);
     // Every other item still keeps LIVE shut.
     expect(failing({ ...at(50_000), enabled: false, loggedIn: false, phraseAt: null, staticIp: { recorded: '', check: null } })).toEqual(['L1', 'L5', 'L6', 'L7']);
   });

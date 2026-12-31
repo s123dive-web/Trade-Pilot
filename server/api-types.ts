@@ -3,6 +3,7 @@ import type { GateId } from '../core/gates.ts';
 import type { LiveCheck } from '../core/live-gate.ts';
 import type { HowSure } from '../core/how-sure.ts';
 import type { LimitsInRupees } from '../core/limits-in-rupees.ts';
+import type { RangeRules } from '../core/opening-range.ts';
 import type { PeakUse } from '../core/money-in-use.ts';
 import type { Part, Results, Splits } from '../core/results.ts';
 import type { Direction, Limits, Mode, PaperTests, Side, SignalConfig } from '../core/types.ts';
@@ -19,7 +20,14 @@ export interface Settings {
   /** The square-off time is fixed, so it is not here. */
   signal: Omit<SignalConfig, 'square_off'>;
   /** D78: both sets trade side by side in PAPER; `signal` and the PAPER option limits then hold the default set. D59: tuned values until their last entry, then default values once the morning's trades have closed. `signal` and the PAPER option limits then hold what is in use right now. */
-  strategy: { switchDaily: boolean; both?: boolean };
+  strategy: {
+    switchDaily: boolean;
+    both?: boolean;
+    /** D103: the named strategies that are on. Missing in settings saved before 31 Dec 2026, which means Shraddha 1 is on. */
+    named?: string[];
+    /** Only the named ones trade. The set chosen above waits. */
+    namedOnly?: boolean;
+  };
   /** O13. Missing in settings saved before 29 Dec 2026, which means both off. */
   tests: PaperTests;
   /** O15. Missing in settings saved before it existed, which means on. */
@@ -40,6 +48,8 @@ export interface StrategySets {
   default: StrategyValues;
   /** null when config/strategy-tuned.json cannot be used. */
   tuned: (StrategyValues & { tunedOn: string; about: string[]; limits: string[] }) | null;
+  /** D103 */
+  named: { rules: RangeRules; about: string[] }[];
 }
 /** Field name to what is wrong with it. */
 export type SettingErrors = Record<string, string>;
@@ -77,8 +87,10 @@ export interface OpenPosition {
   gross: number;
   charges: number;
   net: number;
-  /** "default", "tuned" or "other", only while there is something to tell apart (D78). */
+  /** "default", "tuned", "other" or the name of a named strategy, only while there is something to tell apart (D78, D103). */
   set: string | null;
+  /** D103: the index prices that end this trade. */
+  byIndex?: { name: string; stop: number; target: number };
   /** null until the entry order is filled. */
   openedAt: number | null;
 }
@@ -176,6 +188,8 @@ export type ModeResults = Results & {
   list: { ts: number; symbol: string; reason: string; net: number; note: string | null; booked: { leftAlone: number | null } | null; set: string | null }[];
   /** The figures of each set on its own (D86). Only when a trade was made with the tuned values. */
   sets?: { default: Results; tuned: Results };
+  /** The figures of each named strategy that has a closed trade (D103). */
+  named?: { name: string; results: Results }[];
 };
 /** O12. Never for REPLAY. */
 export interface Sure {

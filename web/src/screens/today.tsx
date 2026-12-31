@@ -337,6 +337,7 @@ function OpenTrades({ state }: { state: AppState }) {
               <div className="big">{waiting ? <span>No result yet</span> : <Money paise={p.net} signed />}</div>
               <small>{waiting ? `Order sent to ${p.side === 'BUY' ? 'buy' : 'sell'}` : p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} /></small>
               <Range p={p} />
+              {p.byIndex && <small>Closes when {p.byIndex.name} is at {points(p.byIndex.stop)} (stop-loss) or {points(p.byIndex.target)} (target). The prices in the bar are the second line of defence.</small>}
             </li>
           );
         })}
@@ -347,6 +348,8 @@ function OpenTrades({ state }: { state: AppState }) {
   );
 }
 
+/** An index price has no rupee sign. */
+const points = (paise: number): string => formatRupees(paise).replace('₹', '');
 const signOf = (net: number): string => (net > 0 ? 'won' : net < 0 ? 'lost' : '');
 
 /** How many trades stand beside the session result on a wide screen. The rest fill rows of four under it, each row in the middle. */

@@ -1,4 +1,5 @@
 import type { ChargesFile } from '../core/costs.ts';
+import type { RangeRules } from '../core/opening-range.ts';
 import type { GateId, GateResult } from '../core/gates.ts';
 import type { DayStatus } from '../core/time.ts';
 import type { CircuitLimits, Direction, ExecutionConfig, GateConfig, Instrument, Limits, Mode, PaperTests, Quote, Side, SignalConfig } from '../core/types.ts';
@@ -37,6 +38,8 @@ export interface Position {
   targetPct: number;
   /** The entry rules this trade was made with (rulesOf). Missing on trades from before 28 Dec 2026 (D56). */
   rules?: string;
+  /** D103: it ends when the index reaches one of these. stopPaise and targetPaise then stand this many paise from the entry. */
+  byIndex?: { index: Instrument; stop: number; target: number; away: { stop: number; target: number } };
   /** The PAPER test it was opened under, for as long as it lives (O13). Missing: none. */
   test?: string;
   /** O15: the hourly profit check looks at it, for as long as it lives. Missing: it does not. */
@@ -168,7 +171,7 @@ export interface EngineConfig {
   tests?: PaperTests;
   /** O15: whether trades opened now get the hourly profit check. Never in REPLAY. */
   profitCheck?: boolean;
-  /** D78: two sets of rules side by side, in this order. PAPER only. Left out: `signal` and `limits` are the only set. */
+  /** The sets of rules in use, in this order: two side by side (D78, PAPER only) or a named strategy beside another set (D103). Left out: `signal` and `limits` are the only set. */
   sets?: RuleSet[];
   /** D99: the most the exchange takes in one order, in units, by index. Left out in REPLAY and for past days: not checked. */
   orderMax?: Record<string, number>;
@@ -179,6 +182,10 @@ export interface RuleSet {
   name: string;
   signal: SignalConfig;
   limits: Limits;
+  /** D103: a named strategy. It trades by these rules, not by `signal`. */
+  range?: RangeRules;
+  /** The only set besides named ones: its texts are the same as without them. */
+  quiet?: true;
 }
 
 export interface EngineStatus {
@@ -186,6 +193,8 @@ export interface EngineStatus {
   dayStatus: DayStatus;
   /** Why no new trade may start, or null: the live gate in LIVE, and in PAPER only while the app moves to LIVE. */
   blocked?: () => string | null;
+  /** LIVE: why a named strategy may not trade yet, or null (D103). */
+  strategyBlocked?: (name: string) => string | null;
   /** LIVE: true while index options may not be traded (D93). */
   stocksOnly?: () => boolean;
 }

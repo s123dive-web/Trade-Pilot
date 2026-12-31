@@ -1,0 +1,18 @@
+{
+  "_note": "The owner's own strategy, as told on 31 Dec 2026 (D103). Unproven. REPLAY never uses it.",
+  "id": "shraddha-1",
+  "name": "Shraddha 1",
+  "told_on": "2026-12-31",
+  "indices": ["NIFTY", "BANKNIFTY"],
+  "range_from": "09:30",
+  "range_to": "09:45",
+  "entry_to": "14:45",
+  "stop_points": 25,
+  "target_points": 50,
+  "about": [
+    "NIFTY and BANKNIFTY only. The first 15 minutes are skipped. The high and low of 9:30 to 9:45 are the range.",
+    "The first 15-minute candle that closes above the range buys a call. The first that closes below it buys a put. One signal a day for each index, until 14:45.",
+    "It closes when the index moves 25 points against the trade or 50 points in its favour, or at 15:10. As a second line of defence the option's own stop-loss order stands ₹25 under its price.",
+    "Not proven. On past prices of 123 market days (2 Jul to 29 Dec 2026) NIFTY had 94 trades and 35 won, which cannot be told apart from luck. BANKNIFTY had prices for only 18 trades and lost money."
+  ]
+}

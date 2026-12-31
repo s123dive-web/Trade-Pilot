@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChargesFile } from '../core/costs.ts';
 import { toPaise } from '../core/money.ts';
+import { checkRangeRules, type RangeRules } from '../core/opening-range.ts';
 import { fromIst, type HolidayFile } from '../core/time.ts';
 import type { Candle, ExecutionConfig, GateConfig, Limits, PaperTests, SignalConfig } from '../core/types.ts';
 
@@ -25,6 +26,22 @@ export function loadTuned(): unknown {
   } catch {
     return null;
   }
+}
+export interface NamedStrategy {
+  rules: RangeRules;
+  about: string[];
+}
+/** D103: the owner's own named strategies, one file each. One that is missing or broken is left out and does not trade. */
+export function loadNamed(files: string[] = ['config/shraddha-1.json']): NamedStrategy[] {
+  return files.flatMap((file) => {
+    try {
+      const raw = readJson(file) as { about?: unknown };
+      const rules = checkRangeRules(raw);
+      return rules ? [{ rules, about: Array.isArray(raw.about) ? raw.about.filter((t) => typeof t === 'string') : [] }] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 export const loadReplayCharges = (): ChargesFile => readJson('config/charges.replay-fixture.json') as ChargesFile;
 export const loadCharges = (): ChargesFile => readJson('config/charges.json') as ChargesFile;

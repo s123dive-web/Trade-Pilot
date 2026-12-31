@@ -31,8 +31,8 @@ export interface PaperRecord {
   others: number;
   /** The daily switch between two sets is on (D59). It is for PAPER only. */
   switching: boolean;
-  /** Both sets trade side by side (D78). It is for PAPER only. */
-  both?: boolean;
+  /** Set while default and tuned are both ticked: the set this record is about, the weaker one. Both need a record of their own (D104). */
+  of?: string;
   /** A PAPER test is on (O13). Trades opened under one are in `others`. */
   testing: boolean;
   seen: boolean;
@@ -63,14 +63,14 @@ export function liveChecks(i: LiveGateInput): LiveCheck[] {
   const empty = Object.values(i.limits).filter((v) => v === null).length;
   const { recorded, check } = i.staticIp;
   const checkedToday = check !== null && istDate(check.ts) === istDate(i.now);
-  const { sessions, trades, net, others, seen, switching, both, testing } = i.paper;
+  const { sessions, trades, net, others, seen, switching, of, testing } = i.paper;
   const enough = sessions >= MIN_PAPER_SESSIONS && trades >= MIN_PAPER_TRADES;
   const paperNext = !enough ? '' : net <= 0 ? ' LIVE stays locked until that result is above zero.' : seen ? ' You opened the PAPER results.' : ' Now open Results and look at PAPER.';
   const proven = paperProven(i.paper);
   // An empty capital is for L3 to report.
   const small = (i.limits.capital_rupees ?? 0) <= UNPROVEN_MAX_RUPEES;
   const most = formatRupees(UNPROVEN_MAX_RUPEES * 100, 0);
-  const counted = `${sessions} days with a closed trade, ${trades} closed trades, net ${formatRupees(net)} after charges.`;
+  const counted = `${of ? `The ${of} rules, the weaker of the two: ` : ''}${sessions} days with a closed trade, ${trades} closed trades, net ${formatRupees(net)} after charges.`;
   const notCounted = others > 0 ? ` Not counted: ${others} closed with other entry rules, stop-loss or target than LIVE would use, with the hourly profit check set the other way, or in a PAPER test.` : '';
   return [
     { id: 'L1', name: 'Live trading allowed on the server', pass: i.enabled, detail: i.enabled ? 'LIVE_TRADING_ENABLED is true.' : 'LIVE_TRADING_ENABLED is not set to true on the server.' },
@@ -80,8 +80,8 @@ export function liveChecks(i: LiveGateInput): LiveCheck[] {
     },
     { id: 'L3', name: 'All LIVE limits entered', pass: empty === 0, detail: empty === 0 ? 'You entered every limit.' : `${empty} of ${Object.keys(i.limits).length} are empty. Fill in LIVE limits above.` },
     {
-      id: 'L4', name: `PAPER made money with these rules (${MIN_PAPER_SESSIONS} days, ${MIN_PAPER_TRADES} closed trades, results seen), or LIVE capital is at most ${most}`, pass: !switching && !both && !testing && (proven || small),
-      detail: both ? 'The default and the tuned rules trade side by side, which is for PAPER only. Pick one set above first.' : switching ? 'The app switches between the tuned and the default values each day, which is for PAPER only. Pick one set above first.' : testing ? 'A PAPER test is on. Turn it off in Settings first.' : proven ? `${counted}${paperNext}${notCounted}`
+      id: 'L4', name: `PAPER made money with these rules (${MIN_PAPER_SESSIONS} days, ${MIN_PAPER_TRADES} closed trades, results seen), or LIVE capital is at most ${most}`, pass: !switching && !testing && (proven || small),
+      detail: switching ? 'The app switches between the tuned and the default values each day, which is for PAPER only. Pick one set above first.' : testing ? 'A PAPER test is on. Turn it off in Settings first.' : proven ? `${counted}${paperNext}${notCounted}`
         : small ? `PAPER has not shown that these rules make money. You chose on ${dayWords(UNPROVEN_SINCE)} to allow LIVE without that, with at most ${most} and stocks only. PAPER so far: ${counted}${notCounted}`
         : `${counted}${paperNext} Without that, LIVE needs a capital of ${most} or less in LIVE limits.${notCounted}`,
     },
