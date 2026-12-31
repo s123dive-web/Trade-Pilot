@@ -46,7 +46,7 @@ export type SettingErrors = Record<string, string>;
 
 export type Tone = 'info' | 'warn' | 'bad';
 export interface Condition {
-  id: 'KILL_ON' | 'STEP_FAILED' | 'DAY_LOSS' | 'WEEK_LOSS' | 'TOTAL_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN' | 'FEED_PROBLEM' | 'CLOCK_WRONG' | 'NOT_COMPARED';
+  id: 'KILL_ON' | 'STEP_FAILED' | 'DAY_LOSS' | 'WEEK_LOSS' | 'TOTAL_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN' | 'FEED_PROBLEM' | 'CLOCK_WRONG' | 'NOT_COMPARED' | 'ACCOUNT_REFUSED';
   tone: Tone;
   title: string;
   /** What to do next. */

@@ -23,7 +23,7 @@ import { KiteApi, KiteError } from '../brokers/kite/api.ts';
 import { KiteHttp } from '../brokers/kite/http.ts';
 import { PaperBroker } from '../brokers/paper.ts';
 import { ReplayBroker } from '../brokers/replay.ts';
-import { capitalSinceKey, Engine, KILL_KEY, type KillState, type LossId } from '../engine/engine.ts';
+import { ACCOUNT_REFUSED_KEY, capitalSinceKey, Engine, KILL_KEY, type KillState, type LossId } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
 import type { Agent, EngineConfig, JournalRow, Position, RuleSet, Watch } from '../engine/types.ts';
 import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, HistoryLongPage, HistoryPage, HistoryUsed, LiveInfo, ModeAnswer, ModeResults, ResultsPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
@@ -647,6 +647,7 @@ export class Runtime {
     const refused = this.liveRefused(phrase);
     if (refused) return refused;
     await this.stopReplay();
+    this.db.delKv(ACCOUNT_REFUSED_KEY); // D95: the owner says to try again
     this.db.setKv(PHRASE_KEY, this.now());
     this.setMode('LIVE');
     this.note('The owner switched to LIVE. Real orders can be placed until 06:00 tomorrow.');
@@ -828,6 +829,9 @@ export class Runtime {
     }
     if (engine.notCompared()) {
       out.push({ id: 'NOT_COMPARED', tone: 'bad', title: 'Orders could not be compared with Zerodha for 3 minutes', next: 'No new trade starts until it works again. The app keeps trying. Check your orders in the Kite app.' });
+    }
+    if (this.mode === 'LIVE' && engine.accountRefused()) {
+      out.push({ id: 'ACCOUNT_REFUSED', tone: 'bad', title: 'Zerodha refused an order because of your account', next: 'LIVE sends no new orders today. Open the Kite app and fix what Zerodha asks for. Its exact words are in Activity. PAPER can trade meanwhile: go back to it in Settings. If Zerodha fixes it today, switch LIVE on again there.', goTo: 'settings' });
     }
     const holding = engine.live().length > 0;
     if (holding && !this.kite?.session.accessToken()) {
