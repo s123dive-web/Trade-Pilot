@@ -23,14 +23,15 @@ const LOOSER_WHEN_HIGHER = LIVE_KEYS.filter((k) => !k.startsWith('stop_loss') &&
 export function defaultSettings(s: StrategyFile): Settings {
   const { square_off: _fixed, ...signal } = s.signal;
   const live = Object.fromEntries(LIVE_KEYS.map((k) => [k, k.startsWith('stop_loss') || k.startsWith('target') ? s.paper_limits[k] : null])) as Settings['live'];
-  return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, strategy: { switchDaily: false }, tests: { ...s.paper_tests }, profitCheck: { enabled: true }, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
+  return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, strategy: { switchDaily: false, named: ['shraddha-1'] }, tests: { ...s.paper_tests }, profitCheck: { enabled: true }, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
 }
 
 export function loadSettings(db: Db, s: StrategyFile): Settings {
   const saved = db.getKv<Partial<Settings>>(KEY) ?? {};
   const base = defaultSettings(s);
   // A limit that is newer than the saved values is empty, so L3 asks for it.
-  return { ...base, ...saved, live: { ...base.live, ...saved.live } };
+  // The owner asked for Shraddha 1 to run, so it is on until they turn it off (D103).
+  return { ...base, ...saved, live: { ...base.live, ...saved.live }, strategy: { ...base.strategy, ...saved.strategy } };
 }
 
 /** How the two sets are used: one of them, one after the other each day (D59), or both at once (D78). */
@@ -112,8 +113,8 @@ function defaultStrategyValues(s: StrategyFile): StrategyValues {
 }
 
 /** The two sets in config/. A tuned file that fails a check is left out, never half used. */
-export function strategySets(s: StrategyFile, tunedFile: unknown): StrategySets {
-  const sets: StrategySets = { default: defaultStrategyValues(s), tuned: null };
+export function strategySets(s: StrategyFile, tunedFile: unknown, named: StrategySets['named'] = []): StrategySets {
+  const sets: StrategySets = { default: defaultStrategyValues(s), tuned: null, named };
   if (!isObject(tunedFile)) return sets;
   const { values, errors } = checkStrategyValues(tunedFile, s);
   const { tuned_on: tunedOn, about, limits } = tunedFile;
@@ -127,9 +128,17 @@ export function saveStrategyValues(db: Db, strategy: StrategyFile, raw: unknown,
   const current = loadSettings(db, strategy);
   const { values, errors } = checkStrategyValues(raw, strategy);
   if (Object.keys(errors).length > 0) return { settings: current, errors };
-  const settings: Settings = { ...current, signal: values.signal, paper: { ...current.paper, ...values.paper }, strategy: { switchDaily: how === 'switch', ...(how === 'both' ? { both: true } : {}) } };
+  const settings: Settings = { ...current, signal: values.signal, paper: { ...current.paper, ...values.paper }, strategy: { switchDaily: how === 'switch', ...(how === 'both' ? { both: true } : {}), named: current.strategy.named ?? [], ...(current.strategy.namedOnly ? { namedOnly: true } : {}) } };
   db.setKv(KEY, settings);
   return { settings, errors: {} };
+}
+/** D103: which named strategies trade, and whether the set of values chosen above them trades too. */
+export function saveNamed(db: Db, strategy: StrategyFile, named: string[], namedOnly: boolean): Settings {
+  const current = loadSettings(db, strategy);
+  const { namedOnly: _was, ...rest } = current.strategy;
+  const settings: Settings = { ...current, strategy: { ...rest, named, ...(namedOnly ? { namedOnly: true } : {}) } };
+  db.setKv(KEY, settings);
+  return settings;
 }
 
 const TEST_SWITCHES = ['pause_on', 'vwap_exit_on'] as const;

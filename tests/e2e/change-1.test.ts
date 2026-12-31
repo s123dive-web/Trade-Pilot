@@ -16,6 +16,8 @@ let server: Awaited<ReturnType<typeof testServer>>;
 let url: string;
 test.beforeEach(async () => {
   server = await testServer({ charges: key.rates });
+  // The answer key counts one set of rules, so Shraddha 1 is off here (D103).
+  server.rt.changeRunning(['default']);
   url = await server.listen();
 });
 test.afterEach(() => server.close());

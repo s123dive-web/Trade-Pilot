@@ -159,7 +159,7 @@ describe('D55 two sets of strategy values', () => {
   });
   it('D59: while the daily switch is on its values are locked, other PAPER limits are not, and nobody can set it by hand', async () => {
     const { get, use, put, rt } = await open();
-    expect((await use({ use: 'switch' })).json().settings.strategy).toEqual({ switchDaily: true });
+    expect((await use({ use: 'switch' })).json().settings.strategy).toEqual({ switchDaily: true, named: ['shraddha-1'] });
     expect((await put('strategy', { switchDaily: false })).statusCode).toBe(400);
     const { paper, signal } = rt.getSettings();
     await put('paper', { ...paper, max_trades_per_day: 3 });

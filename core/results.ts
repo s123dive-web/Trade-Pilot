@@ -28,7 +28,7 @@ export interface Splits {
   reason: Part[];
   /** Only when a trade was opened under a PAPER test. */
   test?: Part[];
-  /** Only when a trade was made with the tuned values. */
+  /** Only when a trade was made with the tuned values or by a named strategy. */
   set?: Part[];
 }
 export const NO_TEST = 'No test';
@@ -65,7 +65,7 @@ export function splits(trades: SplitTrade[]): Splits {
   };
   return {
     underlying: by((t) => t.underlying), kind: by((t) => t.kind), reason: by((t) => t.reason),
-    ...(trades.some((t) => t.set === 'tuned') ? { set: by((t) => t.set ?? 'other') } : {}),
+    ...(trades.some((t) => t.set !== undefined && t.set !== 'default' && t.set !== 'other') ? { set: by((t) => t.set ?? 'other') } : {}),
     ...(trades.some((t) => t.test) ? { test: by((t) => t.test ?? NO_TEST) } : {}),
   };
 }

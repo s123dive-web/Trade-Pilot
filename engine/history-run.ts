@@ -103,7 +103,11 @@ export async function playHistory({ prices, cfg, halfSpreadPct }: HistoryOptions
     at.set(i.id, q);
     await engine.onTick(i.id, q);
   };
-  const held = (): Instrument[] => [...new Map(engine.live().map((p) => [p.instrument.id, p.instrument])).values()];
+  /** What open trades depend on: their contracts, and before those the index that ends some of them (D103). */
+  const held = (): Instrument[] => {
+    const live = engine.live();
+    return [...new Map([...live.flatMap((p) => (p.byIndex ? [p.byIndex.index] : [])), ...live.map((p) => p.instrument)].map((i) => [i.id, i])).values()];
+  };
   const tickOpens = async (ts: number): Promise<void> => {
     for (const i of held()) {
       const bar = minuteOf(i.id, ts);
@@ -130,19 +134,21 @@ export async function playHistory({ prices, cfg, halfSpreadPct }: HistoryOptions
   /** Inside one minute only its lowest and highest price are known. If a stop and a target both lie in it, the stop counts. */
   const insideMinute = async (ts: number): Promise<void> => {
     const hits = engine.live().filter((p) => p.state === 'OPEN').flatMap((p) => {
-      const bar = minuteOf(p.instrument.id, ts);
-      if (!bar) return [];
-      const long = p.side === 'BUY';
-      const stop = long ? bar.low <= p.stopPaise : bar.high >= p.stopPaise;
-      const target = long ? bar.high >= p.targetPaise : bar.low <= p.targetPaise;
-      return stop || target ? [{ p, stop, both: stop && target, price: stop ? p.stopPaise : p.targetPaise }] : [];
+      const look = (on: Instrument, up: boolean, l: { stop: number; target: number }) => {
+        const bar = minuteOf(on.id, ts);
+        if (!bar) return [];
+        const stop = up ? bar.low <= l.stop : bar.high >= l.stop;
+        const target = up ? bar.high >= l.target : bar.low <= l.target;
+        return stop || target ? [{ p, on, stop, both: stop && target, price: stop ? l.stop : l.target }] : [];
+      };
+      return [...(p.byIndex ? look(p.byIndex.index, p.direction === 'LONG', p.byIndex) : []), ...look(p.instrument, p.side === 'BUY', { stop: p.stopPaise, target: p.targetPaise })];
     });
     // Stops first. A trade whose target is in the same minute goes before the rest, or their prices could give it the target.
     hits.sort((a, b) => Number(b.stop) - Number(a.stop) || Number(b.both) - Number(a.both) || Math.abs(a.price - a.p.entryPaise) - Math.abs(b.price - b.p.entryPaise));
-    for (const { p, price } of hits) {
+    for (const { p, on, price } of hits) {
       const still = () => engine.live().some((x) => x.id === p.id);
       // The first tick reaches the price, and the order it sets off is filled by the next one.
-      for (let n = 0; n < 2 && still(); n += 1) await tick(p.instrument, price);
+      for (let n = 0; n < 2 && still(); n += 1) await tick(on, price);
     }
   };
 

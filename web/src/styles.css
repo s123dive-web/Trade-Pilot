@@ -231,13 +231,14 @@ summary { cursor: pointer; min-height: 44px; display: list-item; align-content: 
 .plot b { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--accent); border: 2px solid var(--card); }
 .curve .default, .versus .default { --set: #3987e5; }
 .curve .tuned, .versus .tuned { --set: #e08cf0; }
+.curve .named, .versus .named { --set: #c9d65a; }
 .curve .stocks, .versus .stocks { --set: #2aa5b3; }
 .curve .options, .versus .options { --set: #dd7a30; }
 .curve polyline:is(.stocks, .options) { stroke: var(--set); }
 .plot b:is(.stocks, .options) { background: var(--set); }
-.curve polyline:is(.default, .tuned) { stroke: var(--set); }
+.curve polyline:is(.default, .tuned, .named) { stroke: var(--set); }
 .curve:has(.legend3) polyline.all { stroke-width: 3; }
-.plot b:is(.default, .tuned) { background: var(--set); }
+.plot b:is(.default, .tuned, .named) { background: var(--set); }
 .legend3 { display: grid; gap: 4px; margin-top: 8px; }
 .legend3 li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13px; }
 .legend3 li::before { content: ''; height: 3px; border-radius: 2px; background: var(--set, var(--accent)); }
@@ -274,6 +275,7 @@ legend { font-size: 14px; color: var(--muted); padding: 0; }
 .caution { display: flex; gap: 8px; border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px; }
 .caution .icon { color: var(--accent); margin-top: 2px; }
 .tick input { flex: none; }
+.tick small { display: block; color: var(--muted); }
 .fields.pair { grid-template-columns: 1fr 1fr; align-items: start; }
 .problem { color: var(--bad); font-size: 14px; }
 

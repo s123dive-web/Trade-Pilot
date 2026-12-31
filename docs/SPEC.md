@@ -150,7 +150,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - G2 Session is valid (token present, not expired) and today is a known trading day (U8).
 - G3 Daily loss so far (realised + open, net of charges) is above `−max_daily_loss_pct` of capital. Once breached: exit all open positions, no new entries until the next trading day. LIVE has the same stop for the week (Monday to Sunday, `max_weekly_loss_pct`, until next week) and for all LIVE trades together (`max_total_loss_pct`, until the owner sets a larger one on another day). LIVE limits cannot be loosened while LIVE is on, a LIVE trade is open, or LIVE has traded today (D57).
 - G4 Trades taken today < `max_trades_per_day`; open positions < `max_open_positions`.
-- G5 No open position and no pending order on the same underlying; at least 30 minutes since the last exit on it. For index options, also none on another index in the same direction (D60). With both sets side by side in PAPER, each set looks at its own trades only (D78).
+- G5 No open position and no pending order on the same underlying; at least 30 minutes since the last exit on it. For index options, also none on another index in the same direction (D60). With several strategies in PAPER, each looks at its own trades only (D78, D103). In LIVE every trade counts, whichever strategy made it (D103, D104).
 - G6 Liquidity: best bid and ask both present; spread ≤ 0.5% of last price for options, ≤ 0.1% for stocks; option last price ≥ ₹20.
 - G7 Worth it after costs: `target profit in rupees ≥ 3 × estimated round-trip charges` (O5).
 - G8 Time: entries only from signals inside the O2 window. At 15:10 IST exit every open position and cancel every pending order. No position is ever carried overnight.
@@ -179,7 +179,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - L1 Env flag `LIVE_TRADING_ENABLED=true` (default false).
 - L2 `config/charges.json` filled and `verified_on` within the last 90 days.
 - L3 All LIVE settings in O3 entered by the owner.
-- L4 PAPER made money after charges over at least 10 trading sessions and 30 closed trades, counting only trades made with the entry rules, stop-loss and target that LIVE would use now (D56) and none made under a PAPER test, stock trades only when made with the hourly profit check switched as it is now (O15), no PAPER test is on (O13), one set of strategy values is in use (D59, D78), and the owner has had the PAPER results on the screen (net P&L, win rate, largest loss, longest losing run). The three PAPER figures and having seen them are not needed while LIVE capital is ₹50,000 or less (D93). LIVE then trades stocks only, both when a signal is judged and when an order is sent. The other parts of L4 always hold.
+- L4 PAPER made money after charges over at least 10 trading sessions and 30 closed trades, counting only trades made with the entry rules, stop-loss and target that LIVE would use now (D56) and none made under a PAPER test, stock trades only when made with the hourly profit check switched as it is now (O15), no PAPER test is on (O13), the daily switch is off (D59), and the owner has had the PAPER results on the screen (net P&L, win rate, largest loss, longest losing run). The three PAPER figures and having seen them are not needed while LIVE capital is ₹50,000 or less (D93). LIVE then trades stocks only, both when a signal is judged and when an order is sent. With default and tuned both ticked each needs a record of its own (D104). A named strategy trades in LIVE only once it has a record of its own; without one its signals are skipped and the others go on (D103). The other parts of L4 always hold.
 - L5 A static-IP self-check passed today: the server's outbound IP equals the IP the owner recorded in settings. It runs again by itself while LIVE is on or a LIVE trade is open (D102). Choose how the server learns its outbound IP in P4 and log the choice in `docs/DECISIONS.md`.
 - L6 Today's Kite login is done.
 - L7 The owner typed the phrase `TRADE REAL MONEY` on the live switch screen today. LIVE drops back to PAPER at 06:00 IST every day.
@@ -199,7 +199,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 2. **Journal**: every decision, taken or skipped, filter by day and instrument, reason in plain words, CSV export. One time line for each day with its result; the numbers and the gates of each row are on the page, and a list says which checks stopped how many signals (D79).
 3. **Results**: every mode on one page with nothing to open (D76), the mode that is on first; net P&L curve, win rate, largest loss, longest losing run, charges paid, split by PAPER and LIVE, and within each by instrument, by stock or option, and by how the trade ended; every closed trade with its own result. PAPER and LIVE also say how far the result can be told apart from luck (O12), and PAPER is split by test once a test was used (O13) and by strategy values once the tuned set was used (D78): then the curve also has a line for the default and one for the tuned values, and each of the two has its own wins and losses (D86). Stocks and options each have their own line, wins and losses, split by the same two sets (D91). Once the hourly profit check closed a trade, a card compares it with leaving the trade alone (O15). At the bottom stands "Paper on historical data" (O16).
 4. **Connect**: the next step on top and the way to live prices under it as four stops (D79); "Log in to Zerodha" button, session status with expiry time, static IP check, charges file status, holidays file status.
-5. **Settings**: watchlist, limits (O3) with what they mean in rupees (O11), strategy values (O2) with one button each for the default set, the tuned set (D55) tuned followed by default (D59) and both side by side (D78), the hourly profit check (O15), PAPER tests (O13), AI on/off, live switch (O7). Every value is on the page without opening anything, virtual money first and real money in a part of its own (D79).
+5. **Settings**: watchlist, a tick for each strategy that trades (O17), limits (O3) with what they mean in rupees (O11), strategy values (O2) with one button each for the default set, the tuned set (D55) tuned followed by default (D59) and both side by side (D78), the hourly profit check (O15), PAPER tests (O13), AI on/off, live switch (O7). Every value is on the page without opening anything, virtual money first and real money in a part of its own (D79).
 
 Rules: one main action per screen; every state designed (loading, empty, error, market closed, needs login, kill switch on, data stale); errors say what happened and what to do next; no dark pattern, no confetti, no sound; numbers never jump without a visible cause in the feed; colour is never the only signal (use text or icon with red/green); one visual system (D72: near-black, gold as the one accent, profit green, loss red).
 
@@ -286,6 +286,13 @@ The last 10 market days, played through the PAPER engine with the PAPER settings
 8. It never changes a PAPER or LIVE trade, a setting or a result, places no order, and does not count for L4 (S11).
 9. Everything is labelled "Simulated on past prices, not real" (S8). The page says that 10 days is a small sample and that the watchlist is the one of today.
 10. The owner can ask for a longer run (D88). `scripts/save-history.ts --days N` saves its prices in a file of its own, `history-N.db`, and `scripts/play-history.ts` plays it with the same engine and writes the trades. The app never plays it. When its result lies in `data/history-180/`, Results shows it as it was made, in a section under the 10 days: also month by month, and with the newest 200 trades of each run (D89).
+
+## O17. Named strategies, and several at once
+1. A named strategy has a file of its own in `config/`. A file with a wrong or missing value is not used, and nothing trades by it. The first is Shraddha 1, `config/shraddha-1.json` (D103).
+2. Shraddha 1 looks at NIFTY and BANKNIFTY, when they are on the watchlist. The 09:15 candle is skipped. The high and low of the 09:30 candle are the range. The first later 15-minute candle that closes above the high is LONG (buys a call), the first that closes below the low is SHORT (buys a put). Equal is not a break. One signal a day for each index, last entry 14:45. A missing candle today means no signal.
+3. Its stop-loss is 25 index points and its target 50, from the index price at entry. The position closes when the live index price reaches either, or at 15:10. The option's own stop-loss order rests ₹25 under the entry and its target is ₹50 above, as a second defence. The size comes from the ₹25.
+4. The owner ticks the strategies that trade in Settings: default, tuned and each named one. At least one stays ticked. Capital, open positions, trades a day and all loss limits are shared by all of them. Trades carry the name of the strategy, and Results shows each apart.
+5. LIVE takes the same ticks (D104). While LIVE is on nothing can be added, a named one can be taken off. REPLAY never uses them, and the runs of O16 do not either.
 
 </objectives>
 
@@ -421,6 +428,7 @@ The owner asked on 28 Dec 2026 for P8 to P12 in one go, without the stops (D64).
 | O14 | P12 | circuit cases on the mock |
 | O15 | after P12 | `tests/unit/profit-check.test.ts`, `tests/e2e/profit-check.test.ts` |
 | O16 | after P12 | `tests/unit/history-save.test.ts`, `tests/unit/history-run.test.ts`, `tests/unit/history-server.test.ts`, `tests/e2e/history.test.ts` |
+| O17 | after P12 | `tests/unit/shraddha.test.ts`, `tests/unit/side-by-side.test.ts`, `tests/e2e/paper.test.ts` |
 | S11 | P10, P11 | REPLAY and LIVE unchanged with a test on |
 | N8 items 1 to 8 | P8 to P12 | named in each phase report |
 

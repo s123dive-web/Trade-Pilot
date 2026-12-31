@@ -8,7 +8,7 @@ import { summarise, type Part } from '../../../core/results.ts';
 import type { Mode } from '../../../core/types.ts';
 import type { ModeResults, Results, ResultsPage, Sure } from '../../../server/api-types.ts';
 import { api, useApi } from '../api.ts';
-import { Curve, Lines } from '../curve.tsx';
+import { Curve, Lines, setsOf } from '../curve.tsx';
 import { Card, Empty, Failed, Loading, Money } from '../ui.tsx';
 import { LongRun, PastDays } from './history.tsx';
 
@@ -75,7 +75,7 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function Figures({ view, r }: { view: View; r: ModeResults & { sure?: Sure } }) {
   const [name, label] = VIEWS[view];
   const facts = useSeen(view === 'paper', r.trades);
-  const others = r.sets ? r.list.filter((t) => t.set === 'other') : [];
+  const others = setsOf(r).length > 0 ? r.list.filter((t) => t.set === 'other') : [];
   const money = (v: number | null) => (v === null ? 'None' : <Money paise={v} signed />);
   return (
     <section className="mode" aria-label={`${name} results`}>
@@ -98,7 +98,7 @@ function Figures({ view, r }: { view: View; r: ModeResults & { sure?: Sure } }) 
         <div ref={facts}>
           <Card title="Wins and losses" note={label}>
             <Wins r={r} />
-            {r.sets && <BySet r={r} sets={r.sets} />}
+            {setsOf(r).length > 0 && <BySet r={r} />}
             <dl className="facts">
               <div><dt>Average win</dt><dd>{money(r.averageWin)}</dd></div>
               <div><dt>Average loss</dt><dd>{money(r.averageLoss)}</dd></div>
@@ -204,11 +204,11 @@ function ByKind({ r, label }: { r: ModeResults; label: string }) {
             <section key={id} className={id} aria-label={name}>
               <h3>{name}, {count(mine.length, 'trade')}</h3>
               <Side one={figuresOf(mine)} />
-              {r.sets && mine.length > 0 && (
+              {setsOf(r).length > 0 && mine.length > 0 && (
                 <dl className="sets">
-                  {['default', 'tuned', 'other'].map((set) => [set, figuresOf(mine.filter((t) => t.set === set))] as const).filter(([set, one]) => set !== 'other' || one.trades > 0).map(([set, one]) => (
-                    <div key={set} className={set}>
-                      <dt>{SETS[set]}</dt>
+                  {[...setsOf(r), { id: 'other', title: SETS['other']!, className: 'other' }].map((s) => ({ ...s, one: figuresOf(mine.filter((t) => t.set === s.id)) })).filter(({ className, one }) => className === 'default' || className === 'tuned' || one.trades > 0).map(({ id: set, title, className, one }) => (
+                    <div key={set} className={className}>
+                      <dt>{title}</dt>
                       <dd>{one.trades === 0 ? 'No trades' : <Money paise={one.net} signed />}</dd>
                       {one.trades > 0 && <small>{one.wins} of {one.trades} won</small>}
                     </div>
@@ -224,15 +224,14 @@ function ByKind({ r, label }: { r: ModeResults; label: string }) {
   );
 }
 
-/** D86: the wins and losses of the default and the tuned values, side by side. */
-function BySet({ r, sets }: { r: ModeResults; sets: NonNullable<ModeResults['sets']> }) {
-  const both = [['default', 'Default', sets.default], ['tuned', 'Tuned', sets.tuned]] as const;
+/** D86, D103: the wins and losses of each set of rules, side by side. */
+function BySet({ r }: { r: ModeResults }) {
   return (
     <div className="versus">
-      {both.map(([id, name, one]) => (
-        <section key={id} className={id} aria-label={`${name} values`}>
-          <h3>{name} values</h3>
-          <Side one={one} />
+      {setsOf(r).map(({ id, title, className }) => (
+        <section key={id} className={className} aria-label={title}>
+          <h3>{title}</h3>
+          <Side one={figuresOf(r.list.filter((t) => t.set === id))} />
         </section>
       ))}
       <h3>All {count(r.trades, 'trade')}</h3>
@@ -249,7 +248,7 @@ function TradeList({ r, label }: { r: ModeResults; label: string }) {
           <li key={i} className={t.booked ? 'wide' : undefined}>
             <strong>{t.symbol}</strong>
             <Money paise={t.net} signed />
-            <small>{shortTime(t.ts)}, {EXIT_WORDS[t.reason] ?? t.reason}{r.sets && t.set && `, ${SETS[t.set]?.toLowerCase()}`}{t.note && `: ${t.note}`}</small>
+            <small>{shortTime(t.ts)}, {EXIT_WORDS[t.reason] ?? t.reason}{setsOf(r).length > 0 && t.set && `, ${SETS[t.set]?.toLowerCase() ?? t.set}`}{t.note && `: ${t.note}`}</small>
             {t.booked && <small>If left alone: {t.booked.leftAlone === null ? 'not known yet' : <>about <Money paise={t.booked.leftAlone} signed /></>}</small>}
             <small>Total <span className="num">{formatRupees(r.curve[i]!.net, 0)}</span></small>
           </li>

@@ -110,7 +110,7 @@ test('Settings: one tap switches between the default and the tuned strategy valu
   const [byDefault, tuned] = [card.getByRole('button', { name: 'Use default values' }), card.getByRole('button', { name: 'Use tuned values' })];
   await expect(card.getByText('In use: Default values')).toBeVisible();
   await expect(byDefault).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.about').getByText('not proven')).toBeVisible();
+  await expect(page.locator('.about').getByText('The tuned values are not proven')).toBeVisible();
   await at('settings-strategy-default');
   // Half-typed text in another field survives the switch.
   const paper = page.locator('.card', { hasText: 'PAPER limits' });
@@ -160,7 +160,7 @@ test('Settings: one tap switches between the default and the tuned strategy valu
   await at('settings-strategy-both');
   await card.getByRole('button', { name: 'Undo' }).click();
   await expect(card.getByText('Put back.')).toBeVisible();
-  expect(server.rt.getSettings().strategy).toEqual({ switchDaily: true });
+  expect(server.rt.getSettings().strategy).toEqual({ switchDaily: true, named: ['shraddha-1'] });
   await byDefault.click();
   await expect(card.getByText('In use: Default values')).toBeVisible();
   expect(server.rt.getSettings()).toEqual(start);

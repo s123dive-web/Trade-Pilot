@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { niftyCandles, paperServer } from '../fixtures/paper.ts';
 import { rulesOf } from '../../core/live-gate.ts';
+import { rangeText } from '../../core/opening-range.ts';
 import { formatRupees } from '../../core/money.ts';
 import { fromIst } from '../../core/time.ts';
 import { closedPosition } from '../fixtures/live.ts';
@@ -300,6 +301,61 @@ test('D78: with both sets in use, ten open trades and the results say which rule
   await expect(page.getByRole('region', { name: 'Default values' })).toContainText('1 won, 0 lost');
   await expect(page.getByRole('region', { name: 'Tuned values' })).toContainText('0 won, 1 lost');
   await shot(page, 'results-by-set', true);
+});
+
+test('O17: Shraddha 1 can be ticked beside the others, and Today and Results show its trades apart', async ({ page }) => {
+  p.rt.changeSetting('watchlist', { indices: ['NIFTY', 'BANKNIFTY'], stocks: ['MADEUP'] });
+  await p.rt.switchMode('PAPER');
+  await p.zerodhaLogin();
+  const text = rangeText(p.rt.strategySets.named[0]!.rules);
+  const option = { ...closedPosition(0, '2026-12-22').instrument, symbol: 'NIFTY26D2224000CE', kind: 'OPTION' as const };
+  [120_000, -90_000, 60_000].forEach((net, n) => p.db.savePosition(closedPosition(n + 1, '2026-12-22', { net, gross: net + 9000, charges: 9000 })));
+  [310_000, -170_000].forEach((net, n) => p.db.savePosition(closedPosition(n + 9, '2026-12-22', { rules: text, instrument: option, underlying: 'NIFTY', net, gross: net + 9000, charges: 9000 })));
+  await patchState(page, (s) => ({
+    ...s,
+    open: [{ id: 'made-up', symbol: 'NIFTY26D2224000CE', direction: 'LONG', side: 'BUY', state: 'OPEN', qty: 130, entry: 15_000, stop: 12_500, target: 20_000, last: 15_600, gross: 78_000, charges: 9000, net: 69_000, set: 'Shraddha 1', byIndex: { name: 'NIFTY', stop: 2_398_501, target: 2_406_001 }, openedAt: s.now }],
+  }));
+  await logIn(page, url);
+  await expect(page.locator('.trades li.open')).toContainText('Shraddha 1');
+  await expect(page.locator('.trades li.open')).toContainText('Closes when NIFTY is at 23,985.01 (stop-loss) or 24,060.01 (target)');
+  await shot(page, 'shraddha-today', true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await shot(page, 'shraddha-today-1440');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Strategies' }).click();
+  const card = page.getByRole('group', { name: 'Strategies that trade' });
+  const tick = (name: string) => card.getByRole('checkbox', { name: new RegExp(`^${name}`) });
+  await expect(tick('Default')).toBeChecked();
+  await expect(tick('Tuned')).not.toBeChecked();
+  await expect(tick('Shraddha 1')).toBeChecked();
+  await expect(card.getByRole('status')).toContainText('2 strategies trade now.');
+  await tick('Tuned').click();
+  await expect(card.getByRole('status')).toContainText('Saved. It counts from the next candle.');
+  expect(p.rt.getSettings().strategy).toMatchObject({ both: true, named: ['shraddha-1'] });
+  for (const name of ['Default', 'Tuned', 'Shraddha 1']) await expect(tick(name)).toBeChecked();
+  await shot(page, 'settings-strategies');
+  await shot(page, 'settings-strategies-all', true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await shot(page, 'settings-strategies-1440', true);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await card.getByRole('button', { name: 'Undo' }).click();
+  await expect(tick('Tuned')).not.toBeChecked();
+  await tick('Default').click();
+  await expect(tick('Default')).not.toBeChecked();
+  await tick('Shraddha 1').click();
+  await expect(card.getByRole('alert').or(card.locator('.banner'))).toContainText('At least one strategy has to stay ticked');
+  await expect(tick('Shraddha 1')).toBeChecked();
+  await expect(page.locator('#set-strategy')).toContainText('only your own strategy opens new trades now');
+  await shot(page, 'settings-strategies-refused');
+  await tick('Default').click();
+  await expect(tick('Default')).toBeChecked();
+  await page.getByRole('navigation').getByRole('link', { name: 'Results' }).click();
+  await expect(page.locator('.curve').first().locator('.legend3 li')).toHaveText(['All trades+₹2,300.00', 'Default+₹900.00', 'Shraddha 1+₹1,400.00']);
+  await expect(page.getByRole('region', { name: 'Shraddha 1' })).toContainText('1 won, 1 lost');
+  await shot(page, 'shraddha-results', true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await shot(page, 'shraddha-results-1440', true);
 });
 
 test('D86: Results shows all trades, the default and the tuned values in one graph, with their wins and losses, at every size', async ({ page }) => {

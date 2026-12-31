@@ -11,6 +11,13 @@ export interface Line {
   at: number[];
 }
 
+/** The sets of rules to tell apart: default and tuned while there are two, and each named strategy that has traded (D86, D103). */
+export function setsOf(r: ModeResults): { id: string; name: string; title: string; className: string }[] {
+  if (!r.sets && !r.named) return [];
+  const base = [{ id: 'default', name: 'Default', title: 'Default values', className: 'default' }, { id: 'tuned', name: 'Tuned', title: 'Tuned values', className: 'tuned' }];
+  return [...base.filter((b) => r.sets || r.list.some((t) => t.set === b.id)), ...(r.named ?? []).map(({ name }) => ({ id: name, name, title: name, className: 'named' }))];
+}
+
 /** The running total after each closed trade of every trade together, and of each set on its own while there are two (D86).
     Every line has a point for every trade, so a set stays level while the other one closes a trade. */
 export function Curve({ r }: { r: ModeResults }) {
@@ -22,11 +29,11 @@ export function Curve({ r }: { r: ModeResults }) {
   return (
     <Lines
       lines={[
-        ...(r.sets ? [{ name: 'Tuned', className: 'tuned', at: totalOf('tuned') }, { name: 'Default', className: 'default', at: totalOf('default') }] : []),
+        ...setsOf(r).toReversed().map((s) => ({ name: s.name, className: s.className, at: totalOf(s.id) })),
         { name: 'All trades', className: 'all', at: totalOf() },
       ]}
       title="Net result after each trade" when={(i) => `After trade ${i}, ${shortTime(times[i]!)}`} end={shortTime(times.at(-1)!)}
-      label={`Net result after each closed trade${r.sets ? ': all trades, default values and tuned values' : ''}. The list Trade by trade has the same numbers.`}
+      label={`Net result after each closed trade${setsOf(r).length > 0 ? `: all trades, and ${setsOf(r).map((s) => s.title).join(', ')}` : ''}. The list Trade by trade has the same numbers.`}
     />
   );
 }

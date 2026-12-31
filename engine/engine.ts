@@ -5,13 +5,14 @@ import { pickOption } from '../core/contracts.ts';
 import { lossFloor, runGates, type GateInput } from '../core/gates.ts';
 import { rulesOf } from '../core/live-gate.ts';
 import { formatRupees, toPaise } from '../core/money.ts';
+import { breakout, breakoutText, indexLevels, levelsText, rangeText, reached, type Breakout } from '../core/opening-range.ts';
 import { inPause, leavesVwap, markFor, pauseText } from '../core/paper-tests.ts';
 import { jumpText, priceJump } from '../core/price-jump.ts';
 import { dueHour, inWords, isWeak, oldEnough, profitIsEnough, WAIT_MS, weakestFew, weakness } from '../core/profit-check.ts';
 import { exitedText, signalText, skippedText, takenText } from '../core/reasons.ts';
 import { accountRefused } from '../core/refusal.ts';
 import { scan, type ScanRow } from '../core/signals.ts';
-import { entrySide, exitLevels, opposite, sizePosition, stopPct, targetPct, usableLevels } from '../core/sizing.ts';
+import { entrySide, exitLevels, opposite, pointLevels, sizePosition, stopPct, targetPct, usableLevels } from '../core/sizing.ts';
 import { CANDLE_MS, candleClose, istDate, istTime, isSquareOffTime, weekStart } from '../core/time.ts';
 import type { Candle, Direction, Mode, PaperTests, Quote, TradeKind } from '../core/types.ts';
 import { isTerminal, type Broker } from '../brokers/types.ts';
@@ -54,6 +55,9 @@ const RECONCILE_STALE_MS = 3 * RECONCILE_MS;
 /** A longer pause than this between timer calls means the comparison was not running, so it starts waiting afresh. */
 const TIMER_GAP_MS = 10_000;
 const OUR_TAG = /^TP[0-9a-f]{18}$/;
+
+/** What the trades of this set are marked with. */
+const rulesOfSet = (s: RuleSet): string => (s.range ? rangeText(s.range) : rulesOf(s.signal));
 
 const signedOpen = (p: Position): number => (p.side === 'BUY' ? 1 : -1) * (p.filledQty - p.exitedQty);
 
@@ -129,7 +133,7 @@ export class Engine {
   onTick(instrumentId: string, q: Quote): Promise<void> {
     this.marks.set(instrumentId, q.ltp);
     this.d.simTick?.(instrumentId, q);
-    if (!this.live().some((p) => p.instrument.id === instrumentId) || !this.canReachBroker()) return Promise.resolve();
+    if (!this.live().some((p) => p.instrument.id === instrumentId || p.byIndex?.index.id === instrumentId) || !this.canReachBroker()) return Promise.resolve();
     if (this.mode === 'LIVE') {
       if (this.ticking.has(instrumentId)) return Promise.resolve();
       this.ticking.add(instrumentId);
@@ -138,6 +142,10 @@ export class Engine {
       this.ticking.delete(instrumentId);
       // The newest price, because ticks that came while this job waited were not queued.
       const ltp = this.marks.get(instrumentId) ?? q.ltp;
+      for (const p of this.live().filter((x) => x.byIndex?.index.id === instrumentId && x.state === 'OPEN')) {
+        const end = reached(p.byIndex!, p.direction, ltp);
+        if (end) await this.advance(this.executor.requestExit(p, end));
+      }
       for (const p of this.live().filter((x) => x.instrument.id === instrumentId)) {
         const hit = p.state === 'OPEN' && (p.side === 'BUY' ? ltp >= p.targetPaise : ltp <= p.targetPaise);
         await this.advance(hit ? this.executor.requestExit(p, 'TARGET') : p);
@@ -190,10 +198,11 @@ export class Engine {
   }
   /** The 15-minute check of one set of rules. */
   private async check15(watch: Watch, candles: Candle[], set: RuleSet | null): Promise<void> {
+    if (set?.range) return this.checkRange(watch, candles, set, breakout(candles, set.range));
     const row = scan(candles, watch.kind === 'STOCK', (set ?? this.d.cfg()).signal).at(-1);
     if (!row) return;
     const at = istTime(row.ts);
-    const by = set ? `, ${set.name} rules` : '';
+    const by = set && !set.quiet ? `, ${set.name} rules` : '';
     if (row.signal === 'NONE') {
       const warm = row.adx === null || row.emaSlow === null ? 'warming up, not enough candles yet' : 'no signal';
       this.agent('SCANNER', 'ok', `${watch.underlying} ${at} candle${by}: ${warm}`);
@@ -206,20 +215,39 @@ export class Engine {
       if (p.underlying === watch.underlying && p.direction !== row.signal && this.owns(set, p)) await this.advance(this.executor.requestExit(p, 'OPPOSITE_SIGNAL'));
     }
     await this.leaveVwap(watch, row);
-    await this.decide(watch, row.signal, row, set, candles);
+    await this.decide(watch, row.signal, {
+      ts: row.ts, text: signalText(row.signal, row, watch.kind === 'STOCK'),
+      indicators: { emaFast: row.emaFast, emaSlow: row.emaSlow, rsi: row.rsi, adx: row.adx, vwap: watch.kind === 'STOCK' ? row.vwap : null, close: row.close },
+    }, set, candles);
   }
 
-  /** D78. One null outside PAPER and while a single set is in use. */
+  /** D103: the same check for a named strategy. It looks at the indices it names and at nothing else. */
+  private async checkRange(watch: Watch, candles: Candle[], set: RuleSet, b: Breakout): Promise<void> {
+    const last = candles.at(-1);
+    if (!last || watch.kind !== 'INDEX' || !set.range!.indices.includes(watch.underlying)) return;
+    const text = `${watch.underlying} ${istTime(last.ts)} candle, ${set.name} rules: ${b.signal === 'NONE' ? 'no signal' : `${b.signal} signal`}`;
+    if (b.signal === 'NONE') {
+      this.agent('SCANNER', 'ok', text);
+      this.d.onChange?.();
+      return;
+    }
+    this.say('SCANNER', 'ok', text);
+    await this.decide(watch, b.signal, { ts: last.ts, text: breakoutText(b, set.range!, watch.underlying), indicators: null }, set, candles);
+  }
+
+  /** One null while a single set is in use. REPLAY has none. */
   private sets(): (RuleSet | null)[] {
-    const sets = this.mode === 'PAPER' ? this.d.cfg().sets : undefined;
+    const sets = this.mode === 'REPLAY' ? undefined : this.d.cfg().sets;
     return sets && sets.length > 0 ? sets : [null];
   }
-  /** Whether a trade belongs to this set. One made with rules of neither set goes with the default set, so an opposite signal can still close it. */
+  /** Whether a trade belongs to this set. One made with rules of no set goes with the default set, or the only one, so an opposite signal can still close it. */
   private owns(set: RuleSet | null, p: Position): boolean {
-    if (!set) return true;
+    // A trade of a named strategy that is off now is nobody's: its stop-loss, target and 15:10 end it.
+    if (!set) return !p.byIndex;
     const sets = this.sets().filter((s) => s !== null);
-    const made = sets.find((s) => rulesOf(s.signal) === p.rules);
-    return (made?.name ?? 'default') === set.name;
+    if (p.byIndex) return set.range !== undefined && rulesOfSet(set) === p.rules;
+    const own = sets.filter((s) => !s.range);
+    return (own.find((s) => rulesOfSet(s) === p.rules) ?? own.find((s) => s.name === 'default') ?? own[0]) === set;
   }
 
   setKill(on: boolean, why: string): Promise<void> {
@@ -346,14 +374,15 @@ export class Engine {
 
   // ---- pipeline ----
 
-  private async decide(watch: Watch, direction: Direction, row: ScanRow, set: RuleSet | null, candles: Candle[]): Promise<void> {
+  private async decide(watch: Watch, direction: Direction, row: { ts: number; text: string; indicators: JournalRow['indicators'] }, set: RuleSet | null, candles: Candle[]): Promise<void> {
     const { gates, execution, charges, orderMax } = this.d.cfg();
     const { signal: s, limits } = set ?? this.d.cfg();
-    const why = `${set ? `By the ${set.name} rules. ` : ''}${signalText(direction, row, watch.kind === 'STOCK')}`;
-    const indicators = { emaFast: row.emaFast, emaSlow: row.emaSlow, rsi: row.rsi, adx: row.adx, vwap: watch.kind === 'STOCK' ? row.vwap : null, close: row.close };
-    const base = { underlying: watch.underlying, signal: direction, indicators };
+    const range = set?.range;
+    const why = `${set && !set.quiet ? `By the ${set.name} rules. ` : ''}${row.text}`;
+    const base = { underlying: watch.underlying, signal: direction, indicators: row.indicators };
 
-    const tests = this.tests();
+    // The PAPER tests are about the other rules.
+    const tests = range ? undefined : this.tests();
     if (tests && inPause(tests, candleClose(row.ts))) {
       const text = pauseText(tests);
       return this.skip({ ...base, code: 'PAUSE', reason: skippedText(why, 'the PAPER test', text) }, 'RISK', text);
@@ -367,7 +396,11 @@ export class Engine {
       return this.skip({ ...base, code: 'JUMP', reason: skippedText(why, 'the price check', text) }, 'RISK', text);
     }
 
+    const notYet = range ? this.d.status().strategyBlocked?.(range.id) : null;
+    if (notYet) return this.skip({ ...base, code: 'LIVE', reason: skippedText(why, 'the live gate', notYet) }, 'RISK', notYet);
+
     let instrument = watch.instrument;
+    let byIndex: Position['byIndex'];
     if (watch.kind === 'INDEX' && this.d.status().stocksOnly?.()) {
       const text = 'LIVE trades stocks only until PAPER has made money with these rules';
       return this.skip({ ...base, code: 'LIVE', reason: skippedText(why, 'the live gate', text) }, 'RISK', text);
@@ -379,6 +412,8 @@ export class Engine {
       const pick = spot ? pickOption(this.d.market.options(), watch.underlying, direction, spot, istDate(this.d.now())) : { ok: false as const, reason: `No fresh price for ${watch.underlying}` };
       if (!pick.ok) return this.skip({ ...base, code: 'CONTRACT', reason: skippedText(why, 'contract choice', pick.reason) }, 'RISK', pick.reason);
       instrument = pick.contract;
+      // An option moves at most as far as its index, so the same distance on the option is the outer limit (D103).
+      if (range) byIndex = { index: watch.instrument, ...indexLevels(spot!, direction, range), away: { stop: toPaise(range.stop_points), target: toPaise(range.target_points) } };
     }
     const capital = this.sizingCapital(toPaise(limits.capital_rupees));
     const kind: TradeKind = instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK';
@@ -393,9 +428,10 @@ export class Engine {
     const circuit = kind === 'STOCK' && this.mode !== 'REPLAY' ? await this.d.market.circuit(instrument) : null;
     const quote = await this.d.market.ensureQuote(instrument);
     const price = quote ? (side === 'BUY' ? quote.ask : quote.bid) : null;
-    const slPct = stopPct(limits, kind);
-    const tgPct = targetPct(limits, kind);
-    const levels = price ? exitLevels(price, side, slPct, tgPct, instrument.tickPaise) : null;
+    // For a strategy in points these two only size the trade and are kept with it. applyFills() uses the points.
+    const slPct = byIndex && price ? (byIndex.away.stop / price) * 100 : stopPct(limits, kind);
+    const tgPct = byIndex && price ? (byIndex.away.target / price) * 100 : targetPct(limits, kind);
+    const levels = !price ? null : byIndex ? pointLevels(price, side, byIndex.away, instrument.tickPaise) : exitLevels(price, side, slPct, tgPct, instrument.tickPaise);
     // D1: Risk Check previews the size with the Sizer's own function, because G7 needs it.
     const size = price
       ? sizePosition({ capitalPaise: capital, riskPerTradePct: limits.risk_per_trade_pct, maxPositionPct: limits.max_position_pct, stopLossPct: slPct, entryPaise: price, lotSize: instrument.lotSize, ...(maxOrderQty === undefined ? {} : { maxOrderQty }) })
@@ -405,10 +441,12 @@ export class Engine {
     const now = this.d.now();
     const day = istDate(now);
     const today = this.d.store.positions(this.mode, day).filter((p) => p.state !== 'NOT_FILLED');
-    const lastExit = Math.max(-Infinity, ...today.filter((p) => p.underlying === watch.underlying && p.closedAt !== null && this.owns(set, p)).map((p) => p.closedAt!));
+    const lastExit = Math.max(-Infinity, ...today.filter((p) => p.underlying === watch.underlying && p.closedAt !== null && (this.mode === 'LIVE' || this.owns(set, p))).map((p) => p.closedAt!));
     const live = this.live();
     // G4 counts every trade. G5 looks at the trades of this set only, or one set would block the other (D78).
-    const own = live.filter((p) => this.owns(set, p));
+    // In LIVE every trade counts: Zerodha keeps one quantity per contract, whichever rules asked for it (D103).
+    const mine = (p: Position) => this.mode === 'LIVE' || this.owns(set, p);
+    const own = live.filter(mine);
     const input: GateInput = {
       mode: this.mode, now, kind, direction, killOn: this.kill().on, ...this.d.status(),
       dayPnl: this.dayPnl(day), capitalPaise: toPaise(limits.capital_rupees), maxDailyLossPct: limits.max_daily_loss_pct, dayLossBreached: this.lossReached(day) === 'DAY', longLoss: this.longLoss(day),
@@ -437,12 +475,12 @@ export class Engine {
     const p: Position = {
       id: randomUUID(), mode: this.mode, day, instrument, underlying: watch.underlying, direction, side, state: 'ENTRY_PENDING',
       plannedQty: qty, filledQty: 0, exitedQty: 0, entryPaise: price!, exitPaise: null, stopPaise: levels!.stop, targetPaise: levels!.target,
-      stopPct: slPct, targetPct: tgPct, rules: rulesOf(s), ...(mark ? { test: mark } : {}), ...(this.mode !== 'REPLAY' && kind === 'STOCK' && this.d.cfg().profitCheck ? { profitCheck: true as const } : {}), createdAt: now, openedAt: null, closedAt: null, exitReason: null, gross: null, charges: null, net: null,
+      stopPct: slPct, targetPct: tgPct, rules: range ? rangeText(range) : rulesOf(s), ...(byIndex ? { byIndex } : {}), ...(mark ? { test: mark } : {}), ...(this.mode !== 'REPLAY' && kind === 'STOCK' && this.d.cfg().profitCheck ? { profitCheck: true as const } : {}), createdAt: now, openedAt: null, closedAt: null, exitReason: null, gross: null, charges: null, net: null,
     };
     this.marks.set(instrument.id, quote!.ltp);
     this.journal({
       ...detail, kind: 'TAKEN', qty, entry: price, stop: p.stopPaise, target: p.targetPaise, positionId: p.id,
-      reason: takenText({ signal: why, side, qty, symbol: instrument.symbol, price: price!, stop: p.stopPaise, target: p.targetPaise }),
+      reason: `${takenText({ signal: why, side, qty, symbol: instrument.symbol, price: price!, stop: p.stopPaise, target: p.targetPaise })}${byIndex ? ` ${levelsText(watch.underlying, byIndex)}` : ''}`,
     });
     this.say('EXECUTOR', 'working', `${side === 'BUY' ? 'Buy' : 'Sell'} order sent for ${qty} ${instrument.symbol}`);
     await this.executor.open(p, limit);
