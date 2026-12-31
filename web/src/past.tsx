@@ -99,6 +99,7 @@ const FIVE_NOTES = [
   'NIFTY option prices up to November 2026 come from public files. Each was checked against the lowest and highest price in NSE’s own file of that day, and left out when it did not fit.',
   'Shraddha 3 was played on 33 large stocks in 2022 to 2025 and on up to 48 in 2026. They are companies that are large today, which makes the older years look better than they were.',
   'Lot sizes are those of the time. Charges are today’s in every year.',
+  'Stock prices from 2022 to 2025 are adjusted for later bonus issues, splits and the like, so a price shown here can be lower than the one on the screen that day. The percentages stay the same, so the results hardly change.',
 ];
 const MONTHS = Array.from({ length: 12 }, (_, n) => String(n + 1).padStart(2, '0'));
 /** Rupees without the sign of the currency, for a table with many of them. */
