@@ -50,12 +50,23 @@ export interface PastTest {
   to: string;
   days: number;
   capital_rupees: number;
-  of: { name: string; trades: number; won: number; net_rupees: number; average_rupees: number; profit_factor: number | null }[];
+  of: (PastFigures & { name: string })[];
   says: string;
   /** Only the named strategies have these (D110). */
   more?: { average_win: number; average_loss: number; largest_win: number; largest_loss: number; deepest_fall: number; losing_run: number; charges: number; at_target: number; at_stop: number; other_end: number };
   months?: { month: string; trades: number; won: number; net_rupees: number }[];
   points?: string[];
+  /** The same rules on each of the last five years, every year with the whole capital again (D115). */
+  five?: FiveYears;
+}
+export interface PastFigures { trades: number; won: number; net_rupees: number; average_rupees: number; profit_factor: number | null }
+export interface FiveYears {
+  all: PastFigures;
+  /** `no_price`: signals that made no trade, because the option has no saved price. */
+  years: (PastFigures & { year: string; days: number; no_price?: number })[];
+  /** Every month of every year, oldest first. */
+  months: { month: string; trades: number; won: number; net_rupees: number }[];
+  points: string[];
 }
 export interface StrategySets {
   default: StrategyValues;

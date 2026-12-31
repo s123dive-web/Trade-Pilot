@@ -1,7 +1,7 @@
 // D107: what each strategy did on the same past prices, each on its own.
 import { formatRupees } from '../../core/money.ts';
 import { dayWords } from '../../core/time.ts';
-import type { PastTest, StrategySets } from '../../server/api-types.ts';
+import type { FiveYears, PastTest, StrategySets } from '../../server/api-types.ts';
 import { useApi } from './api.ts';
 import { Banner } from './ui.tsx';
 
@@ -93,6 +93,96 @@ function PastMore({ past, name }: { past: PastTest; name: string }) {
   );
 }
 
+const FIVE_NOTES = [
+  'Every year starts again with the whole capital, so the years can be compared.',
+  'On the day the weekly NIFTY options end, the saved prices hold only the options that end that day. The app buys the next ones, so a signal on those days makes no trade here. That is about one signal in five of Shraddha 1 and one in four of Shraddha 2.',
+  'NIFTY option prices up to November 2026 come from public files. Each was checked against the lowest and highest price in NSE’s own file of that day, and left out when it did not fit.',
+  'Shraddha 3 was played on 33 large stocks in 2022 to 2025 and on up to 48 in 2026. They are companies that are large today, which makes the older years look better than they were.',
+  'Lot sizes are those of the time. Charges are today’s in every year.',
+];
+const MONTHS = Array.from({ length: 12 }, (_, n) => String(n + 1).padStart(2, '0'));
+/** Rupees without the sign of the currency, for a table with many of them. */
+function Plain({ rupees }: { rupees: number }) {
+  return <span className={`money ${rupees > 0 ? 'good' : rupees < 0 ? 'bad' : 'flat'}`}>{rupees > 0 && '+'}{formatRupees(rupees * 100, 0).replace('₹', '')}</span>;
+}
+
+/** Year by year, then the same month of every year side by side. */
+function FivePart({ five, name }: { five: FiveYears; name: string }) {
+  const of = new Map(five.months.map((m) => [m.month, m]));
+  const missing = five.years.filter((y) => y.no_price !== undefined);
+  return (
+    <>
+      <h4>Year by year</h4>
+      <table className="values years" aria-label={`${name}, year by year`}>
+        <thead><tr><th scope="col">Year</th><th scope="col">Trades</th><th scope="col">Won</th><th scope="col">Profit factor</th><th scope="col">Net result</th></tr></thead>
+        <tbody>
+          {[...five.years, { ...five.all, year: 'All five' }].map((y) => (
+            <tr key={y.year} className={y.year === 'All five' ? 'allrow' : undefined}>
+              <th scope="row">{y.year}</th><td>{y.trades}</td><td>{y.won}<small>{((y.won / y.trades) * 100).toFixed(0)}%</small></td><td>{factorText(y.profit_factor)}</td>
+              <td><Whole rupees={y.net_rupees} /><small><Plain rupees={y.average_rupees} /> a trade</small></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {missing.length > 0 && <small>Signals without an option price, so without a trade: {missing.map((y) => `${y.no_price} in ${y.year}`).join(', ')}.</small>}
+      <ul className="notes">{five.points.map((line) => <li key={line}>{line}</li>)}</ul>
+      <h4>The same month in each year</h4>
+      <small>Net result in rupees, and below it trades won / all trades. Under the month: in how many years it made money.</small>
+      <table className="values months" aria-label={`${name}, the same month in each year`}>
+        <thead><tr><td />{five.years.map((y) => <th key={y.year} scope="col">{y.year}</th>)}</tr></thead>
+        <tbody>
+          {MONTHS.map((m) => {
+            const row = five.years.map((y) => of.get(`${y.year}-${m}`));
+            return (
+              <tr key={m}>
+                <th scope="row">{monthName(`2026-${m}`).slice(0, 3)}<small>{row.filter((x) => x && x.net_rupees > 0).length} of {row.length}</small></th>
+                {row.map((x, n) => <td key={five.years[n]!.year}>{x && x.trades > 0 ? <><Plain rupees={x.net_rupees} /><small>{x.won}/{x.trades}</small></> : 'None'}</td>)}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+/** D115: the named strategies on the last five years. */
+function FiveYearsOnPast({ named }: { named: StrategySets['named'] }) {
+  const all = named.flatMap(({ rules, past }) => (past?.five ? [{ name: rules.name, id: rules.id, capital: past.capital_rupees, to: past.to, five: past.five }] : []));
+  const first = all[0];
+  if (!first) return null;
+  return (
+    <section className="mode past" aria-label="The last five years">
+      <header>
+        <h2>The last five years</h2>
+        <span className="label">{LABEL}</span>
+        <small>1 January {first.five.years[0]!.year} to {dayWords(first.to)}, with today’s rules. Each strategy alone, with {formatRupees(first.capital * 100, 0)} at the start of every year, after charges. Past years say nothing certain about the next one.</small>
+      </header>
+      <div className="past-test five-sum">
+        <table className="values years" aria-label="Net result of each strategy, year by year">
+          <thead><tr><th scope="col">Year</th>{all.map((x) => <th key={x.id} scope="col">{x.name.replace(/^(Shraddha \d).*/, '$1')}</th>)}</tr></thead>
+          <tbody>
+            {first.five.years.map((y, n) => <tr key={y.year}><th scope="row">{y.year}</th>{all.map((x) => <td key={x.id}><Whole rupees={x.five.years[n]!.net_rupees} /></td>)}</tr>)}
+            <tr className="allrow"><th scope="row">All five</th>{all.map((x) => <td key={x.id}><Whole rupees={x.five.all.net_rupees} /></td>)}</tr>
+          </tbody>
+        </table>
+      </div>
+      <div className="versus five">
+        {all.map((x) => (
+          <section key={x.id} className={`named ${x.id} past-test`} aria-label={`${x.name}, five years`}>
+            <h3>{x.name}</h3>
+            <FivePart five={x.five} name={x.name} />
+          </section>
+        ))}
+      </div>
+      <div className="alike">
+        <h3>How the five years were worked out</h3>
+        <ul className="notes">{FIVE_NOTES.map((line) => <li key={line}>{line}</li>)}</ul>
+      </div>
+    </section>
+  );
+}
+
 export function EachOnPast() {
   const { data, error, reload } = useApi<StrategySets>('/api/settings/strategy');
   if (error) return <Banner tone="bad" title="The strategies on past prices did not load" action={<button onClick={reload}>Try again</button>}>{error}</Banner>;
@@ -105,6 +195,7 @@ export function EachOnPast() {
   if (all.length === 0) return null;
   const { past } = all[0]!;
   return (
+    <>
     <section className="mode past" aria-label="Each strategy on past prices">
       <header>
         <h2>Each strategy on past prices</h2>
@@ -126,5 +217,7 @@ export function EachOnPast() {
         <ul className="notes">{DIFFERENT.map((line) => <li key={line}>{line}</li>)}</ul>
       </div>
     </section>
+    <FiveYearsOnPast named={data.named} />
+    </>
   );
 }
