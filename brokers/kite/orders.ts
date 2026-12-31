@@ -1,6 +1,7 @@
 // The real order side of Kite Connect v3. Everything here can move real money.
 // Only server/live.ts may import this file (S10). A test fails if any other file does.
 import { toPaise } from '../../core/money.ts';
+import { maskClientId } from '../../core/refusal.ts';
 import { fromIst } from '../../core/time.ts';
 import { OrderRejected, type Broker, type BrokerOrder, type OrderChange, type OrderRequest, type OrderStatus, type OrderType } from '../types.ts';
 import { isObject, KiteError, type KiteHttp } from './http.ts';
@@ -36,7 +37,7 @@ export function readOrder(r: unknown): BrokerOrder {
       return {
         id, tag: text(tag) ? tag : '', instrumentId: `${exchange}:${tradingsymbol}`, side, qty: quantity, filled, avgPaise: toPaise(avg), type, status: readStatus(status, type),
         limitPaise: price > 0 ? toPaise(price) : null, triggerPaise: trigger > 0 ? toPaise(trigger) : null, updatedAt: fromIst(at[1]!, at[2]!),
-        message: text(r['status_message']) ? r['status_message'].slice(0, 200) : null,
+        message: text(r['status_message']) ? maskClientId(r['status_message']).slice(0, 500) : null,
       };
     }
   }

@@ -1,4 +1,5 @@
 // The one place that talks HTTP to Kite. It knows no addresses: api.ts has the reads, orders.ts has the orders.
+import { maskClientId } from '../../core/refusal.ts';
 
 /** TOKEN: log in again. RATE: slow down. NETWORK: no answer, or Kite's side is down. REFUSED: Kite said no. DATA: the answer was not usable. */
 export type KiteTrouble = 'TOKEN' | 'RATE' | 'NETWORK' | 'REFUSED' | 'DATA';
@@ -44,7 +45,7 @@ export class KiteHttp {
     this.readClock(res, asked);
     if (res.ok) return res;
     const said = (await res.json().catch(() => null)) as { error_type?: string; message?: string } | null;
-    const words = typeof said?.message === 'string' ? said.message.slice(0, 200) : `status ${res.status}`;
+    const words = typeof said?.message === 'string' ? maskClientId(said.message).slice(0, 500) : `status ${res.status}`;
     if (said?.error_type === 'TokenException') throw new KiteError('TOKEN', words);
     // On a 5xx or a 408 nobody can say whether the request was carried out.
     if (res.status >= 500 || res.status === 408) throw new KiteError('NETWORK', words);
