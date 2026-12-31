@@ -55,10 +55,6 @@ export function pointLevels(entryPaise: number, side: Side, away: Levels, tickPa
   const sign = side === 'BUY' ? 1 : -1;
   return { stop: roundToTick(entryPaise - sign * away.stop, tickPaise), target: away.target === null ? null : roundToTick(entryPaise + sign * away.target, tickPaise) };
 }
-/** The stop-loss stays at one price and the target is so many times as far, for a strategy that takes it from a candle (D106). */
-export function priceLevels(entryPaise: number, by: { stop: number; reward: number }, tickPaise: number): Levels {
-  return { stop: by.stop, target: roundToTick(entryPaise + by.reward * (entryPaise - by.stop), tickPaise) };
-}
 
 export function exitLevels(entryPaise: number, side: Side, stopLossPct: number, target: number, tickPaise: number): { stop: number; target: number } {
   const sign = side === 'BUY' ? 1 : -1;

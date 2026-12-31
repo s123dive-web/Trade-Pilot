@@ -17,7 +17,10 @@ export function insurers(all: Instrument[], underlying: string, direction: Direc
 export function pickInsured(all: Instrument[], underlying: string, direction: Direction, list: Instrument[], volumes: ReadonlyMap<string, number>): ContractPick {
   const busiest = list.reduce<Instrument | null>((best, i) => ((volumes.get(i.id) ?? 0) > (best ? volumes.get(best.id)! : 0) ? i : best), null);
   if (!busiest) return { ok: false, reason: `The traded volume of the in-the-money ${underlying} options is not known` };
-  return pickOption(all.filter((i) => i.strikePaise === busiest.strikePaise && i.expiry === busiest.expiry), underlying, direction, busiest.strikePaise!, '');
+  const type = direction === 'LONG' ? 'CE' : 'PE';
+  const same = all.filter((i) => i.kind === 'OPTION' && i.underlying === underlying && i.optionType === type && i.strikePaise === busiest.strikePaise && i.expiry === busiest.expiry);
+  if (same.length === 0) return { ok: false, reason: `No ${underlying} ${busiest.strikePaise! / 100} ${type} of ${busiest.expiry} in the instruments list` };
+  return pickOption(same, underlying, direction, busiest.strikePaise!, '');
 }
 
 export function pickOption(all: Instrument[], underlying: string, direction: Direction, spotPaise: number, today: string): ContractPick {

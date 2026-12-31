@@ -41,8 +41,8 @@ export interface Position {
   rules?: string;
   /** D103: it ends when the index reaches one of these. stopPaise and targetPaise then stand this many paise from the entry. */
   byIndex?: { index: Instrument; stop: number; target: number | null; away: { stop: number; target: number | null } };
-  /** D106: the stop-loss stands at this price, whatever the entry was filled at, and the target is `reward` times as far. */
-  byPrice?: { stop: number; reward: number };
+  /** Made by a named strategy (O17), so the rules of another set never close it. */
+  named?: true;
   /** The PAPER test it was opened under, for as long as it lives (O13). Missing: none. */
   test?: string;
   /** O15: the hourly profit check looks at it, for as long as it lives. Missing: it does not. */

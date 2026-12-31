@@ -120,8 +120,7 @@ const CHECKS: [GateId, Check][] = [
       const max = i.kind === 'OPTION' ? c.max_spread_pct_options : c.max_spread_pct_stocks;
       const spread = ((q.ask - q.bid) / q.ltp) * 100;
       const text = `the gap between bid and ask is ${spread.toFixed(2)}%, and the limit is ${max}%`;
-      // Integer comparison, so a spread of exactly the limit passes.
-      return [q.ask >= q.bid && (q.ask - q.bid) * 100_000 <= Math.round(max * 1000) * q.ltp, text];
+      return [!tooWide(q, max), text];
     },
   ],
   [
@@ -171,6 +170,9 @@ const CHECKS: [GateId, Check][] = [
     },
   ],
 ];
+
+/** G6. Integer comparison, so a spread of exactly the limit passes. */
+export const tooWide = (q: Quote, maxPct: number): boolean => !q.bid || !q.ask || q.ask < q.bid || (q.ask - q.bid) * 100_000 > Math.round(maxPct * 1000) * q.ltp;
 
 export function lossFloor(capitalPaise: number, maxLossPct: number): number {
   return -Math.round((capitalPaise * maxLossPct) / 100);

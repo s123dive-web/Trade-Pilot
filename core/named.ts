@@ -1,5 +1,5 @@
 // O17: what the engine and the screens ask of any named strategy of the owner, whichever kind it is.
-import { dayBreak, dayBreakSignalText, dayBreakText, dayBreakWaiting, type DayBreakRules } from './day-break.ts';
+import { dayBreakText, dayBreakWaiting, type DayBreakRules } from './day-break.ts';
 import { jurikAgainst, jurikCheck, jurikSignalText, jurikText, jurikWaiting, type JurikRules } from './jurik.ts';
 import { breakout, breakoutText, checkRangeRules, indexLevels, rangeText, rangeWaiting, type RangeRules } from './opening-range.ts';
 import { istDate, parseHhmm } from './time.ts';
@@ -12,12 +12,14 @@ export const namedText = (r: NamedRules): string => (r.kind === 'jurik' ? jurikT
 export const entryWindow = (r: NamedRules): { entry_from: string; entry_to: string } => ({ entry_from: r.kind === undefined ? r.range_to : r.entry_from, entry_to: r.entry_to });
 /** Market days of candles it needs before today. */
 export const warmupOf = (r: NamedRules): number => (r.kind === 'jurik' ? r.warmup_days : r.kind === 'day-break' ? r.momentum_days : 0);
+/** It trades on the live price as the market opens, so the days before must be there by then. */
+export const opensWith = (r: NamedRules): boolean => r.kind === 'day-break';
 export const covers = (r: NamedRules, w: { kind: 'STOCK' | 'INDEX'; underlying: string }): boolean => (r.kind === 'day-break' ? w.kind === 'STOCK' : w.kind === 'INDEX' && r.indices.includes(w.underlying));
 
 /** What it trades and how a trade ends, in one line for Settings. */
 export function inShort(r: NamedRules): string {
   if (r.kind === 'jurik') return `${r.indices.join(' and ')} only, on 1-hour candles. Stop-loss at the Jurik line, no target.`;
-  if (r.kind === 'day-break') return `Stocks only. Stop-loss at most ${r.max_stop_pct}% away, target ${r.reward} times as far.`;
+  if (r.kind === 'day-break') return `Stocks only, as the market opens (${r.entry_from} to ${r.entry_to}). Stop-loss ${r.stop_pct}%, target ${r.target_pct}%.`;
   return `${r.indices.join(' and ')} only. Stop-loss ${r.stop_points} points, target ${r.target_points} points.`;
 }
 
@@ -32,7 +34,8 @@ export interface NamedCheck {
   /** What a trade that is open has to do now. */
   follow: (direction: Direction) => 'CLOSE' | { stop: number } | null;
 }
-export function checkNamed(candles: Candle[], r: NamedRules, name: string): NamedCheck {
+/** day: today, for a strategy that already has something to say before the first candle of the day. */
+export function checkNamed(candles: Candle[], r: NamedRules, name: string, day = candles.length > 0 ? istDate(candles.at(-1)!.ts) : ''): NamedCheck {
   if (r.kind === 'jurik') {
     const c = jurikCheck(candles, r);
     const line = Math.round(c.last?.line ?? 0);
@@ -43,15 +46,8 @@ export function checkNamed(candles: Candle[], r: NamedRules, name: string): Name
     };
   }
   if (r.kind === 'day-break') {
-    const b = dayBreak(candles, r);
-    return {
-      signal: b.signal, text: b.signal === 'NONE' ? '' : dayBreakSignalText(b, r, name), waiting: dayBreakWaiting(b, r),
-      levels: (now, direction) => {
-        const stop = direction === 'LONG' ? b.stops!.low : b.stops!.high;
-        return { stop, target: now + r.reward * (now - stop) };
-      },
-      follow: () => null,
-    };
+    // It trades on the price itself as the market opens (Engine.onOpening), never on a closed candle.
+    return { signal: 'NONE', text: '', waiting: dayBreakWaiting(candles, r, day), levels: (now) => ({ stop: now, target: null }), follow: () => null };
   }
   const last = candles.at(-1);
   const b = breakout(last ? candles.filter((c) => istDate(c.ts) === istDate(last.ts)) : [], r);
@@ -68,7 +64,7 @@ export function checkNamedRules(raw: unknown): NamedRules | null {
   if (!text('id') || !text('name')) return null;
   try {
     const [from, to] = [parseHhmm(String(f['entry_from'])), parseHhmm(String(f['entry_to']))];
-    if (from < 9 * 60 + 30 || to <= from || to > 15 * 60) return null;
+    if (from < 9 * 60 + (f['kind'] === 'day-break' ? 15 : 30) || to <= from || to > (f['kind'] === 'day-break' ? 9 * 60 + 30 : 15 * 60)) return null;
   } catch {
     return null;
   }
@@ -81,8 +77,8 @@ export function checkNamedRules(raw: unknown): NamedRules | null {
     return pick<JurikRules>('kind', 'id', 'name', 'indices', 'length', 'phase', 'macd', 'warmup_days', 'entry_from', 'entry_to', 'strikes');
   }
   if (f['kind'] === 'day-break') {
-    if (!whole(f['momentum_days'], 1, 20) || !within(f['momentum_pct'], 0.1, 50) || !within(f['max_stop_pct'], 0.1, 5) || !within(f['reward'], 0.5, 10) || !['today', 'yesterday'].includes(String(f['stop_at']))) return null;
-    return pick<DayBreakRules>('kind', 'id', 'name', 'momentum_days', 'momentum_pct', 'entry_from', 'entry_to', 'stop_at', 'max_stop_pct', 'reward');
+    if (!whole(f['momentum_days'], 1, 20) || !within(f['momentum_pct'], 0.1, 50) || !within(f['stop_pct'], 0.1, 5) || !within(f['target_pct'], 0.1, 20)) return null;
+    return pick<DayBreakRules>('kind', 'id', 'name', 'momentum_days', 'momentum_pct', 'entry_from', 'entry_to', 'stop_pct', 'target_pct');
   }
   return null;
 }

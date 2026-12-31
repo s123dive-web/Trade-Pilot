@@ -44,27 +44,31 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
           <div className="panel">
             <div className="basics">
               <ModeCard mode={mode} />
-              {sets.data && <RunCard now={data} sets={sets.data} onSaved={set} />}
               <Watchlist value={data.watchlist} onSaved={set} />
+            </div>
+            {sets.data && <div className="run"><RunCard now={data} sets={sets.data} onSaved={set} /></div>}
+            <div className="extras">
               <ProfitCheckCard value={data.profitCheck} onSaved={set} />
               <PaperTestsCard value={data.tests} onSaved={set} />
               <AiCard value={data.ai} onSaved={set} />
             </div>
-            <div className="limits">
-              <NumbersCard id="set-limits" title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={<InRupees r={data.inRupees.paper} />} locked={locked ? { fields: OPTION_LIMITS.map(([k]) => k), why: `${locked} the stop-loss and target for options. You can change the rest.` } : undefined} />
-              {sets.data?.tuned && (
-                <Card title="About the tuned values" className="about">
-                  <ul className="notes">{[...sets.data.tuned.about, ...sets.data.tuned.limits].map((line) => <li key={line}>{line}</li>)}</ul>
-                </Card>
-              )}
-              {sets.data?.named.map(({ rules, about, past }) => (
-                <Card key={rules.id} title={`About ${rules.name}`} className="about">
-                  <ul className="notes">{about.map((line) => <li key={line}>{line}</li>)}</ul>
-                  {past && <PastTable past={past} name={rules.name} />}
-                </Card>
-              ))}
-            </div>
+          </div>
+          <div className="lower">
+            <NumbersCard id="set-limits" title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={<InRupees r={data.inRupees.paper} />} locked={locked ? { fields: OPTION_LIMITS.map(([k]) => k), why: `${locked} the stop-loss and target for options. You can change the rest.` } : undefined} />
             <StrategyCard now={data} loaded={sets} onSaved={set} />
+          </div>
+          <div className="abouts">
+            {sets.data?.named.map(({ rules, about, past }) => (
+              <Card key={rules.id} title={`About ${rules.name}`} className="about">
+                <ul className="notes">{about.map((line) => <li key={line}>{line}</li>)}</ul>
+                {past && <PastTable past={past} name={rules.name} />}
+              </Card>
+            ))}
+            {sets.data?.tuned && (
+              <Card title="About the tuned values" className="about">
+                <ul className="notes">{[...sets.data.tuned.about, ...sets.data.tuned.limits].map((line) => <li key={line}>{line}</li>)}</ul>
+              </Card>
+            )}
           </div>
           <section className="real" aria-labelledby="real-money">
             <header>
@@ -83,7 +87,7 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
   );
 }
 
-const PARTS = [['set-mode', 'Mode'], ['set-run', 'Strategies'], ['set-watchlist', 'Watchlist'], ['set-limits', 'Limits'], ['set-strategy', 'Values'], ['set-profit', 'Profit check'], ['set-tests', 'Tests'], ['set-ai', 'AI'], ['live-switch', 'Real money']] as const;
+const PARTS = [['set-mode', 'Mode'], ['set-run', 'Strategies'], ['set-watchlist', 'Watchlist'], ['set-profit', 'Profit check'], ['set-tests', 'Tests'], ['set-ai', 'AI'], ['set-limits', 'Limits'], ['set-strategy', 'Numbers'], ['live-switch', 'Real money']] as const;
 /** The page is long on a phone, so every part is one tap away. Wide screens show the parts side by side. */
 function Jump() {
   return (
@@ -326,12 +330,14 @@ function StrategyCard({ now, loaded, onSaved }: { now: Settings; loaded: ReturnT
   const { data: sets, error, loading, reload } = loaded;
   const f = useNumbers('signal', SIGNAL, now.signal, onSaved);
   const locked = setBy(now) !== null;
+  const own = sets?.named.map((n) => n.rules.name) ?? [];
   const [d, t] = [sets && flat(sets.default), sets?.tuned && flat(sets.tuned)];
   const row = (k: string, label: string, use: ReactNode) => (
     <tr key={k} className={d && t && d[k] !== t[k] ? 'differs' : ''}><th scope="row">{label}</th>{d && <td>{d[k]}</td>}{t && <td>{t[k]}</td>}<td>{use}</td></tr>
   );
   return (
-    <Card title="Strategy values" note="Unproven. REPLAY ignores changes here" id="set-strategy" className="strategy">
+    <Card title="Numbers for Default and Tuned" note="Unproven. REPLAY ignores changes here" id="set-strategy" className="strategy">
+      <p>These buttons only choose the numbers that Default and Tuned trade by.{own.length > 0 && ` They never change ${listed(own)}.`} What trades is ticked above, under "Strategies that trade".</p>
       {loading ? <Loading what="the two sets of values" /> : sets ? <StrategyChoice now={now} sets={sets} onSaved={onSaved} /> : <Failed error={error ?? 'The two sets of values did not load.'} retry={reload} />}
       <table className="values">
         <thead><tr><th scope="col">Value</th>{d && <th scope="col">Default</th>}{t && <th scope="col">Tuned</th>}<th scope="col">In use</th></tr></thead>
@@ -341,7 +347,7 @@ function StrategyCard({ now, loaded, onSaved }: { now: Settings; loaded: ReturnT
         </tbody>
       </table>
       <p className="caption">{locked ? `There is nothing to type here. ${now.strategy.both ? 'Both sets are in use, and the last column shows the default one.' : 'The daily switch fills these in, and it moves to the default values by itself.'} To use your own values, first press "Use default values" or "Use tuned values" above.` : 'Type in the last column to use your own values. The two option rows are changed with the limits.'} Every position closes at 15:10 IST. That time cannot be changed.</p>
-      {!locked && <SaveBar s={f.s} what="Strategy values" dirty={f.dirty} onSave={f.save} />}
+      {!locked && <SaveBar s={f.s} what="these numbers" dirty={f.dirty} onSave={f.save} />}
     </Card>
   );
 }
@@ -382,13 +388,13 @@ function StrategyChoice({ now, sets, onSaved }: { now: Settings; sets: StrategyS
     options.push(
       ['tuned', 'Use tuned values', `The best of a search on past prices. New trades until ${until}.`],
       ['switch', `Use tuned until ${until}, then default`, 'Every day starts on the tuned values. The default values take over once all trades opened before then have closed. PAPER only: LIVE stays locked while this is on.'],
-      ['both', 'Use both side by side', 'Each set takes its own trades, so both can hold the same instrument. Capital, open positions, trades per day and the daily loss limit are shared.'],
+      ['both', 'Use both side by side', 'The same as ticking both Default and Tuned above. Each set takes its own trades, so both can hold the same instrument. Capital, open positions, trades per day and the daily loss limit are shared.'],
     );
   }
   return (
     <div className="choice">
       <p>In use: <strong>{NAMES[inUse]}</strong>{now.strategy.namedOnly && ', but waiting: only your own strategy opens new trades now.'}</p>
-      <div className="options" role="group" aria-label="Strategy values in use">
+      <div className="options" role="group" aria-label="Numbers in use">
         {options.map(([id, name, about]) => <button key={id} aria-pressed={inUse === id} disabled={busy} onClick={() => inUse !== id && void use(id)}><strong>{name}</strong><small>{about}</small></button>)}
       </div>
       <div className="save" role="status">

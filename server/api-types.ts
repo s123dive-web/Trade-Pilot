@@ -52,6 +52,10 @@ export interface PastTest {
   capital_rupees: number;
   of: { name: string; trades: number; won: number; net_rupees: number; average_rupees: number; profit_factor: number | null }[];
   says: string;
+  /** Only the named strategies have these (D110). */
+  more?: { average_win: number; average_loss: number; largest_win: number; largest_loss: number; deepest_fall: number; losing_run: number; charges: number; at_target: number; at_stop: number; other_end: number };
+  months?: { month: string; trades: number; won: number; net_rupees: number }[];
+  points?: string[];
 }
 export interface StrategySets {
   default: StrategyValues;

@@ -1,6 +1,6 @@
-// D106: the owner's strategy "Shraddha 3 Stocks". A stock that has moved for 5 days breaks the high or the low of the day before.
+// D109: the owner's strategy "Shraddha 3 Stocks". A stock that has moved for 5 days is past yesterday's high or low as the market opens.
 import { formatRupees } from './money.ts';
-import { CANDLE_MS, candleClose, fromIst, istDate, istTime } from './time.ts';
+import { fromIst, istDate } from './time.ts';
 import type { Candle, Direction } from './types.ts';
 
 export interface DayBreakRules {
@@ -10,70 +10,64 @@ export interface DayBreakRules {
   /** Up or down by at least this much over so many market days. */
   momentum_days: number;
   momentum_pct: number;
+  /** The price is looked at all the time from here to there. No candle of today is waited for. */
   entry_from: string;
   entry_to: string;
-  /** Whose low (buy) or high (sell) is the stop-loss: the day so far, or the day before. */
-  stop_at: 'today' | 'yesterday';
-  /** With a stop-loss further away than this there is no trade. */
-  max_stop_pct: number;
-  /** The target is this many times as far as the stop-loss. */
-  reward: number;
+  /** From the price the entry was filled at. */
+  stop_pct: number;
+  target_pct: number;
 }
-export const dayBreakText = (r: DayBreakRules): string => `${r.id} momentum=${r.momentum_pct}%/${r.momentum_days}d entry=${r.entry_from}-${r.entry_to} stop=${r.stop_at}<=${r.max_stop_pct}% reward=${r.reward}`;
+export const dayBreakText = (r: DayBreakRules): string => `${r.id} momentum=${r.momentum_pct}%/${r.momentum_days}d entry=${r.entry_from}-${r.entry_to} stop=${r.stop_pct}% target=${r.target_pct}%`;
 
-export interface DayBreak {
-  /** Too few whole days before today, or a candle of today is missing. */
-  why: 'days' | 'hole' | null;
-  movePct: number | null;
+/** What the days before `day` say. Candles of `day` itself are never read, so it is the same before and after the open. */
+export interface DaysBefore {
+  /** False: too few whole days, so nothing trades. */
+  known: boolean;
+  movePct: number;
   /** Which way the last days went, when they went far enough. */
   lean: Direction | null;
-  high: number | null;
-  low: number | null;
-  /** The two prices a stop-loss can stand at: for a buy the low, for a sell the high. */
-  stops: { low: number; high: number } | null;
-  broke: { ts: number; close: number; direction: Direction } | null;
-  signal: Direction | 'NONE';
+  high: number;
+  low: number;
 }
-export function dayBreak(candles: Candle[], r: DayBreakRules): DayBreak {
-  const none: DayBreak = { why: 'days', movePct: null, lean: null, high: null, low: null, stops: null, broke: null, signal: 'NONE' };
-  const last = candles.at(-1);
-  if (!last) return none;
-  const day = istDate(last.ts);
+export function daysBefore(candles: Candle[], r: DayBreakRules, day: string): DaysBefore {
   const byDay = new Map<string, Candle[]>();
-  for (const c of candles) byDay.set(istDate(c.ts), [...(byDay.get(istDate(c.ts)) ?? []), c]);
-  const today = byDay.get(day)!;
-  const before = [...byDay].filter(([d]) => d < day).map(([, list]) => list).slice(-r.momentum_days);
-  if (before.length < r.momentum_days) return none;
+  for (const c of candles) {
+    const d = istDate(c.ts);
+    if (d >= day) continue;
+    const list = byDay.get(d);
+    if (list) list.push(c);
+    else byDay.set(d, [c]);
+  }
+  const before = [...byDay.values()].slice(-r.momentum_days);
+  if (before.length < r.momentum_days) return { known: false, movePct: 0, lean: null, high: 0, low: 0 };
   const yesterday = before.at(-1)!;
-  const high = Math.max(...yesterday.map((c) => c.high));
-  const low = Math.min(...yesterday.map((c) => c.low));
   const from = before[0]![0]!.open;
   const movePct = ((yesterday.at(-1)!.close - from) / from) * 100;
-  const lean: Direction | null = movePct >= r.momentum_pct ? 'LONG' : movePct <= -r.momentum_pct ? 'SHORT' : null;
-  const seen = { ...none, why: null, movePct, lean, high, low };
-  const open = fromIst(day, '09:15');
-  const held = r.stop_at === 'today' ? today : yesterday;
-  if (!today.every((c, n) => c.ts === open + n * CANDLE_MS)) return { ...seen, why: 'hole' };
-  const out = today.find((c) => c.close > high || c.close < low);
-  if (!out) return seen;
-  const direction: Direction = out.close > high ? 'LONG' : 'SHORT';
-  const at = candleClose(out.ts);
-  const inTime = at >= fromIst(day, r.entry_from) && at <= fromIst(day, r.entry_to);
-  return { ...seen, stops: { low: Math.min(...held.map((c) => c.low)), high: Math.max(...held.map((c) => c.high)) }, broke: { ts: out.ts, close: out.close, direction }, signal: out === last && inTime && direction === lean ? direction : 'NONE' };
+  return {
+    known: true, movePct, lean: movePct >= r.momentum_pct ? 'LONG' : movePct <= -r.momentum_pct ? 'SHORT' : null,
+    high: Math.max(...yesterday.map((c) => c.high)), low: Math.min(...yesterday.map((c) => c.low)),
+  };
+}
+/** Yesterday's pivot lies between its low and high, so a price past one of them is always on the right side of it. */
+export function openingBreak(b: DaysBefore, price: number): Direction | 'NONE' {
+  if (b.lean === 'LONG' && price > b.high) return 'LONG';
+  return b.lean === 'SHORT' && price < b.low ? 'SHORT' : 'NONE';
 }
 
 const pct = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
-export function dayBreakSignalText(b: DayBreak, r: DayBreakRules, name: string): string {
-  const up = b.signal === 'LONG';
-  return `${b.signal} signal: ${name} moved ${pct(b.movePct!)} over ${r.momentum_days} days, and its candle of ${istTime(b.broke!.ts)} closed at ${formatRupees(b.broke!.close)}, ${up ? 'above yesterday\'s high' : 'below yesterday\'s low'} of ${formatRupees(up ? b.high! : b.low!)}.`;
+export function openingText(b: DaysBefore, r: DayBreakRules, name: string, price: number): string {
+  const up = b.lean === 'LONG';
+  return `${b.lean} signal: ${name} moved ${pct(b.movePct)} over ${r.momentum_days} days, and as the market opened its price of ${formatRupees(price)} was ${up ? 'above yesterday\'s high' : 'below yesterday\'s low'} of ${formatRupees(up ? b.high : b.low)}.`;
 }
-/** One line for Today. */
-export function dayBreakWaiting(b: DayBreak, r: DayBreakRules): string {
-  if (b.why === 'days') return `needs ${r.momentum_days} whole days of candles before today, so no trade`;
-  if (b.why === 'hole') return 'a candle of today is missing, so no new trade today';
-  const moved = `${pct(b.movePct!)} in ${r.momentum_days} days`;
-  if (!b.lean) return `${moved}, too little to trade`;
-  if (b.signal !== 'NONE') return `${b.signal} signal on this candle, ${moved}`;
-  if (b.broke) return `${moved}, yesterday's ${b.broke.direction === 'LONG' ? 'high' : 'low'} was broken at ${istTime(candleClose(b.broke.ts))}, one signal a day`;
-  return `${moved}, waits for a close ${b.lean === 'LONG' ? `above ${formatRupees(b.high!)}` : `below ${formatRupees(b.low!)}`}`;
+/** One line for Today. `candles`: with those of today, once there are any. */
+export function dayBreakWaiting(candles: Candle[], r: DayBreakRules, day: string): string {
+  const b = daysBefore(candles, r, day);
+  if (!b.known) return `needs ${r.momentum_days} whole days of candles before today, so no trade`;
+  const moved = `${pct(b.movePct)} in ${r.momentum_days} days`;
+  if (!b.lean) return `${moved}, too little to trade today`;
+  const [up, wall] = [b.lean === 'LONG', formatRupees(b.lean === 'LONG' ? b.high : b.low)];
+  const early = candles.filter((c) => c.ts >= fromIst(day, r.entry_from) && c.ts < fromIst(day, r.entry_to));
+  if (early.length === 0) return `${moved}, ${up ? 'buys above' : 'sells below'} ${wall} between ${r.entry_from} and ${r.entry_to}`;
+  const passed = early.some((c) => (up ? c.high > b.high : c.low < b.low));
+  return `${moved}, ${passed ? `was ${up ? 'above' : 'below'} ${wall} before ${r.entry_to}, one signal a day` : `not ${up ? 'above' : 'below'} ${wall} by ${r.entry_to}, so no trade today`}`;
 }

@@ -99,10 +99,31 @@ test('kill switch: visible on every screen, one tap on, asks before off', async 
   expect(server.rt.state().kill.on).toBe(false);
 });
 
+test('Settings: the mode and what trades come first, limits and numbers lower (D111)', async ({ page }) => {
+  await logIn(page, url);
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  const box = async (id: string) => (await page.locator(id).boundingBox())!;
+  await expect(page.locator('#set-run')).toBeVisible();
+  const tops = [];
+  for (const id of ['#set-mode', '#set-run', '#set-watchlist', '#set-profit', '#set-limits', '#set-strategy', '.about', '#live-switch']) tops.push((await page.locator(id).first().boundingBox())!.y);
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  await expect(page.locator('#set-strategy')).toContainText('They never change Shraddha 1, Shraddha 2 Jurik and Shraddha 3 Stocks.');
+  await noSideScroll(page);
+  for (const width of [820, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [mode, run, limits] = [await box('#set-mode'), await box('#set-run'), await box('#set-limits')];
+    expect(run.y).toBe(mode.y);
+    expect(run.x).toBeGreaterThan(mode.x);
+    expect(limits.y).toBeGreaterThan(run.y + run.height);
+    await noSideScroll(page);
+    await shot(page, `settings-${width}`, true);
+  }
+});
+
 test('Settings: one tap switches between the default and the tuned strategy values, with Undo (D55)', async ({ page }) => {
   await logIn(page, url);
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
-  const card = page.locator('.card', { hasText: 'Strategy values' });
+  const card = page.locator('.card', { hasText: 'Numbers for Default and Tuned' });
   const at = async (name: string) => {
     await card.evaluate((el) => (el as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center' }));
     await shot(page, name);
@@ -140,7 +161,7 @@ test('Settings: one tap switches between the default and the tuned strategy valu
   await at('settings-strategy-switch');
   await expect(card.getByText('There is nothing to type here.')).toBeVisible();
   await expect(card.getByLabel('Fast EMA')).toBeDisabled();
-  await expect(card.getByRole('button', { name: 'Save Strategy values' })).toHaveCount(0);
+  await expect(card.getByRole('button', { name: 'Save these numbers' })).toHaveCount(0);
   await card.getByText('There is nothing to type here.').scrollIntoViewIfNeeded();
   await shot(page, 'settings-strategy-switch-locked');
   await expect(paper.getByLabel('Options: stop-loss')).toBeDisabled();
@@ -170,7 +191,7 @@ test('Settings: one tap switches between the default and the tuned strategy valu
   await at('settings-strategy-compare');
   await card.getByLabel('Fast EMA').fill('7');
   await expect(card.getByText('Not saved yet')).toBeVisible();
-  await card.getByRole('button', { name: 'Save Strategy values' }).click();
+  await card.getByRole('button', { name: 'Save these numbers' }).click();
   await expect(card.getByText('In use: Your own values')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Undo' })).toHaveCount(1);
   await at('settings-strategy-own');

@@ -15,15 +15,37 @@
     "It closes when the index moves 25 points against the trade or 50 points in its favour, or at 15:10. As a second line of defence the option's own stop-loss order stands ₹25 under its price."
   ],
   "past": {
-    "from": "2026-07-02",
+    "from": "2026-01-01",
     "to": "2026-12-29",
-    "days": 123,
+    "days": 244,
     "capital_rupees": 1000000,
     "of": [
-      { "name": "All", "trades": 112, "won": 41, "net_rupees": 30485, "average_rupees": 272, "profit_factor": 1.03 },
-      { "name": "NIFTY", "trades": 94, "won": 35, "net_rupees": 73366, "average_rupees": 780, "profit_factor": 1.07 },
-      { "name": "BANKNIFTY", "trades": 18, "won": 6, "net_rupees": -42881, "average_rupees": -2382, "profit_factor": 0.4 }
+      { "name": "All", "trades": 207, "won": 61, "net_rupees": -517510, "average_rupees": -2500, "profit_factor": 0.7 },
+      { "name": "NIFTY", "trades": 189, "won": 55, "net_rupees": -499443, "average_rupees": -2643, "profit_factor": 0.71 },
+      { "name": "BANKNIFTY", "trades": 18, "won": 6, "net_rupees": -18066, "average_rupees": -1004, "profit_factor": 0.41 }
     ],
-    "says": "Too close to zero to tell from luck. BANKNIFTY had option prices for only 18 trades."
+    "says": "It lost money. With 25 points against 50 more than 33% must win before any cost, and 29% did. 270 signals had no past option price and are not in it, 215 of them BANKNIFTY.",
+    "more": {"average_win": 20244, "average_loss": -12003, "largest_win": 73619, "largest_loss": -36580, "deepest_fall": -735351, "losing_run": 17, "charges": 65698, "at_target": 60, "at_stop": 144, "other_end": 3},
+    "months": [
+      { "month": "2026-01", "trades": 16, "won": 4, "net_rupees": -37124 },
+      { "month": "2026-02", "trades": 17, "won": 5, "net_rupees": -83429 },
+      { "month": "2026-03", "trades": 14, "won": 2, "net_rupees": -77133 },
+      { "month": "2026-04", "trades": 16, "won": 4, "net_rupees": -93106 },
+      { "month": "2026-05", "trades": 15, "won": 4, "net_rupees": -89594 },
+      { "month": "2026-06", "trades": 16, "won": 1, "net_rupees": -128165 },
+      { "month": "2026-07", "trades": 19, "won": 4, "net_rupees": -103479 },
+      { "month": "2026-08", "trades": 17, "won": 2, "net_rupees": -77725 },
+      { "month": "2026-09", "trades": 16, "won": 6, "net_rupees": 3509 },
+      { "month": "2026-10", "trades": 16, "won": 11, "net_rupees": 142431 },
+      { "month": "2026-11", "trades": 22, "won": 6, "net_rupees": -47328 },
+      { "month": "2026-12", "trades": 23, "won": 12, "net_rupees": 73633 }
+    ],
+    "points": [
+      "Most profitable trade: 16 January, NIFTY 25750 call, 10:01 to 10:15, bought at ₹117.80 and sold at ₹167.45, +₹73,619.",
+      "The target is twice the stop-loss, but only 60 of 207 trades reached it and 144 hit the stop-loss.",
+      "62 trades were closed within 5 minutes, and 54 of those lost, about ₹4.7 lakh together. 25 points is a small distance for NIFTY after a break.",
+      "9 of the 12 months lost. October and December made money, so the last 3 months alone would look good.",
+      "The deepest fall was ₹7.4 lakh out of ₹10 lakh, with 17 losses in a row at one point."
+    ]
   }
 }

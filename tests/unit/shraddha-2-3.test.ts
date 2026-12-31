@@ -1,7 +1,7 @@
 // O17: the owner's strategies "Shraddha 2 Jurik" (D105) and "Shraddha 3 Stocks" (D106). All prices are made-up.
 import { afterEach, describe, expect, it } from 'vitest';
 import { insurers, pickInsured } from '../../core/contracts.ts';
-import { dayBreak, dayBreakWaiting, type DayBreakRules } from '../../core/day-break.ts';
+import { dayBreakWaiting, daysBefore, openingBreak, type DayBreakRules } from '../../core/day-break.ts';
 import { hourCandles, jurikCheck, jurikRows, type JurikRules } from '../../core/jurik.ts';
 import { checkNamedRules, covers, namedText } from '../../core/named.ts';
 import { profitFactor, summarise } from '../../core/results.ts';
@@ -9,10 +9,12 @@ import { DAY as DAY_MS, fromIst, istDate, istTime, MINUTE } from '../../core/tim
 import type { Candle, Instrument } from '../../core/types.ts';
 import { KiteApi } from '../../brokers/kite/api.ts';
 import { KiteHttp } from '../../brokers/kite/http.ts';
-import type { RuleSet } from '../../engine/types.ts';
+import { playHistory } from '../../engine/history-run.ts';
+import type { Position, RuleSet } from '../../engine/types.ts';
 import { loadNamed, loadPastValues } from '../../server/config.ts';
 import { engineCfg, NIFTY, NIFTY_WATCH, paperRig, replayRig, STOCK_WATCH } from '../fixtures/harness.ts';
 import { mockKite } from '../fixtures/mock-kite.ts';
+import { paperServer, STOCK_TOKEN } from '../fixtures/paper.ts';
 
 const files = loadNamed();
 const jurik = files[1]!.rules as JurikRules;
@@ -102,6 +104,8 @@ describe('Shraddha 2: the option', () => {
     const list = insurers(chain, 'NIFTY', 'LONG', spot, DAY, 10);
     for (const v of [new Map(), new Map([['NFO:PE24100', 0]])]) expect(pickInsured(chain, 'NIFTY', 'LONG', list, v)).toEqual({ ok: false, reason: expect.stringContaining('volume') });
     expect(pickInsured(chain, 'NIFTY', 'LONG', [], new Map()).ok).toBe(false);
+    const noCall = chain.filter((i) => i.symbol !== 'NIFTY24100CE');
+    expect(pickInsured(noCall, 'NIFTY', 'LONG', list, new Map([['NFO:PE24100', 5]]))).toEqual({ ok: false, reason: 'No NIFTY 24100 CE of 2026-12-29 in the instruments list' });
   });
 });
 
@@ -190,81 +194,175 @@ describe('Shraddha 2: the trade', () => {
   });
 });
 
-/** Five days that go from 100,000 paise to `to`, yesterday between low and high, then the closes of today. */
-function stockDays(to: number, closes: number[], from = 100_000, wick = 100): Candle[] {
+/** Five days that go from 100,000 paise to `to`. Yesterday's high or low is then `to` itself. */
+function stockDays(to: number, from = 100_000): Candle[] {
   const out: Candle[] = [];
   for (let n = 5; n >= 1; n -= 1) for (let i = 0; i < 25; i += 1) {
     const at = (k: number) => Math.round(from + ((to - from) * Math.min(k, 100)) / 100);
     const k = (5 - n) * 25 + i;
-    out.push(candle(fromIst(dayBefore(n), '09:15') + i * 15 * MINUTE, at(k), at(k + 1), 0));
+    out.push(candle(fromIst(dayBefore(n), '09:15') + i * 15 * MINUTE, at(k), at(k + 1)));
   }
-  closes.forEach((close, i) => out.push(candle(fromIst(DAY, '09:15') + i * 15 * MINUTE, i === 0 ? to : closes[i - 1]!, close, wick)));
   return out;
 }
+const breaks = (candles: Candle[], price: number) => openingBreak(daysBefore(candles, stocks, DAY), price);
 
-describe('Shraddha 3: the rule', () => {
-  it('stocks only, 1% at most, target twice as far', () => {
-    expect(stocks).toMatchObject({ momentum_days: 5, max_stop_pct: 1, reward: 2, stop_at: 'today' });
+describe('Shraddha 3: the rule (D109)', () => {
+  it('stocks only, as the market opens, stop-loss 0.5% and target 1%', () => {
+    expect(stocks).toMatchObject({ momentum_days: 5, momentum_pct: 3, entry_from: '09:15', entry_to: '09:30', stop_pct: 0.5, target_pct: 1 });
     expect([covers(stocks, STOCK_WATCH), covers(stocks, NIFTY_WATCH), covers(jurik, STOCK_WATCH), covers(jurik, NIFTY_WATCH)]).toEqual([true, false, false, true]);
   });
-  it('5 days up and a close above yesterday\'s high is LONG; the mirror is SHORT', () => {
-    const up = dayBreak(stockDays(104_000, [104_000, 104_300]), stocks);
-    expect(up).toMatchObject({ lean: 'LONG', high: 104_000, signal: 'LONG', stops: { low: 103_900, high: 104_400 } });
-    expect(up.movePct).toBeCloseTo(4, 5);
-    expect(dayBreak(stockDays(96_000, [96_000, 95_700]), stocks)).toMatchObject({ lean: 'SHORT', signal: 'SHORT' });
+  it('5 days up and a price above yesterday\'s high is LONG; the mirror is SHORT; equal is not a break', () => {
+    expect(daysBefore(stockDays(104_000), stocks, DAY)).toMatchObject({ known: true, lean: 'LONG', high: 104_000 });
+    expect(daysBefore(stockDays(104_000), stocks, DAY).movePct).toBeCloseTo(4, 5);
+    expect([104_005, 104_000, 90_000].map((p) => breaks(stockDays(104_000), p))).toEqual(['LONG', 'NONE', 'NONE']);
+    expect([95_995, 96_000, 110_000].map((p) => breaks(stockDays(96_000), p))).toEqual(['SHORT', 'NONE', 'NONE']);
   });
-  it('a stock that did not move 3%, or breaks the other way, or only touches, gives nothing', () => {
-    expect(dayBreak(stockDays(102_900, [102_900, 104_000]), stocks)).toMatchObject({ lean: null, signal: 'NONE' });
-    expect(dayBreak(stockDays(104_000, [104_000, 102_000]), stocks).signal).toBe('NONE');
-    expect(dayBreak(stockDays(104_000, [104_000, 104_000]), stocks).signal).toBe('NONE');
+  it('a stock that did not move 3%, or has fewer than 5 whole days, gives nothing', () => {
+    expect(breaks(stockDays(102_900), 110_000)).toBe('NONE');
+    expect(breaks(stockDays(104_000).filter((c) => istDate(c.ts) !== dayBefore(5)), 110_000)).toBe('NONE');
   });
-  it('one signal a day, none with a hole or with fewer than 5 days', () => {
-    expect(dayBreak(stockDays(104_000, [104_000, 104_300, 104_600]), stocks).signal).toBe('NONE');
-    const hole = stockDays(104_000, [104_000, 104_000, 104_300]).toSpliced(-2, 1);
-    expect(dayBreakWaiting(dayBreak(hole, stocks), stocks)).toContain('missing');
-    expect(dayBreak(stockDays(104_000, [104_000, 104_300]).filter((c) => istDate(c.ts) !== dayBefore(5)), stocks)).toMatchObject({ why: 'days', signal: 'NONE' });
+  it('never reads a candle of today', () => {
+    const days = stockDays(104_000);
+    const today = candle(fromIst(DAY, '09:15'), 200_000, 300_000);
+    expect(daysBefore([...days, today], stocks, DAY)).toEqual(daysBefore(days, stocks, DAY));
+  });
+  it('Today says what it waits for, and afterwards what happened', () => {
+    const days = stockDays(104_000);
+    const first = (close: number) => candle(fromIst(DAY, '09:15'), 103_900, close);
+    expect(dayBreakWaiting(days, stocks, DAY)).toBe('+4.0% in 5 days, buys above ₹1,040.00 between 09:15 and 09:30');
+    expect(dayBreakWaiting([...days, first(104_100)], stocks, DAY)).toContain('was above ₹1,040.00 before 09:30');
+    expect(dayBreakWaiting([...days, first(103_950)], stocks, DAY)).toContain('so no trade today');
+    expect(dayBreakWaiting(stockDays(101_000), stocks, DAY)).toContain('too little');
+    expect(dayBreakWaiting([], stocks, DAY)).toContain('5 whole days');
   });
   it('a file with a wrong value gives no strategy', () => {
     expect(checkNamedRules(stocks)).toEqual(stocks);
     expect(checkNamedRules(jurik)).toEqual(jurik);
-    for (const bad of [{ max_stop_pct: 0 }, { reward: '2' }, { stop_at: 'x' }, { momentum_days: 1.5 }, { entry_from: '09:00' }, { kind: 'other' }]) expect(checkNamedRules({ ...stocks, ...bad }), JSON.stringify(bad)).toBeNull();
-    for (const bad of [{ macd: [26, 12, 9] }, { macd: [12, 26] }, { indices: ['GOLD'] }, { length: 1 }, { warmup_days: 3 }]) expect(checkNamedRules({ ...jurik, ...bad }), JSON.stringify(bad)).toBeNull();
+    for (const bad of [{ stop_pct: 0 }, { target_pct: '1' }, { momentum_days: 1.5 }, { entry_from: '09:00' }, { entry_to: '09:45' }, { kind: 'other' }]) expect(checkNamedRules({ ...stocks, ...bad }), JSON.stringify(bad)).toBeNull();
+    for (const bad of [{ macd: [26, 12, 9] }, { macd: [12, 26] }, { indices: ['GOLD'] }, { length: 1 }, { warmup_days: 3 }, { entry_from: '09:15' }]) expect(checkNamedRules({ ...jurik, ...bad }), JSON.stringify(bad)).toBeNull();
   });
 });
 
-describe('Shraddha 3: the trade', () => {
+describe('Shraddha 3: the trade (D109)', () => {
   const id = STOCK_WATCH.instrument.id;
-  async function rig(candles: Candle[], price: number) {
-    const r = paperRig({ at: istTime(candles.at(-1)!.ts + 15 * MINUTE + 5000), sets: [own(stocks)], limits });
-    await r.tick(id, price, 5);
-    await r.engine.onCandles(STOCK_WATCH, candles.slice(-2), candles);
-    for (let n = 0; n < 4; n += 1) {
-      await r.tick(id, price, 5);
-      await r.wait(1500);
+  const at = (hhmm = '09:15') => paperRig({ at: hhmm, sets: [own(stocks)], limits });
+  /** The price stands at `price` and the app looks once a second. */
+  async function look(r: ReturnType<typeof paperRig>, days: Candle[], price: number, seconds = 4, spread = 5) {
+    for (let n = 0; n < seconds; n += 1) {
+      await r.tick(id, price, spread);
+      r.engine.onOpening(STOCK_WATCH, days);
+      await r.engine.idle();
+      await r.wait(900);
     }
-    return r;
-  }
-  it('buys with the stop-loss at the low of the day and the target twice as far', async () => {
-    const r = await rig(stockDays(104_000, [104_000, 104_300]), 104_300);
     expect(r.errors).toEqual([]);
-    const [p] = r.db.positions('PAPER');
-    expect(p).toMatchObject({ state: 'OPEN', side: 'BUY', stopPaise: 103_900, byPrice: { stop: 103_900, reward: 2 }, rules: namedText(stocks) });
-    expect(p!.targetPaise! - p!.entryPaise).toBe(2 * (p!.entryPaise - 103_900));
+    return r.db.positions('PAPER');
+  }
+  it('buys at once at 9:15, with the stop-loss 0.5% under and the target 1% above the fill', async () => {
+    const r = at();
+    const [p] = await look(r, stockDays(104_000), 104_300);
+    expect(p).toMatchObject({ state: 'OPEN', side: 'BUY', named: true, rules: namedText(stocks), stopPct: 0.5, targetPct: 1 });
+    expect(istTime(p!.createdAt)).toBe('09:15');
+    expect(p!.createdAt - fromIst(DAY, '09:15')).toBeLessThan(1000);
+    expect(p!.stopPaise).toBeCloseTo(p!.entryPaise * 0.995, -1);
+    expect(p!.targetPaise!).toBeCloseTo(p!.entryPaise * 1.01, -1);
     for (let n = 0; n < 4; n += 1) {
       await r.tick(id, p!.targetPaise!, 5);
       await r.wait(1500);
     }
-    expect(r.db.positions('PAPER')[0]).toMatchObject({ state: 'CLOSED', exitReason: 'TARGET' });
+    expect(r.db.positions('PAPER')).toMatchObject([{ state: 'CLOSED', exitReason: 'TARGET' }]);
+    expect(await look(r, stockDays(104_000), 104_300), 'one signal a day').toHaveLength(1);
   });
-  it('sells with the stop-loss at the high of the day', async () => {
-    const [p] = (await rig(stockDays(96_000, [96_000, 95_700]), 95_700)).db.positions('PAPER');
-    expect(p).toMatchObject({ state: 'OPEN', side: 'SELL', direction: 'SHORT', stopPaise: 96_100 });
+  it('sells short in the mirror, and closes at the stop-loss', async () => {
+    const r = at();
+    const [p] = await look(r, stockDays(96_000), 95_700);
+    expect(p).toMatchObject({ state: 'OPEN', side: 'SELL', direction: 'SHORT' });
+    expect(p!.stopPaise).toBeCloseTo(p!.entryPaise * 1.005, -1);
+    for (let n = 0; n < 4; n += 1) {
+      await r.tick(id, p!.stopPaise + 5, 5);
+      await r.wait(1500);
+    }
+    expect(r.db.positions('PAPER')).toMatchObject([{ state: 'CLOSED', exitReason: 'STOP' }]);
   });
-  it('no trade when the stop-loss is more than 1% away', async () => {
-    const r = await rig(stockDays(104_000, [104_000, 104_300], 100_000, 900), 104_300);
-    expect(r.db.positions('PAPER')).toEqual([]);
-    expect(r.db.journal({ mode: 'PAPER' }).filter((j) => j.kind === 'SKIPPED')).toMatchObject([{ code: 'STOP_FAR', reason: expect.stringContaining('1% is the most') }]);
+  it('waits while the price is inside yesterday\'s range, enters when it passes, and never after 9:30', async () => {
+    const r = at('09:20');
+    expect(await look(r, stockDays(104_000), 103_900)).toEqual([]);
+    expect(await look(r, stockDays(104_000), 104_100)).toHaveLength(1);
+    expect(await look(at('09:31'), stockDays(104_000), 104_300)).toEqual([]);
+    expect(await look(at('09:14'), stockDays(104_000), 104_300, 2)).toEqual([]);
   });
+  it('a price from before the open, or an old one, is not used', async () => {
+    const r = at('09:14');
+    await r.tick(id, 104_300, 5);
+    r.setTime('09:15');
+    r.engine.onOpening(STOCK_WATCH, stockDays(104_000));
+    await r.engine.idle();
+    expect([r.db.positions('PAPER'), r.db.journal({ mode: 'PAPER' })]).toEqual([[], []]);
+  });
+  it('waits for bid and ask to come together, and says why when they do not by 9:30', async () => {
+    const r = at();
+    expect(await look(r, stockDays(104_000), 104_300, 3, 500)).toEqual([]);
+    expect(r.db.journal({ mode: 'PAPER' })).toEqual([]);
+    expect(await look(r, stockDays(104_000), 104_300)).toHaveLength(1);
+    const late = at();
+    late.setTime('09:29');
+    await late.wait(56_000);
+    expect(await look(late, stockDays(104_000), 104_300, 2, 500)).toEqual([]);
+    expect(late.db.journal({ mode: 'PAPER' })).toMatchObject([{ kind: 'SKIPPED', code: 'G6' }]);
+  });
+  it('a split-up overnight is not taken for a break', async () => {
+    const r = at();
+    expect(await look(r, stockDays(96_000), 48_000)).toEqual([]);
+    expect(r.db.journal({ mode: 'PAPER' })).toMatchObject([{ kind: 'SKIPPED', code: 'JUMP' }]);
+  });
+  it('the past run takes the same trade as PAPER: same entry, quantity, stop-loss, target, exit and charges', async () => {
+    const days = stockDays(104_000);
+    const prices = [103_900, 104_100, 104_400, 104_800, 105_300, 105_300];
+    const r = at();
+    for (const [n, price] of prices.entries()) {
+      r.setTime(istTime(fromIst(DAY, '09:15') + n * MINUTE));
+      await look(r, days, price, 4, 21);
+    }
+    const past = await playHistory({
+      prices: {
+        days: [DAY], known: [5, 4, 3, 2, 1, 0].map(dayBefore), watches: [STOCK_WATCH], options: () => [],
+        minutes: () => prices.map((p, n) => candle(fromIst(DAY, '09:15') + n * MINUTE, p, p)),
+        quarters: (_id, day) => days.filter((c) => istDate(c.ts) === day),
+      },
+      cfg: { ...engineCfg(limits), sets: [own(stocks)] }, halfSpreadPct: { stocks: 0.01, options: 0.2 },
+    });
+    const of = (p: Position) => [istTime(p.openedAt!), p.side, p.filledQty, istTime(p.closedAt!), p.exitReason];
+    const [live] = r.db.positions('PAPER');
+    expect(past.errors).toEqual([]);
+    expect(past.positions.map(of)).toEqual([of(live!)]);
+    expect(of(live!)).toEqual(['09:16', 'BUY', live!.filledQty, '09:19', 'TARGET']);
+    // The ask stands half a spread above the price in the past run, so a few paise differ, never more.
+    for (const k of ['entryPaise', 'stopPaise', 'targetPaise', 'exitPaise'] as const) expect(Math.abs(past.positions[0]![k]! - live![k]!), k).toBeLessThanOrEqual(25);
+  });
+});
+
+describe('Shraddha 3: on the server with live prices (D109)', () => {
+  const closers: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    for (const c of closers.splice(0)) await c();
+  });
+  it('reads the days before ahead of the open, and trades within seconds of 9:15', async () => {
+    const p = await paperServer({ at: '09:10', watch: { indices: [], stocks: ['MADEUP'] } });
+    closers.push(p.close);
+    p.kite.state.candles.set(STOCK_TOKEN, stockDays(104_000));
+    p.live.price = 103_900;
+    await p.rt.switchMode('PAPER');
+    await p.zerodhaLogin();
+    await p.step();
+    expect(JSON.stringify(p.rt.state().watching)).toContain('buys above ₹1,040.00 between 09:15 and 09:30');
+    p.setTime('09:15');
+    for (let n = 0; n < 6; n += 1) {
+      p.live.price = 104_300;
+      await new Promise((done) => setTimeout(done, 60));
+      await p.step();
+      p.advance(1000);
+    }
+    expect(p.db.positions('PAPER')).toMatchObject([{ underlying: 'MADEUP', side: 'BUY', named: true }]);
+  }, 20_000);
 });
 
 describe('the numbers', () => {
@@ -273,6 +371,20 @@ describe('the numbers', () => {
     expect([profitFactor([]), profitFactor([5, 0])]).toEqual([null, null]);
     expect(profitFactor([-5])).toBe(0);
     expect(summarise([{ closedAt: 1, day: DAY, net: 300, gross: 300, charges: 0 }, { closedAt: 2, day: DAY, net: -200, gross: -200, charges: 0 }]).profitFactor).toBe(1.5);
+  });
+  it('D110: the months of a named strategy add up to its year', () => {
+    for (const { past } of files) {
+      const [all] = past!.of;
+      const m = past!.months!;
+      const sum = (f: (x: (typeof m)[number]) => number) => m.reduce((n, x) => n + f(x), 0);
+      expect(m.map((x) => x.month)).toEqual([...Array(12).keys()].map((n) => `2026-${String(n + 1).padStart(2, '0')}`));
+      expect([sum((x) => x.trades), sum((x) => x.won)]).toEqual([all!.trades, all!.won]);
+      expect(Math.abs(sum((x) => x.net_rupees) - all!.net_rupees)).toBeLessThanOrEqual(6);
+      const { average_win: w, average_loss: l, at_target, at_stop, other_end } = past!.more!;
+      expect(at_target + at_stop + other_end).toBe(all!.trades);
+      expect(Math.abs(w * all!.won + l * (all!.trades - all!.won) - all!.net_rupees)).toBeLessThanOrEqual(all!.trades);
+      expect(past!.points!.length).toBeGreaterThan(2);
+    }
   });
   it('every strategy has its own past figures, and they add up', () => {
     const past = [...files.map((f) => f.past), ...Object.values(loadPastValues())];

@@ -10,7 +10,7 @@ import { lossFloor } from '../core/gates.ts';
 import { dayText } from '../core/reasons.ts';
 import { ema } from '../core/indicators.ts';
 import { scan, waitingFor } from '../core/signals.ts';
-import { checkNamed, covers, entryWindow, namedText, warmupOf, type NamedRules } from '../core/named.ts';
+import { checkNamed, covers, entryWindow, namedText, opensWith, warmupOf, type NamedRules } from '../core/named.ts';
 import { changes, LIMITS, listChanges, LIVE_LIMITS, PROFIT_CHECK, SIGNAL, TESTS } from '../core/setting-names.ts';
 import { howSure } from '../core/how-sure.ts';
 import { limitsInRupees, type LimitsInRupees } from '../core/limits-in-rupees.ts';
@@ -465,6 +465,11 @@ export class Runtime {
       api, wsRoot: this.env.kiteWsRoot, store: this.db, now: this.now, accessToken: () => session.accessToken(), isTradingDay: () => this.today().kind === 'TRADING',
       want: () => ({ ...this.settings.watchlist, warmupDays: this.settings.signal.warmup_trading_days }),
       warmupFor: (w) => Math.max(0, ...this.namedFor(w).map(warmupOf)),
+      openingDays: (w) => Math.max(0, ...this.namedFor(w).filter(opensWith).map(warmupOf)),
+      // Only the engine of the current mode may open a trade.
+      onOpening: (w, before) => {
+        if (this.mode !== 'REPLAY') this.guard('opening check', () => this.engine.onOpening(w, before));
+      },
       held: () => engines.flatMap((e) => e.live()).flatMap((p) => [p.instrument, ...(p.byIndex ? [p.byIndex.index] : [])]),
       onTick: (id, q) => {
         for (const e of engines) this.guard(`price for ${e.mode}`, () => void e.onTick(id, q));
@@ -880,8 +885,8 @@ export class Runtime {
   private testsRefused(values: unknown): SettingErrors {
     const why = this.mode === 'LIVE' ? 'A PAPER test cannot be turned on while LIVE is on. Go back to PAPER first.'
       : this.db.livePositions('LIVE').length > 0 ? 'A PAPER test cannot be turned on while a LIVE trade is open. Wait until it closes.'
-      : this.saved.strategy.both ? 'A PAPER test cannot be turned on while both sets are in use, or the results could not be told apart. Under Strategy values, press "Use default values" or "Use tuned values" first.'
-      : this.saved.strategy.switchDaily ? 'A PAPER test cannot be turned on while the daily switch is on. Under Strategy values, press "Use default values" or "Use tuned values" first.' : null;
+      : this.saved.strategy.both ? 'A PAPER test cannot be turned on while both sets are in use, or the results could not be told apart. Under Numbers for Default and Tuned, press "Use default values" or "Use tuned values" first.'
+      : this.saved.strategy.switchDaily ? 'A PAPER test cannot be turned on while the daily switch is on. Under Numbers for Default and Tuned, press "Use default values" or "Use tuned values" first.' : null;
     return why ? Object.fromEntries(testsTurnedOn(this.saved.tests, values).map((k) => [k, why])) : {};
   }
   /** Why LIVE limits can only get stricter now, or null (D57). */
@@ -1089,11 +1094,13 @@ export class Runtime {
       const have = this.lines.get(w.underlying);
       if (have?.candles === list && have.settings === this.settings.signal && have.day === day) return have.line;
       const of = (s: SignalConfig) => this.watchLine(w.underlying, list, w.kind === 'STOCK', s);
-      const named = this.namedFor(w).map((r) => `${r.name}: ${checkNamed(this.feed!.long.get(w.instrument.id) ?? list, r, w.underlying).waiting}`);
+      const before = this.feed!.before.get(w.instrument.id);
+      const long = this.feed!.long.get(w.instrument.id) ?? (list.length > 0 ? list : before?.day === day ? before.candles : []);
+      const named = this.namedFor(w).filter((r) => list.length > 0 || (opensWith(r) && long.length > 0)).map((r) => `${r.name}: ${checkNamed(long, r, w.underlying, day).waiting}`);
       // The default set speaks for both until there are candles.
       const line = both.length === 0 || list.length === 0 ? of(signal) : { ...of(signal), text: both.toReversed().map((s) => `${s.name[0]!.toUpperCase()}${s.name.slice(1)} rules: ${of(s.signal).text}`).join('. ') };
       if (this.namedOnly) Object.assign(line, { lean: null, text: named.length > 0 ? named.join('. ') : 'Not traded: only the named strategy is on' });
-      else if (named.length > 0 && list.length > 0) line.text = `${line.text}. ${named.join('. ')}`;
+      else if (named.length > 0) line.text = `${line.text}. ${named.join('. ')}`;
       this.lines.set(w.underlying, { day, candles: list, settings: this.settings.signal, line });
       return line;
     });
