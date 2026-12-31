@@ -17,10 +17,14 @@ export interface RangeRules {
   /** In points of the index, from its price when the trade is made. */
   stop_points: number;
   target_points: number;
+  /** The stop-loss follows the best index price of the trade at this distance, and only ever in the trade's favour (D113). */
+  trail_points?: number;
+  /** At most this much of the capital is lost at the stop-loss, also when the saved limit allows more (D114). */
+  risk_pct?: number;
 }
 
 /** Everything that makes the trades of two versions of a strategy different, as one text (D56). */
-export const rangeText = (r: RangeRules): string => `${r.id} range=${r.range_from}-${r.range_to} entry_to=${r.entry_to} stop=${r.stop_points} target=${r.target_points}`;
+export const rangeText = (r: RangeRules): string => `${r.id} range=${r.range_from}-${r.range_to} entry_to=${r.entry_to} stop=${r.stop_points} target=${r.target_points}${r.trail_points === undefined ? '' : ` trail=${r.trail_points}`}`;
 
 export interface Breakout {
   /** null until that candle has closed, or when a candle of today is missing. */
@@ -57,6 +61,11 @@ export function indexLevels(spotPaise: number, direction: Direction, r: RangeRul
   const sign = direction === 'LONG' ? 1 : -1;
   return { stop: spotPaise - sign * toPaise(r.stop_points), target: spotPaise + sign * toPaise(r.target_points) };
 }
+/** The stop-loss after this index price. It moves only in the trade's favour. */
+export function trailed(l: { stop: number; trail?: number }, direction: Direction, spotPaise: number): number {
+  if (l.trail === undefined) return l.stop;
+  return direction === 'LONG' ? Math.max(l.stop, spotPaise - l.trail) : Math.min(l.stop, spotPaise + l.trail);
+}
 /** What an index price does to a trade with these levels. */
 export function reached(l: { stop: number; target: number | null }, direction: Direction, spotPaise: number): 'STOP' | 'TARGET' | null {
   const up = direction === 'LONG';
@@ -70,10 +79,12 @@ export function breakoutText(b: Breakout, r: RangeRules, name: string): string {
   const side = b.broke?.direction === 'LONG' ? `above ${points(b.high!)}, the high` : `below ${points(b.low!)}, the low`;
   return `${b.signal} signal: the ${name} candle of ${istTime(b.broke!.ts)} closed at ${points(b.broke!.close)}, ${side} of ${r.range_from} to ${r.range_to}.`;
 }
-export const levelsText = (name: string, l: { stop: number; target: number | null }): string =>
-  l.target === null
+export const levelsText = (name: string, l: { stop: number; target: number | null; trail?: number }): string =>
+  l.target === null && l.trail !== undefined
+    ? `It closes when ${name} reaches ${points(l.stop)} (stop-loss), or when the Jurik line or MACD turns. The stop-loss follows the best price of ${name}, ${l.trail / 100} points behind it. There is no target. The stop-loss price of the option above is a second line of defence.`
+    : l.target === null
     ? `It closes when ${name} touches its Jurik line, now ${points(l.stop)}, or when the line or MACD turns. The line is read again every hour. There is no target. The stop-loss price of the option above is a second line of defence.`
-    : `It closes when ${name} reaches ${points(l.stop)} (stop-loss) or ${points(l.target)} (target). The two option prices above are a second line of defence.`;
+    : `It closes when ${name} reaches ${points(l.stop)} (stop-loss) or ${points(l.target)} (target).${l.trail === undefined ? '' : ` The stop-loss follows the best price of ${name}, ${l.trail / 100} points behind it.`} The two option prices above are a second line of defence.`;
 
 /** One line for Today. */
 export function rangeWaiting(b: Breakout, r: RangeRules): string {
@@ -89,7 +100,7 @@ export function checkRangeRules(raw: unknown): RangeRules | null {
   const f = raw as Partial<RangeRules> | null;
   const text = (v: unknown): v is string => typeof v === 'string' && v !== '';
   const above = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1000;
-  if (!f || !text(f.id) || !text(f.name) || !above(f.stop_points) || !above(f.target_points)) return null;
+  if (!f || !text(f.id) || !text(f.name) || !above(f.stop_points) || !above(f.target_points) || (f.trail_points !== undefined && !above(f.trail_points)) || (f.risk_pct !== undefined && !(above(f.risk_pct) && f.risk_pct <= 100))) return null;
   if (!Array.isArray(f.indices) || f.indices.length === 0 || !f.indices.every((i) => ['NIFTY', 'BANKNIFTY', 'SENSEX'].includes(i))) return null;
   try {
     const [from, to, end] = [parseHhmm(String(f.range_from)), parseHhmm(String(f.range_to)), parseHhmm(String(f.entry_to))];
@@ -97,6 +108,6 @@ export function checkRangeRules(raw: unknown): RangeRules | null {
   } catch {
     return null;
   }
-  const { id, name, indices, range_from, range_to, entry_to, stop_points, target_points } = f as RangeRules;
-  return { id, name, indices, range_from, range_to, entry_to, stop_points, target_points };
+  const { id, name, indices, range_from, range_to, entry_to, stop_points, target_points, trail_points, risk_pct } = f as RangeRules;
+  return { id, name, indices, range_from, range_to, entry_to, stop_points, target_points, ...(trail_points === undefined ? {} : { trail_points }), ...(risk_pct === undefined ? {} : { risk_pct }) };
 }

@@ -42,8 +42,8 @@ function turn(up: boolean, today: number): Candle[] {
 const firstSignal = (up: boolean): number => [...Array(23).keys()].map((n) => n + 1).find((n) => jurikCheck(turn(up, n), jurik).signal !== 'NONE')!;
 
 describe('Shraddha 2: the rule', () => {
-  it('is what the owner told: length 9, phase 0.15, MACD 12 26 9, NIFTY and BANKNIFTY', () => {
-    expect(jurik).toMatchObject({ kind: 'jurik', name: 'Shraddha 2 Jurik', indices: ['NIFTY', 'BANKNIFTY'], length: 9, phase: 0.15, macd: [12, 26, 9] });
+  it('is what the owner told: length 9, phase 0.15, MACD 12 26 9, NIFTY only', () => {
+    expect(jurik).toMatchObject({ kind: 'jurik', name: 'Shraddha 2 Jurik', indices: ['NIFTY'], length: 9, phase: 0.15, macd: [12, 26, 9], trail_points: 100, risk_pct: 1 });
   });
   it('1-hour candles start at 9:15, and the last one has 15 minutes', () => {
     const hours = hourCandles(turn(true, 6));
@@ -118,8 +118,9 @@ describe('Shraddha 2: the trade', () => {
   const line = Math.round(jurikCheck(candles, jurik).last!.line);
   const near = Math.round(spot / 10_000) * 100;
   const [put, call] = [option('PE', near + 200), option('CE', near + 200)];
-  async function rig(price = 20_000) {
-    const r = paperRig({ at: istTime(candles.at(-1)!.ts + 15 * MINUTE + 5000), sets: [own(jurik)], limits });
+  const { trail_points: _, ...onLine } = jurik;
+  async function rig(price = 20_000, rules: JurikRules = jurik) {
+    const r = paperRig({ at: istTime(candles.at(-1)!.ts + 15 * MINUTE + 5000), sets: [own(rules)], limits });
     r.market.chain = [put, call, option('PE', near + 100), option('CE', near + 100)];
     (r.market as unknown as { volumes: unknown }).volumes = async () => new Map([[put.id, 500], [`NFO:PE${near + 100}`, 20]]);
     const prices = async (index: number, opt: number) => {
@@ -132,16 +133,16 @@ describe('Shraddha 2: the trade', () => {
     for (let n = 0; n < 4; n += 1) await prices(spot, price);
     return { ...r, prices, trade: () => r.db.positions('PAPER')[0]! };
   }
-  it('buys the call at the busiest strike, with no target and the stop-loss at the line', async () => {
+  it('buys the call at the busiest strike, with no target and the stop-loss 100 points away', async () => {
     const r = await rig();
     expect(r.errors).toEqual([]);
     expect(r.db.positions('PAPER')).toHaveLength(1);
-    expect(r.trade()).toMatchObject({ state: 'OPEN', side: 'BUY', direction: 'LONG', instrument: { symbol: call.symbol }, targetPaise: null, byIndex: { stop: line, target: null }, rules: namedText(jurik) });
+    expect(r.trade()).toMatchObject({ state: 'OPEN', side: 'BUY', direction: 'LONG', instrument: { symbol: call.symbol }, targetPaise: null, byIndex: { stop: spot - 10_000, trail: 10_000, target: null }, rules: namedText(jurik) });
     expect(r.trade().profitCheck).toBeUndefined();
     const orders = (await r.broker.orders()).filter((o) => o.type === 'SL');
     expect(orders).toMatchObject([{ side: 'SELL', status: 'TRIGGER_PENDING' }]);
     expect(orders[0]!.triggerPaise).toBeGreaterThan(0);
-    expect(r.trade().filledQty * (r.trade().entryPaise - r.trade().stopPaise)).toBeLessThanOrEqual(limits.capital_rupees * limits.risk_per_trade_pct);
+    expect(r.trade().filledQty * (r.trade().entryPaise - r.trade().stopPaise)).toBeLessThanOrEqual(limits.capital_rupees);
   });
   it('a cheap option still gets a stop-loss order above zero', async () => {
     const r = await rig(2500);
@@ -149,16 +150,32 @@ describe('Shraddha 2: the trade', () => {
     expect(r.db.journal({ mode: 'PAPER' }).filter((j) => j.kind === 'SKIPPED').map((j) => j.reason)).toEqual([]);
     expect(r.trade()).toMatchObject({ state: 'OPEN', stopPaise: 250 });
   });
-  it('one paisa above the line does nothing, touching it closes the trade', async () => {
+  it('D113: the stop-loss follows the best price at 100 points, and the line alone does not close the trade', async () => {
     const r = await rig();
+    await r.prices(spot + 7000, 20_000);
+    await r.prices(spot + 2000, 20_000);
+    expect(r.trade()).toMatchObject({ state: 'OPEN', byIndex: { stop: spot - 3000 } });
+    const next = turn(true, N + 4);
+    await r.engine.onCandles(NIFTY_WATCH, next.slice(-N), next);
+    expect(r.trade()).toMatchObject({ state: 'OPEN', byIndex: { stop: spot - 3000 } });
+    await r.prices(spot - 2999, 19_000);
+    expect(r.trade().state).toBe('OPEN');
+    for (let n = 0; n < 4; n += 1) await r.prices(spot - 3000, 19_000);
+    expect(r.trade()).toMatchObject({ state: 'CLOSED', exitReason: 'STOP' });
+    const deep = await rig();
+    await deep.prices(line - 1, 19_000);
+    expect(deep.trade().state).toBe(line - 1 > spot - 10_000 ? 'OPEN' : 'EXITING');
+  });
+  it('without trail_points: one paisa above the line does nothing, touching it closes the trade', async () => {
+    const r = await rig(20_000, onLine);
     await r.prices(line + 1, 19_000);
     expect(r.trade().state).toBe('OPEN');
     for (let n = 0; n < 4; n += 1) await r.prices(line, 19_000);
     expect(r.trade()).toMatchObject({ state: 'CLOSED', exitReason: 'STOP' });
     expect((await r.broker.orders()).filter((o) => ['OPEN', 'TRIGGER_PENDING'].includes(o.status))).toEqual([]);
   });
-  it('the stop-loss follows the line every hour, and stays where it is inside the hour', async () => {
-    const r = await rig();
+  it('without trail_points: the stop-loss follows the line every hour, and stays where it is inside the hour', async () => {
+    const r = await rig(20_000, onLine);
     await r.engine.onCandles(NIFTY_WATCH, [], turn(true, N + 1));
     await r.engine.onCandles(NIFTY_WATCH, turn(true, N + 1).slice(-N), turn(true, N + 1));
     expect(r.trade().byIndex!.stop).toBe(line);
@@ -175,8 +192,8 @@ describe('Shraddha 2: the trade', () => {
     for (let n = 0; n < 4; n += 1) await r.prices(spot, 19_000);
     expect(r.trade()).toMatchObject({ state: 'CLOSED', exitReason: 'OPPOSITE_SIGNAL' });
   });
-  it('G5: a second index in the same direction is skipped', async () => {
-    const r = await rig();
+  it('G5: a second index in the same direction is skipped, were BANKNIFTY in the file', async () => {
+    const r = await rig(20_000, { ...jurik, indices: ['NIFTY', 'BANKNIFTY'] });
     const bank = { ...NIFTY, id: 'NSE:NIFTY BANK', token: 260105, symbol: 'NIFTY BANK', underlying: 'BANKNIFTY' };
     r.market.chain = r.market.chain.map((i) => ({ ...i, id: `B${i.id}`, underlying: 'BANKNIFTY' }));
     (r.market as unknown as { volumes: unknown }).volumes = async () => new Map([[`B${put.id}`, 500]]);
@@ -185,6 +202,12 @@ describe('Shraddha 2: the trade', () => {
     await r.engine.onCandles({ underlying: 'BANKNIFTY', kind: 'INDEX', instrument: bank }, candles.slice(-N), candles);
     expect(r.db.positions('PAPER')).toHaveLength(1);
     expect(r.db.journal({ mode: 'PAPER' }).filter((j) => j.kind === 'SKIPPED')).toMatchObject([{ code: 'G5' }]);
+  });
+  it('D112: looks at NIFTY only', async () => {
+    const r = await rig();
+    await r.engine.onCandles({ ...NIFTY_WATCH, underlying: 'BANKNIFTY' }, candles.slice(-N), candles);
+    expect(r.db.positions('PAPER')).toHaveLength(1);
+    expect(r.db.journal({ mode: 'PAPER' }).filter((j) => j.kind === 'SKIPPED')).toEqual([]);
   });
   it('closes at 15:10 and never stays overnight', async () => {
     const r = await rig();

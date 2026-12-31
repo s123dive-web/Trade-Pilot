@@ -17,7 +17,7 @@ const SAME = 'Entry, checks before a trade, size, stop-loss, target, closing at 
 const DIFFERENT = [
   'The gap between buying and selling price is assumed: 0.02% each side for stocks, 0.2% for options. Real gaps can be wider, most of all in the first minutes.',
   'Every order fills at once and in full, and Zerodha refuses nothing.',
-  'Prices are known by the minute. When one minute reaches both the stop-loss and the target, the stop-loss counts. Live prices are looked at every second.',
+  'Prices are known by the minute. When one minute reaches both the stop-loss and the target, the stop-loss counts. The stop-loss of Shraddha 1 and 2 moves along once a minute here. Live prices are looked at every second, so it moves at once.',
   'Shraddha 1 and 2 trade one minute after their candle closed; live it takes about 40 seconds. For Shraddha 3 the price is looked at once a minute; live, every second.',
   'A signal without a past option price makes no trade here.',
   'Each strategy had the money and the limits for itself. Together they share them, so some trades will not be taken.',

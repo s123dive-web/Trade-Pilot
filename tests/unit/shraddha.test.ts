@@ -1,6 +1,7 @@
 // O17, D103: the owner's own strategy "Shraddha 1". All prices are made-up.
 import { describe, expect, it, vi } from 'vitest';
-import { breakout, checkRangeRules, rangeText, rangeWaiting, type RangeRules } from '../../core/opening-range.ts';
+import { breakout, checkRangeRules, rangeWaiting, type RangeRules } from '../../core/opening-range.ts';
+import { namedText, riskPct } from '../../core/named.ts';
 import { fromIst, istTime, MINUTE } from '../../core/time.ts';
 import type { Candle, Instrument } from '../../core/types.ts';
 import { playHistory } from '../../engine/history-run.ts';
@@ -26,8 +27,8 @@ const UP = day([BASE, BASE, BASE + 1001]);
 const DOWN = day([BASE, BASE, BASE - 1001]);
 
 describe('the rule', () => {
-  it('is what the owner told: 9:30 to 9:45, NIFTY and BANKNIFTY, 25 and 50 points', () => {
-    expect(rules).toEqual({ id: 'shraddha-1', name: 'Shraddha 1', indices: ['NIFTY', 'BANKNIFTY'], range_from: '09:30', range_to: '09:45', entry_to: '14:45', stop_points: 25, target_points: 50 });
+  it('is what the owner told: 9:30 to 9:45, NIFTY only, stop-loss and target 50 points, and the stop-loss follows', () => {
+    expect(rules).toEqual({ id: 'shraddha-1', name: 'Shraddha 1', indices: ['NIFTY'], range_from: '09:30', range_to: '09:45', entry_to: '14:45', stop_points: 50, target_points: 50, trail_points: 50, risk_pct: 1 });
   });
   it('the first candle that closes above the high is LONG, below the low SHORT, and the 9:15 candle is not used', () => {
     expect(breakout(UP, rules)).toMatchObject({ high: BASE + 1000, low: BASE - 1000, signal: 'LONG' });
@@ -53,7 +54,7 @@ describe('the rule', () => {
   });
   it('a file with a wrong value gives no strategy', () => {
     expect(checkRangeRules(rules)).toEqual(rules);
-    for (const bad of [{ stop_points: 0 }, { target_points: '50' }, { indices: ['GOLD'] }, { indices: [] }, { range_from: '09:20' }, { range_to: '10:00' }, { entry_to: '15:20' }, { name: '' }]) expect(checkRangeRules({ ...rules, ...bad }), JSON.stringify(bad)).toBeNull();
+    for (const bad of [{ stop_points: 0 }, { target_points: '50' }, { trail_points: 0 }, { trail_points: '25' }, { risk_pct: 0 }, { risk_pct: 101 }, { indices: ['GOLD'] }, { indices: [] }, { range_from: '09:20' }, { range_to: '10:00' }, { entry_to: '15:20' }, { name: '' }]) expect(checkRangeRules({ ...rules, ...bad }), JSON.stringify(bad)).toBeNull();
     expect(loadNamed(['config/not-there.json'])).toEqual([]);
   });
 });
@@ -88,23 +89,29 @@ async function rig(o: Parameters<typeof paperRig>[0] = {}, candles = UP) {
 }
 
 describe('the trade', () => {
-  it('buys the call, keeps a real stop-loss order 25 rupees under it, and is sized on that', async () => {
+  it('buys the call, keeps a real stop-loss order 50 rupees under it, and is sized on 1% of the capital', async () => {
     const r = await rig();
     expect(r.errors).toEqual([]);
     const [p, ...more] = r.db.positions('PAPER');
     expect(more).toEqual([]);
-    expect(p).toMatchObject({ state: 'OPEN', side: 'BUY', direction: 'LONG', instrument: { symbol: 'NIFTYCE' }, rules: rangeText(rules), entryPaise: 15_000, stopPaise: 12_500, targetPaise: 20_000, byIndex: { stop: BASE + 1001 - 2500, target: BASE + 1001 + 5000 } });
-    // At most the risk of one trade: 2,500 paise a unit.
-    expect(p!.filledQty * 2500).toBeLessThanOrEqual((limits.capital_rupees * 100 * limits.risk_per_trade_pct) / 100);
-    expect((await r.broker.orders()).filter((o) => o.type === 'SL')).toMatchObject([{ side: 'SELL', status: 'TRIGGER_PENDING', triggerPaise: 12_500, qty: p!.filledQty }]);
-    expect(r.db.journal({ mode: 'PAPER' }).find((j) => j.kind === 'TAKEN')!.reason).toMatch(/^By the Shraddha 1 rules\. LONG signal: the NIFTY candle of .+ closed at 24,010\.01, above 24,010\.00, the high of 09:30 to 09:45\..+It closes when NIFTY reaches 23,985\.01 \(stop-loss\) or 24,060\.01 \(target\)/);
+    expect(p).toMatchObject({ state: 'OPEN', side: 'BUY', direction: 'LONG', instrument: { symbol: 'NIFTYCE' }, rules: namedText(rules), entryPaise: 15_000, stopPaise: 10_000, targetPaise: 20_000, byIndex: { stop: BASE + 1001 - 5000, target: BASE + 1001 + 5000 } });
+    // D114: 1% of ₹10,00,000 is ₹10,000, at ₹50 a unit 200, so 3 lots of 65. The saved limit allows more.
+    expect(limits.risk_per_trade_pct).toBeGreaterThan(1);
+    expect(p!.filledQty).toBe(195);
+    expect((await r.broker.orders()).filter((o) => o.type === 'SL')).toMatchObject([{ side: 'SELL', status: 'TRIGGER_PENDING', triggerPaise: 10_000, qty: p!.filledQty }]);
+    expect(r.db.journal({ mode: 'PAPER' }).find((j) => j.kind === 'TAKEN')!.reason).toMatch(/^By the Shraddha 1 rules\. LONG signal: the NIFTY candle of .+ closed at 24,010\.01, above 24,010\.00, the high of 09:30 to 09:45\..+It closes when NIFTY reaches 23,960\.01 \(stop-loss\) or 24,060\.01 \(target\)\. The stop-loss follows the best price of NIFTY, 50 points behind it\./);
+  });
+  it('D114: a saved risk below 1% still counts, and the other sets keep the saved one', async () => {
+    const low = await rig({ sets: [{ ...named, limits: { ...limits, risk_per_trade_pct: 0.4 } }] });
+    expect(low.db.positions('PAPER')[0]!.filledQty).toBe(65);
+    expect([riskPct(rules, 4), riskPct(rules, 0.4), riskPct(undefined, 4)]).toEqual([1, 0.4, 4]);
   });
   it('a break of the low buys the put, never sells an option', async () => {
     const r = await rig({}, DOWN);
-    expect(r.db.positions('PAPER')).toMatchObject([{ side: 'BUY', direction: 'SHORT', instrument: { symbol: 'NIFTYPE' }, byIndex: { stop: BASE + 1001 + 2500, target: BASE + 1001 - 5000 } }]);
+    expect(r.db.positions('PAPER')).toMatchObject([{ side: 'BUY', direction: 'SHORT', instrument: { symbol: 'NIFTYPE' }, byIndex: { stop: BASE + 1001 + 5000, target: BASE + 1001 - 5000 } }]);
   });
-  it('25 points against it closes it as a stop, 50 points in favour as a target, one paisa less does nothing', async () => {
-    for (const [move, why] of [[-2499, null], [-2500, 'STOP'], [4999, null], [5000, 'TARGET']] as const) {
+  it('50 points against it closes it as a stop, 50 points in favour as a target, one paisa less does nothing', async () => {
+    for (const [move, why] of [[-4999, null], [-5000, 'STOP'], [4999, null], [5000, 'TARGET']] as const) {
       const r = await rig();
       await r.tick(NIFTY.id, BASE + 1001 + move);
       expect((await r.closes()).exitReason, `${move}`).toBe(why);
@@ -112,9 +119,34 @@ describe('the trade', () => {
       if (why) expect((await r.broker.orders()).filter((o) => ['OPEN', 'TRIGGER_PENDING'].includes(o.status))).toEqual([]);
     }
   });
+  it('D113: the stop-loss follows the best price at 50 points, never back, and the target stays', async () => {
+    const r = await rig();
+    const at = () => r.db.positions('PAPER')[0]!.byIndex;
+    const start = BASE + 1001;
+    for (const [move, stop] of [[1000, -4000], [-1000, -4000], [2500, -2500], [4000, -1000], [-999, -1000]] as const) {
+      await r.tick(NIFTY.id, start + move);
+      expect(at(), `${move}`).toMatchObject({ stop: start + stop, target: start + 5000 });
+    }
+    expect(r.db.positions('PAPER')[0]).toMatchObject({ state: 'OPEN' });
+    await r.tick(NIFTY.id, start - 1000);
+    expect((await r.closes()).exitReason).toBe('STOP');
+  });
+  it('D113: a put follows downwards, and the moved stop-loss is still there after a restart', async () => {
+    const before = await rig({}, DOWN);
+    await before.tick(NIFTY.id, BASE + 1001 - 4000);
+    const r = paperRig({ db: before.db, at: '10:30', limits });
+    expect(r.db.positions('PAPER')[0]!.byIndex).toMatchObject({ stop: BASE + 1001 + 1000, target: BASE + 1001 - 5000 });
+    await r.tick(PE.id, 15_000, 5);
+    await r.tick(NIFTY.id, BASE + 1001 + 1000);
+    for (let n = 0; n < 20; n += 1) {
+      await r.tick(PE.id, 16_000, 5);
+      await r.wait(1500);
+    }
+    expect(r.db.positions('PAPER')[0]).toMatchObject({ state: 'CLOSED', exitReason: 'STOP' });
+  });
   it('the stop-loss order on the option works when the index price is missing', async () => {
     const r = await rig();
-    for (let n = 0; n < 3; n += 1) await r.tick(CE.id, 12_400, 5);
+    for (let n = 0; n < 3; n += 1) await r.tick(CE.id, 9_900, 5);
     await r.wait(1500);
     expect(r.db.positions('PAPER')[0]).toMatchObject({ state: 'CLOSED', exitReason: 'STOP' });
   });
@@ -122,7 +154,7 @@ describe('the trade', () => {
     const before = await rig();
     const r = paperRig({ db: before.db, at: '10:30', limits });
     await r.tick(CE.id, 15_000, 5);
-    await r.tick(NIFTY.id, BASE + 1001 - 2500);
+    await r.tick(NIFTY.id, BASE + 1001 - 5000);
     for (let n = 0; n < 20; n += 1) {
       await r.tick(CE.id, 14_000, 5);
       await r.wait(1500);
@@ -171,6 +203,20 @@ describe('the trade', () => {
     expect(r.errors).toEqual([]);
     expect(r.positions).toMatchObject([{ state: 'CLOSED', exitReason: 'STOP', direction: 'LONG' }]);
     expect(istTime(r.positions[0]!.closedAt!)).toMatch(/^10:2[01]$/);
+  });
+  it('D113, past days: the stop-loss has followed the best price of the minutes before', async () => {
+    const at: Record<string, number> = { '10:20': 4000, '10:23': -999, '10:25': -1000 };
+    const minutes = (id: string, on: string): Candle[] => Array.from({ length: 375 }, (_, n) => {
+      const ts = fromIst(on, '09:15') + n * MINUTE;
+      const p = id === CE.id ? 15_000 : BASE + 1001 + (istTime(ts) > '10:20' ? 1000 : 0);
+      const move = id === CE.id ? undefined : at[istTime(ts)];
+      return { ts, open: p, high: move === undefined ? p : Math.max(p, BASE + 1001 + move), low: move === undefined ? p : Math.min(p, BASE + 1001 + move), close: p, volume: 1 };
+    });
+    const closes = [BASE, BASE, ...Array<number>(23).fill(BASE + 1001)];
+    const r = await playHistory({ prices: { days: [DAY], known: [DAY], watches: [NIFTY_WATCH], minutes, quarters: (_id, on) => day(closes, '09:15', on), options: () => [CE] }, cfg: { ...engineCfg(), limits, sets: [named] }, halfSpreadPct: { stocks: 0.02, options: 0.2 } });
+    expect(r.errors).toEqual([]);
+    expect(r.positions).toMatchObject([{ state: 'CLOSED', exitReason: 'STOP', byIndex: { stop: BASE + 1001 - 1000 } }]);
+    expect(istTime(r.positions[0]!.closedAt!)).toMatch(/^10:2[56]$/);
   });
 });
 
@@ -223,7 +269,7 @@ describe('in the running app', () => {
     await p.candleCloses('10:00');
     await vi.waitFor(() => expect(p.rt.state().open).toMatchObject([{ state: 'OPEN', set: 'Shraddha 1', side: 'BUY', byIndex: { name: 'NIFTY' } }]), WAIT);
     const levels = p.db.positions('PAPER')[0]!.byIndex!;
-    expect(levels.target! - levels.stop).toBe(7500);
+    expect(levels.target! - levels.stop).toBe(10_000);
     p.live.on = false;
     const options = [...Array(3).keys()].flatMap((i) => [600 + i, 700 + i]).map((token) => ({ token, ltp: 15_000, bid: 14_995, ask: 15_000 }));
     await vi.waitFor(() => {
@@ -253,7 +299,7 @@ describe('in the running app', () => {
     expect(await s.goLive()).toMatchObject({ ok: false });
     const other = new Db(':memory:');
     paperHistory(other);
-    for (const [n, x] of other.positions('PAPER').entries()) s.db.savePosition({ ...closedPosition(n + 100, x.day), rules: rangeText(rules) });
+    for (const [n, x] of other.positions('PAPER').entries()) s.db.savePosition({ ...closedPosition(n + 100, x.day), rules: namedText(rules) });
     s.rt.paperResultsSeen();
     expect(await s.goLive()).toEqual({ ok: true });
     expect(s.rt.changeRunning(['default']).errors['use']).toContain('LIVE is on');

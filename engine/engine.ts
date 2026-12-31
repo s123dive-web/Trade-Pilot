@@ -6,8 +6,8 @@ import { lossFloor, runGates, tooWide, type GateInput } from '../core/gates.ts';
 import { rulesOf } from '../core/live-gate.ts';
 import { formatRupees, toPaise } from '../core/money.ts';
 import { daysBefore, openingBreak, openingText } from '../core/day-break.ts';
-import { checkNamed, covers, namedText, type NamedCheck } from '../core/named.ts';
-import { levelsText, reached } from '../core/opening-range.ts';
+import { checkNamed, covers, namedText, type NamedCheck, riskPct } from '../core/named.ts';
+import { levelsText, reached, trailed } from '../core/opening-range.ts';
 import { inPause, leavesVwap, markFor, pauseText } from '../core/paper-tests.ts';
 import { jumpText, priceJump } from '../core/price-jump.ts';
 import { dueHour, inWords, isWeak, oldEnough, profitIsEnough, WAIT_MS, weakestFew, weakness } from '../core/profit-check.ts';
@@ -152,7 +152,9 @@ export class Engine {
       const ltp = this.marks.get(instrumentId) ?? q.ltp;
       for (const p of this.live().filter((x) => x.byIndex?.index.id === instrumentId && x.state === 'OPEN')) {
         const end = reached(p.byIndex!, p.direction, ltp);
+        const stop = trailed(p.byIndex!, p.direction, ltp);
         if (end) await this.advance(this.executor.requestExit(p, end));
+        else if (stop !== p.byIndex!.stop) this.d.store.savePosition({ ...p, byIndex: { ...p.byIndex!, stop } });
       }
       for (const p of this.live().filter((x) => x.instrument.id === instrumentId)) {
         const hit = p.state === 'OPEN' && p.targetPaise !== null && (p.side === 'BUY' ? ltp >= p.targetPaise : ltp <= p.targetPaise);
@@ -494,7 +496,7 @@ export class Engine {
     const levels = !price ? null : own ?? exitLevels(price, side, slPct, tgPct, instrument.tickPaise);
     // D1: Risk Check previews the size with the Sizer's own function, because G7 needs it.
     const size = price
-      ? sizePosition({ capitalPaise: capital, riskPerTradePct: limits.risk_per_trade_pct, maxPositionPct: limits.max_position_pct, stopLossPct: slPct, entryPaise: price, lotSize: instrument.lotSize, ...(maxOrderQty === undefined ? {} : { maxOrderQty }) })
+      ? sizePosition({ capitalPaise: capital, riskPerTradePct: riskPct(named, limits.risk_per_trade_pct), maxPositionPct: limits.max_position_pct, stopLossPct: slPct, entryPaise: price, lotSize: instrument.lotSize, ...(maxOrderQty === undefined ? {} : { maxOrderQty }) })
       : null;
     const qty = size?.qty ?? 0;
 

@@ -158,6 +158,11 @@ export async function playHistory({ prices, cfg, halfSpreadPct }: HistoryOptions
       // The first tick reaches the price, and the order it sets off is filled by the next one.
       for (let n = 0; n < 2 && still(); n += 1) await tick(on, price);
     }
+    // A stop-loss that follows the price has seen the best price of this minute. It counts from the next minute on, because the order inside a minute is not known.
+    for (const p of engine.live().filter((x) => x.state === 'OPEN' && x.byIndex?.trail !== undefined)) {
+      const bar = minuteOf(p.byIndex!.index.id, ts);
+      if (bar) await tick(p.byIndex!.index, p.direction === 'LONG' ? bar.high : bar.low);
+    }
   };
 
   for (day of prices.days) {

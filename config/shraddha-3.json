@@ -10,10 +10,11 @@
   "entry_to": "09:30",
   "stop_pct": 0.5,
   "target_pct": 1,
+  "risk_pct": 1,
   "about": [
     "Stocks of your watchlist only. A stock that rose 3% or more over the last 5 market days may only be bought. One that fell 3% or more may only be sold.",
     "It trades only as the market opens, from 9:15 to 9:30. It buys at once when the price is above yesterday's high, and sells at once when it is below yesterday's low. It waits for no candle. That price is always on the right side of yesterday's pivot too. One signal a day for each stock.",
-    "The stop-loss is 0.5% and the target 1% from the price it got. Everything still open closes at 15:10.",
+    "The stop-loss is 0.5% and the target 1% from the price it got. Everything still open closes at 15:10. At most 1% of the capital is lost at the stop-loss. The limit for one position keeps it near 0.13%.",
     "The 3% is the app's own reading of \"momentum\". No number was given."
   ],
   "past": {

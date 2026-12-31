@@ -16,6 +16,8 @@ export interface DayBreakRules {
   /** From the price the entry was filled at. */
   stop_pct: number;
   target_pct: number;
+  /** At most this much of the capital is lost at the stop-loss, also when the saved limit allows more (D114). */
+  risk_pct?: number;
 }
 export const dayBreakText = (r: DayBreakRules): string => `${r.id} momentum=${r.momentum_pct}%/${r.momentum_days}d entry=${r.entry_from}-${r.entry_to} stop=${r.stop_pct}% target=${r.target_pct}%`;
 

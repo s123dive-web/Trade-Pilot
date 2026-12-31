@@ -315,11 +315,11 @@ test('O17, D107: every strategy has its own tick, trades on Today and figures on
   p.db.savePosition(closedPosition(21, '2026-12-22', { rules: text3, net: -30_000, gross: -21_000, charges: 9000 }));
   await patchState(page, (s) => ({
     ...s,
-    open: [{ id: 'made-up', symbol: 'NIFTY26D2224000CE', direction: 'LONG', side: 'BUY', state: 'OPEN', qty: 130, entry: 15_000, stop: 12_500, target: 20_000, last: 15_600, gross: 78_000, charges: 9000, net: 69_000, set: 'Shraddha 1', byIndex: { name: 'NIFTY', stop: 2_398_501, target: 2_406_001 }, openedAt: s.now }, { id: 'made-up-2', symbol: 'NIFTY26D2223900CE', direction: 'LONG', side: 'BUY', state: 'OPEN', qty: 65, entry: 20_000, stop: 11_000, target: null, last: 21_500, gross: 97_500, charges: 9000, net: 88_500, set: 'Shraddha 2 Jurik', byIndex: { name: 'NIFTY', stop: 2_390_050, target: null }, openedAt: s.now }],
+    open: [{ id: 'made-up', symbol: 'NIFTY26D2224000CE', direction: 'LONG', side: 'BUY', state: 'OPEN', qty: 130, entry: 15_000, stop: 12_500, target: 20_000, last: 15_600, gross: 78_000, charges: 9000, net: 69_000, set: 'Shraddha 1', byIndex: { name: 'NIFTY', stop: 2_398_501, target: 2_406_001, moves: true }, openedAt: s.now }, { id: 'made-up-2', symbol: 'NIFTY26D2223900CE', direction: 'LONG', side: 'BUY', state: 'OPEN', qty: 65, entry: 20_000, stop: 11_000, target: null, last: 21_500, gross: 97_500, charges: 9000, net: 88_500, set: 'Shraddha 2 Jurik', byIndex: { name: 'NIFTY', stop: 2_390_050, target: null, moves: true }, openedAt: s.now }],
   }));
   await logIn(page, url);
   await expect(page.locator('.trades li.open').nth(1)).toContainText('Shraddha 1');
-  await expect(page.locator('.trades li.open').nth(1)).toContainText('Closes when NIFTY is at 23,985.01 (stop-loss) or 24,060.01 (target)');
+  await expect(page.locator('.trades li.open').nth(1)).toContainText('Closes when NIFTY is at 23,985.01 (stop-loss, moves along with the price) or 24,060.01 (target)');
   await expect(page.locator('.trades li.open').first()).toContainText('Shraddha 2 Jurik');
   await expect(page.locator('.trades li.open').first()).toContainText('23,900.50');
   await shot(page, 'shraddha-today', true);
@@ -368,9 +368,9 @@ test('O17, D107: every strategy has its own tick, trades on Today and figures on
   await expect(past).toContainText('Simulated on past prices, not real');
   await expect(past.locator('.versus > section h3')).toHaveText(['Shraddha 1', 'Shraddha 2 Jurik', 'Shraddha 3 Stocks', 'Default values', 'Tuned values']);
   await expect(past.getByRole('region', { name: 'Shraddha 1' })).toContainText('1 Jan 2026 to 29 Dec 2026, 244 market days');
-  await expect(past.getByRole('row', { name: /^Won 61 \(29%\) 55/ })).toBeVisible();
-  await expect(past.getByRole('row', { name: /^Lost 146 \(71%\)/ })).toBeVisible();
-  await expect(past.getByRole('table', { name: 'Shraddha 1, month by month' }).getByRole('row', { name: /Oct 2026 16 11 \(69%\) 5/ })).toBeVisible();
+  await expect(past.getByRole('row', { name: /^Won 67 \(36%\) 34/ })).toBeVisible();
+  await expect(past.getByRole('row', { name: /^Lost 120 \(64%\)/ })).toBeVisible();
+  await expect(past.getByRole('table', { name: 'Shraddha 1, month by month' }).getByRole('row', { name: /Oct 2026 16 12 \(75%\) 4/ })).toBeVisible();
   await expect(past.getByRole('table', { name: /month by month/ })).toHaveCount(3);
   await expect(past.getByRole('table', { name: 'Shraddha 2 Jurik, more figures' }).getByRole('row', { name: 'Best month Jul 2026' })).toBeVisible();
   await expect(past).toContainText('the same program code as PAPER and LIVE');

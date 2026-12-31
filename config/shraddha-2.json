@@ -4,7 +4,7 @@
   "id": "shraddha-2",
   "name": "Shraddha 2 Jurik",
   "told_on": "2026-12-31",
-  "indices": ["NIFTY", "BANKNIFTY"],
+  "indices": ["NIFTY"],
   "length": 9,
   "phase": 0.15,
   "macd": [12, 26, 9],
@@ -12,10 +12,12 @@
   "entry_from": "10:15",
   "entry_to": "14:45",
   "strikes": 10,
+  "trail_points": 100,
+  "risk_pct": 1,
   "about": [
-    "NIFTY and BANKNIFTY only, on 1-hour candles. The Jurik line has length 9 and phase 0.15, the MACD 12, 26 and 9, as on your TradingView chart.",
+    "NIFTY only, on 1-hour candles. The Jurik line has length 9 and phase 0.15, the MACD 12, 26 and 9, as on your TradingView chart.",
     "When the Jurik line is green, the MACD is above its signal and the price closes above the line, it buys a call. When all three point down, it buys a put. It acts once, at the hour in which they first agree, from 10:15 to 14:45.",
-    "The stop-loss is the Jurik line itself and moves with it every hour. It also closes when the line or the MACD turns the other way, and always at 15:10. There is no target.",
+    "The stop-loss is 100 points of NIFTY and follows the price: always 100 points behind the best price since the trade, and never back. At most 1% of the capital is lost at that stop-loss. It also closes when the Jurik line or the MACD turns the other way, and always at 15:10. There is no target.",
     "You described a future with an option as a hedge. A future plus a put wins and loses nearly the same as a call at that strike, and the other way round. So the app buys that one option: in the money, nearest weekly or monthly expiry, the strike with the most volume. No future is traded.",
     "As a second line of defence the option has its own stop-loss order. It is never further than 90% under the price paid."
   ],
@@ -25,31 +27,32 @@
     "days": 244,
     "capital_rupees": 1000000,
     "of": [
-      { "name": "All", "trades": 83, "won": 30, "net_rupees": -7061, "average_rupees": -85, "profit_factor": 0.99 },
-      { "name": "NIFTY", "trades": 71, "won": 24, "net_rupees": 6166, "average_rupees": 87, "profit_factor": 1.01 },
-      { "name": "BANKNIFTY", "trades": 12, "won": 6, "net_rupees": -13227, "average_rupees": -1102, "profit_factor": 0.83 }
+      { "name": "All", "trades": 74, "won": 26, "net_rupees": -20271, "average_rupees": -274, "profit_factor": 0.82 },
+      { "name": "Buys (calls)", "trades": 34, "won": 9, "net_rupees": -33360, "average_rupees": -981, "profit_factor": 0.43 },
+      { "name": "Sells (puts)", "trades": 40, "won": 17, "net_rupees": 13089, "average_rupees": 327, "profit_factor": 1.25 }
     ],
-    "says": "Near zero over the year. July made about ₹3.1 lakh, most of it in one trade on 8 July, and the other months lost it again. 86 signals had no past option price and are not in it, 82 of them BANKNIFTY.",
-    "more": {"average_win": 23901, "average_loss": -13662, "largest_win": 306661, "largest_loss": -32107, "deepest_fall": -305727, "losing_run": 9, "charges": 20067, "at_target": 0, "at_stop": 31, "other_end": 52},
+    "says": "It lost money, about 2% of the capital over the year. NIFTY only, with the 100-point stop-loss that follows the price and 1% risk a trade. 4 signals had no past option price and are not in it.",
+    "more": {"average_win": 3471, "average_loss": -2303, "largest_win": 19122, "largest_loss": -4844, "deepest_fall": -48554, "losing_run": 12, "charges": 5188, "at_target": 0, "at_stop": 35, "other_end": 39},
     "months": [
-      { "month": "2026-01", "trades": 4, "won": 0, "net_rupees": -93815 },
-      { "month": "2026-02", "trades": 10, "won": 3, "net_rupees": -30460 },
-      { "month": "2026-03", "trades": 4, "won": 3, "net_rupees": 8405 },
-      { "month": "2026-04", "trades": 8, "won": 2, "net_rupees": -53191 },
-      { "month": "2026-05", "trades": 8, "won": 1, "net_rupees": -102922 },
-      { "month": "2026-06", "trades": 6, "won": 2, "net_rupees": 15819 },
-      { "month": "2026-07", "trades": 9, "won": 5, "net_rupees": 307616 },
-      { "month": "2026-08", "trades": 4, "won": 1, "net_rupees": -29862 },
-      { "month": "2026-09", "trades": 5, "won": 2, "net_rupees": 619 },
-      { "month": "2026-10", "trades": 6, "won": 3, "net_rupees": 30122 },
-      { "month": "2026-11", "trades": 7, "won": 3, "net_rupees": -26807 },
-      { "month": "2026-12", "trades": 12, "won": 5, "net_rupees": -32585 }
+      { "month": "2026-01", "trades": 4, "won": 0, "net_rupees": -15623 },
+      { "month": "2026-02", "trades": 10, "won": 3, "net_rupees": -2279 },
+      { "month": "2026-03", "trades": 4, "won": 3, "net_rupees": 7284 },
+      { "month": "2026-04", "trades": 8, "won": 1, "net_rupees": -13082 },
+      { "month": "2026-05", "trades": 8, "won": 1, "net_rupees": -15446 },
+      { "month": "2026-06", "trades": 6, "won": 2, "net_rupees": 2910 },
+      { "month": "2026-07", "trades": 9, "won": 5, "net_rupees": 16047 },
+      { "month": "2026-08", "trades": 4, "won": 2, "net_rupees": -2949 },
+      { "month": "2026-09", "trades": 5, "won": 2, "net_rupees": 974 },
+      { "month": "2026-10", "trades": 6, "won": 3, "net_rupees": 11887 },
+      { "month": "2026-11", "trades": 7, "won": 3, "net_rupees": -8364 },
+      { "month": "2026-12", "trades": 3, "won": 1, "net_rupees": -1631 }
     ],
     "points": [
-      "Most profitable trade: 8 July, NIFTY 24250 put, 11:16 to 15:10, bought at ₹135.25 and sold at ₹431.05, +₹3,06,661. Without it the year is a loss of about ₹3.1 lakh.",
-      "The 48 trades that stayed open until 15:10 made ₹5.8 lakh. The 35 closed earlier, at the line or on a turn, all lost.",
-      "Sells made ₹2.4 lakh and buys lost ₹2.4 lakh. The year's largest trade was a sell, so this can be chance.",
-      "7 of the 12 months lost. 83 trades are few, so this one is still open: neither good nor bad is shown."
+      "Most profitable trade: 8 July, NIFTY 24250 put, 11:16 to 15:10, bought at ₹135.25 and sold at ₹431.05, +₹19,122. Without it the year is a loss of about ₹39,000.",
+      "With the old rules the same 74 trades made ₹72,342, and all of that came from the 8 July trade, which had 16 lots then and 1 lot now.",
+      "The 37 trades that stayed open until 15:10 made ₹68,592. The 37 closed earlier lost ₹88,863, and only 2 of them won.",
+      "7 of the 12 months lost. 74 trades are few, so chance still plays a large part.",
+      "1% of ₹10 lakh is just enough for one lot. With less than ₹6.5 lakh of capital this strategy cannot trade at 1% risk."
     ]
   }
 }
