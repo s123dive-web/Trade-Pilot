@@ -150,9 +150,11 @@ describe('what the owner is told', () => {
     }
     expect(s.rt.state().mode).toBe('PAPER');
     expect(book()).toBe(asked); // the comparison really is off
-    expect(ids()).not.toContain('NOT_COMPARED');
+    // Nothing about LIVE is on the screen in PAPER, so the top bar does not say "needs a look" because of it.
+    expect(ids().filter((id) => ['NOT_COMPARED', 'MISMATCH', 'ACCOUNT_REFUSED', 'LIVE_BLOCKED', 'LIVE_OPEN'].includes(id))).toEqual([]);
     // LIVE again: the comparison runs again, and a failing one is still reported.
     expect(await s.goLive()).toEqual({ ok: true });
+    expect(ids()).not.toContain('NOT_COMPARED'); // not for a moment either
     await nextCheck(s);
     await s.step();
     await vi.waitFor(() => expect(book()).toBeGreaterThan(asked), WAIT);
