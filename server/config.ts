@@ -5,7 +5,7 @@ import type { ChargesFile } from '../core/costs.ts';
 import { toPaise } from '../core/money.ts';
 import { checkNamedRules, type NamedRules } from '../core/named.ts';
 import { fromIst, type HolidayFile } from '../core/time.ts';
-import type { PastTest } from './api-types.ts';
+import type { FiveYears, PastFigures, PastTest } from './api-types.ts';
 import type { Candle, ExecutionConfig, GateConfig, Limits, PaperTests, SignalConfig } from '../core/types.ts';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -35,12 +35,17 @@ export interface NamedStrategy {
 }
 /** Shown only, so a file without it still trades. */
 const MORE = ['average_win', 'average_loss', 'largest_win', 'largest_loss', 'deepest_fall', 'losing_run', 'charges', 'at_target', 'at_stop', 'other_end'] as const;
+const figures = (x: PastFigures | undefined): boolean => x !== undefined && [x.trades, x.won, x.net_rupees, x.average_rupees].every(Number.isFinite) && (x.profit_factor === null || Number.isFinite(x.profit_factor));
+const monthly = (list: unknown): boolean => Array.isArray(list) && list.every((m) => /^\d{4}-\d{2}$/.test(m?.month) && [m.trades, m.won, m.net_rupees].every(Number.isFinite));
+const texts = (list: unknown): boolean => Array.isArray(list) && list.every((t) => typeof t === 'string');
+const fiveYears = (f: FiveYears | undefined): boolean => f === undefined || (figures(f.all) && Array.isArray(f.years) && f.years.every((y) => figures(y) && /^\d{4}$/.test(y.year) && Number.isFinite(y.days) && (y.no_price === undefined || Number.isFinite(y.no_price))) && monthly(f.months) && texts(f.points));
 function pastTest(raw: unknown): PastTest | null {
   const p = raw as PastTest | undefined;
   const whole = p && (p.more === undefined || MORE.every((k) => Number.isFinite(p.more![k])))
-    && (p.months === undefined || (Array.isArray(p.months) && p.months.every((m) => /^\d{4}-\d{2}$/.test(m?.month) && [m.trades, m.won, m.net_rupees].every(Number.isFinite))))
-    && (p.points === undefined || (Array.isArray(p.points) && p.points.every((t) => typeof t === 'string')));
-  return p && whole && isDate(p.from) && isDate(p.to) && Array.isArray(p.of) && typeof p.says === 'string' && p.of.every((x) => typeof x?.name === 'string' && [x.trades, x.won, x.net_rupees, x.average_rupees].every(Number.isFinite)) ? p : null;
+    && (p.months === undefined || monthly(p.months))
+    && (p.points === undefined || texts(p.points))
+    && fiveYears(p.five);
+  return p && whole && isDate(p.from) && isDate(p.to) && Array.isArray(p.of) && typeof p.says === 'string' && p.of.every((x) => typeof x?.name === 'string' && figures(x)) ? p : null;
 }
 /** D103: the owner's own named strategies, one file each. One that is missing or broken is left out and does not trade. */
 export function loadNamed(files: string[] = ['config/shraddha-1.json', 'config/shraddha-2.json', 'config/shraddha-3.json']): NamedStrategy[] {

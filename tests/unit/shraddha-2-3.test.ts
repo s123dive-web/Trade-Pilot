@@ -409,6 +409,28 @@ describe('the numbers', () => {
       expect(past!.points!.length).toBeGreaterThan(2);
     }
   });
+  it('D115: five years, each from its own twelve months, and 2026 is the one-year run', () => {
+    for (const { past } of files) {
+      const { all, years, months, points } = past!.five!;
+      const total = (list: { trades: number; won: number; net_rupees: number }[]) => list.reduce((n, x) => [n[0]! + x.trades, n[1]! + x.won, n[2]! + x.net_rupees], [0, 0, 0]);
+      expect(years.map((y) => y.year)).toEqual(['2022', '2023', '2024', '2025', '2026']);
+      expect(months).toHaveLength(60);
+      for (const y of years) {
+        const own = months.filter((m) => m.month.startsWith(y.year));
+        expect(own.map((m) => m.month.slice(5))).toEqual([...Array(12).keys()].map((n) => String(n + 1).padStart(2, '0')));
+        const [trades, won, net] = total(own);
+        expect([trades, won]).toEqual([y.trades, y.won]);
+        expect(Math.abs(net! - y.net_rupees)).toBeLessThanOrEqual(6);
+        expect(Math.abs(y.net_rupees / y.trades - y.average_rupees)).toBeLessThanOrEqual(1);
+      }
+      const [trades, won, net] = total(years);
+      expect([trades, won]).toEqual([all.trades, all.won]);
+      expect(Math.abs(net! - all.net_rupees)).toBeLessThanOrEqual(3);
+      expect(years.at(-1)).toMatchObject({ trades: past!.of[0]!.trades, won: past!.of[0]!.won, net_rupees: past!.of[0]!.net_rupees, days: past!.days });
+      expect(months.slice(-12)).toEqual(past!.months);
+      expect(points.length).toBeGreaterThan(2);
+    }
+  });
   it('every strategy has its own past figures, and they add up', () => {
     const past = [...files.map((f) => f.past), ...Object.values(loadPastValues())];
     expect(past).toHaveLength(5);

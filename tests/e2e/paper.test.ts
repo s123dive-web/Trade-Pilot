@@ -374,6 +374,13 @@ test('O17, D107: every strategy has its own tick, trades on Today and figures on
   await expect(past.getByRole('table', { name: /month by month/ })).toHaveCount(3);
   await expect(past.getByRole('table', { name: 'Shraddha 2 Jurik, more figures' }).getByRole('row', { name: 'Best month Jul 2026' })).toBeVisible();
   await expect(past).toContainText('the same program code as PAPER and LIVE');
+  const five = page.getByRole('region', { name: 'The last five years', exact: true });
+  await expect(five).toContainText('Simulated on past prices, not real');
+  await expect(five.getByRole('table', { name: 'Net result of each strategy, year by year' }).getByRole('row')).toHaveText(['YearShraddha 1Shraddha 2Shraddha 3', /^2022/, /^2023/, '2024−₹1,56,965+₹66,943−₹3,37,307', /^2025/, /^2026/, /^All five/]);
+  await expect(five.getByRole('table', { name: 'Shraddha 1, year by year' }).getByRole('row', { name: /^2023 178 57 32% 0\.63/ })).toBeVisible();
+  await expect(five.getByRole('table', { name: 'Shraddha 1, the same month in each year' }).getByRole('row', { name: /^Oct 2 of 5 −34,184 2\/14 / })).toBeVisible();
+  await expect(five.getByRole('table', { name: /the same month in each year/ })).toHaveCount(3);
+  await expect(five).toContainText('Signals without an option price, so without a trade: 53 in 2022');
   await shot(page, 'shraddha-results', true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await shot(page, 'shraddha-results-1440', true);
