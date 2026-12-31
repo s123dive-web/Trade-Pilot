@@ -4,6 +4,8 @@ import { CANDLE_MS, candleClose, fromIst, istDate, istTime, parseHhmm } from './
 import type { Candle, Direction } from './types.ts';
 
 export interface RangeRules {
+  /** The other kinds of named strategy have one (core/named.ts). */
+  kind?: undefined;
   id: string;
   name: string;
   indices: string[];
@@ -56,9 +58,10 @@ export function indexLevels(spotPaise: number, direction: Direction, r: RangeRul
   return { stop: spotPaise - sign * toPaise(r.stop_points), target: spotPaise + sign * toPaise(r.target_points) };
 }
 /** What an index price does to a trade with these levels. */
-export function reached(l: { stop: number; target: number }, direction: Direction, spotPaise: number): 'STOP' | 'TARGET' | null {
+export function reached(l: { stop: number; target: number | null }, direction: Direction, spotPaise: number): 'STOP' | 'TARGET' | null {
   const up = direction === 'LONG';
   if (up ? spotPaise <= l.stop : spotPaise >= l.stop) return 'STOP';
+  if (l.target === null) return null;
   return (up ? spotPaise >= l.target : spotPaise <= l.target) ? 'TARGET' : null;
 }
 
@@ -67,7 +70,10 @@ export function breakoutText(b: Breakout, r: RangeRules, name: string): string {
   const side = b.broke?.direction === 'LONG' ? `above ${points(b.high!)}, the high` : `below ${points(b.low!)}, the low`;
   return `${b.signal} signal: the ${name} candle of ${istTime(b.broke!.ts)} closed at ${points(b.broke!.close)}, ${side} of ${r.range_from} to ${r.range_to}.`;
 }
-export const levelsText = (name: string, l: { stop: number; target: number }): string => `It closes when ${name} reaches ${points(l.stop)} (stop-loss) or ${points(l.target)} (target). The two option prices above are a second line of defence.`;
+export const levelsText = (name: string, l: { stop: number; target: number | null }): string =>
+  l.target === null
+    ? `It closes when ${name} touches its Jurik line, now ${points(l.stop)}, or when the line or MACD turns. The line is read again every hour. There is no target. The stop-loss price of the option above is a second line of defence.`
+    : `It closes when ${name} reaches ${points(l.stop)} (stop-loss) or ${points(l.target)} (target). The two option prices above are a second line of defence.`;
 
 /** One line for Today. */
 export function rangeWaiting(b: Breakout, r: RangeRules): string {

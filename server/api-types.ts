@@ -3,7 +3,7 @@ import type { GateId } from '../core/gates.ts';
 import type { LiveCheck } from '../core/live-gate.ts';
 import type { HowSure } from '../core/how-sure.ts';
 import type { LimitsInRupees } from '../core/limits-in-rupees.ts';
-import type { RangeRules } from '../core/opening-range.ts';
+import type { NamedRules } from '../core/named.ts';
 import type { PeakUse } from '../core/money-in-use.ts';
 import type { Part, Results, Splits } from '../core/results.ts';
 import type { Direction, Limits, Mode, PaperTests, Side, SignalConfig } from '../core/types.ts';
@@ -44,12 +44,23 @@ export interface StrategyValues {
   signal: Settings['signal'];
   paper: Pick<Limits, 'stop_loss_pct_options' | 'target_pct_options'>;
 }
+/** O17: what a named strategy did on past prices. Simulated, after charges. */
+export interface PastTest {
+  from: string;
+  to: string;
+  days: number;
+  capital_rupees: number;
+  of: { name: string; trades: number; won: number; net_rupees: number; average_rupees: number; profit_factor: number | null }[];
+  says: string;
+}
 export interface StrategySets {
   default: StrategyValues;
   /** null when config/strategy-tuned.json cannot be used. */
   tuned: (StrategyValues & { tunedOn: string; about: string[]; limits: string[] }) | null;
   /** D103 */
-  named: { rules: RangeRules; about: string[] }[];
+  named: { rules: NamedRules; about: string[]; past: PastTest | null }[];
+  /** What the two sets of values did on the same past prices. */
+  past: { default: PastTest | null; tuned: PastTest | null };
 }
 /** Field name to what is wrong with it. */
 export type SettingErrors = Record<string, string>;
@@ -82,7 +93,7 @@ export interface OpenPosition {
   qty: number;
   entry: number;
   stop: number;
-  target: number;
+  target: number | null;
   last: number | null;
   gross: number;
   charges: number;
@@ -90,7 +101,7 @@ export interface OpenPosition {
   /** "default", "tuned", "other" or the name of a named strategy, only while there is something to tell apart (D78, D103). */
   set: string | null;
   /** D103: the index prices that end this trade. */
-  byIndex?: { name: string; stop: number; target: number };
+  byIndex?: { name: string; stop: number; target: number | null };
   /** null until the entry order is filled. */
   openedAt: number | null;
 }
@@ -115,7 +126,7 @@ export interface ChartData {
   symbol: string;
   /** Empty until the first candles have loaded. */
   candles: { ts: number; open: number; high: number; low: number; close: number }[];
-  levels: { entry: number; stop: number; target: number } | null;
+  levels: { entry: number; stop: number; target: number | null } | null;
   marks: { ts: number; side: Side; exit: boolean }[];
   /** The two averages the rules compare (O2), in paise, one value per candle. null for an option contract, because the rules read its index. */
   averages: { fast: Average; slow: Average } | null;

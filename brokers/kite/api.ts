@@ -78,11 +78,7 @@ export class KiteApi {
    * A stock without two usable limits is left out, and so is one Kite has nothing about.
    */
   async circuitLimits(ids: string[], accessToken: string): Promise<Map<string, { upper: number; lower: number }>> {
-    const mine = this.quoteTurn;
-    this.quoteTurn = mine.then(() => new Promise((r) => setTimeout(r, QUOTE_GAP_MS)));
-    await mine;
-    const data = await this.http.json(await this.http.send(`/quote?${new URLSearchParams(ids.map((id) => ['i', id]))}`, { headers: this.http.auth(accessToken) }, QUOTE_TIMEOUT_MS));
-    if (!isObject(data)) throw new KiteError('DATA', 'The answer had no quotes');
+    const data = await this.quotes(ids, accessToken);
     const found = new Map<string, { upper: number; lower: number }>();
     for (const id of ids) {
       const row = data[id];
@@ -91,5 +87,22 @@ export class KiteApi {
       if (typeof upper === 'number' && typeof lower === 'number' && Number.isFinite(upper) && lower > 0 && upper > lower) found.set(id, { upper, lower });
     }
     return found;
+  }
+  /** D105: how much of each was traded today. */
+  async volumes(ids: string[], accessToken: string): Promise<Map<string, number>> {
+    const data = await this.quotes(ids, accessToken);
+    return new Map(ids.flatMap((id): [string, number][] => {
+      const row = data[id];
+      const volume = isObject(row) ? row['volume'] : null;
+      return typeof volume === 'number' && Number.isFinite(volume) && volume >= 0 ? [[id, volume]] : [];
+    }));
+  }
+  private async quotes(ids: string[], accessToken: string): Promise<Record<string, unknown>> {
+    const mine = this.quoteTurn;
+    this.quoteTurn = mine.then(() => new Promise((r) => setTimeout(r, QUOTE_GAP_MS)));
+    await mine;
+    const data = await this.http.json(await this.http.send(`/quote?${new URLSearchParams(ids.map((id) => ['i', id]))}`, { headers: this.http.auth(accessToken) }, QUOTE_TIMEOUT_MS));
+    if (!isObject(data)) throw new KiteError('DATA', 'The answer had no quotes');
+    return data;
   }
 }

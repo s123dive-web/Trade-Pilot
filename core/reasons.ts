@@ -31,8 +31,8 @@ export const EXIT_WORDS: Record<string, string> = {
   SWITCH: 'the owner switched from PAPER to LIVE',
 };
 
-export function takenText(o: { signal: string; side: 'BUY' | 'SELL'; qty: number; symbol: string; price: number; stop: number; target: number }): string {
-  return `${o.signal} All gates passed, so an order was placed to ${o.side === 'BUY' ? 'buy' : 'sell'} ${o.qty} ${o.symbol} near ${formatRupees(o.price)}. Stop ${formatRupees(o.stop)}, target ${formatRupees(o.target)}.`;
+export function takenText(o: { signal: string; side: 'BUY' | 'SELL'; qty: number; symbol: string; price: number; stop: number; target: number | null }): string {
+  return `${o.signal} All gates passed, so an order was placed to ${o.side === 'BUY' ? 'buy' : 'sell'} ${o.qty} ${o.symbol} near ${formatRupees(o.price)}. Stop ${formatRupees(o.stop)}${o.target === null ? ', no target' : `, target ${formatRupees(o.target)}`}.`;
 }
 export function skippedText(signal: string, code: string, detail: string): string {
   return `${signal} Skipped at ${code}: ${detail}.`;

@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { inShort } from '../../../core/named.ts';
 import { limitsText, type LimitsInRupees } from '../../../core/limits-in-rupees.ts';
 import { LIMITS, LIVE_LIMITS, MAX_STOCKS, SIGNAL } from '../../../core/setting-names.ts';
 import type { Mode } from '../../../core/types.ts';
 import type { AiInfo, IndexName, LiveInfo, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues } from '../../../server/api-types.ts';
 import { api, ApiError, useApi } from '../api.ts';
+import { PastTable } from '../past.tsx';
 import { Banner, Card, Failed, Icon, Loading } from '../ui.tsx';
 
 /** O11: what the limits mean in rupees, so a percentage is never a surprise. The server works it out. */
@@ -24,6 +26,8 @@ const Amounts = ({ text }: { text: string }) => text.split(/(₹\d[\d,]*\d|₹\d
 
 /** What fills in some values by itself, or null. */
 const setBy = (s: Settings): string | null => (s.strategy.both ? 'Each of the two sets brings' : s.strategy.switchDaily ? 'The daily switch sets' : null);
+
+const listed = (names: string[]): string => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
 
 export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () => void }) {
   const { data, error, loading, reload, set } = useApi<SettingsPage>('/api/settings');
@@ -53,9 +57,10 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
                   <ul className="notes">{[...sets.data.tuned.about, ...sets.data.tuned.limits].map((line) => <li key={line}>{line}</li>)}</ul>
                 </Card>
               )}
-              {sets.data?.named.map(({ rules, about }) => (
+              {sets.data?.named.map(({ rules, about, past }) => (
                 <Card key={rules.id} title={`About ${rules.name}`} className="about">
                   <ul className="notes">{about.map((line) => <li key={line}>{line}</li>)}</ul>
+                  {past && <PastTable past={past} name={rules.name} />}
                 </Card>
               ))}
             </div>
@@ -411,6 +416,8 @@ function RunCard({ now, sets, onSaved }: { now: Settings; sets: StrategySets; on
     return [...base, ...known.map((r) => r.id).filter((id) => s.strategy.named?.includes(id))];
   };
   const on = ticked(now);
+  const stocksToo = known.filter((r) => r.kind === 'day-break');
+  const indexOnly = known.filter((r) => r.kind !== 'day-break');
   const save = async (body: { run: string[]; use?: string; values?: Settings }) => {
     setBusy(true);
     setProblem(null);
@@ -428,7 +435,7 @@ function RunCard({ now, sets, onSaved }: { now: Settings; sets: StrategySets; on
   const rows: [string, string, string][] = [
     ['default', own ? 'Your own values' : 'Default', 'Stocks and indices.'],
     ...(sets.tuned ? [['tuned', 'Tuned', 'Stocks and indices.'] satisfies [string, string, string]] : []),
-    ...known.map((r): [string, string, string] => [r.id, r.name, `${r.indices.join(' and ')} only. Stop-loss ${r.stop_points} points, target ${r.target_points} points.`]),
+    ...known.map((r): [string, string, string] => [r.id, r.name, inShort(r)]),
   ];
   return (
     <Card title="Strategies that trade" note="Unproven. Not for REPLAY" id="set-run">
@@ -446,7 +453,7 @@ function RunCard({ now, sets, onSaved }: { now: Settings; sets: StrategySets; on
         {problem && <Banner tone="warn" title="Nothing changed">{problem}</Banner>}
         {broken.map((id) => <Banner key={id} tone="warn" title={`${id} does not trade`}>config/{id}.json is missing or has a wrong value.</Banner>)}
         <p className="caption">Tick several to run them at the same time, in PAPER and in LIVE. Each takes its own trades and has its own figures on Results. Capital, open positions, trades per day and the loss limits are shared by all of them.</p>
-        <p className="caption">In LIVE two of them never hold the same stock, or two index trades in the same direction. With more than ₹50,000 each one first needs its own good PAPER result (10 days, 30 closed trades, money made). Up to ₹50,000 LIVE trades stocks only, so {known.length > 0 ? `${known.map((r) => r.name).join(' and ')} ${known.length === 1 ? 'does' : 'do'} not trade there` : 'no index trade opens there'}. Pick before you go LIVE: nothing can be added while it is on.</p>
+        <p className="caption">In LIVE two of them never hold the same stock, or two index trades in the same direction. With more than ₹50,000 each one first needs its own good PAPER result (10 days, 30 closed trades, money made). Up to ₹50,000 LIVE trades stocks only: Default and Tuned need no PAPER result there{indexOnly.length > 0 && `, ${listed(indexOnly.map((r) => r.name))} ${indexOnly.length === 1 ? 'does' : 'do'} not trade`}{stocksToo.length > 0 && `, and ${listed(stocksToo.map((r) => r.name))} still ${stocksToo.length === 1 ? 'waits' : 'wait'} for a good PAPER result`}. Pick before you go LIVE: nothing can be added while it is on.</p>
       </div>
     </Card>
   );

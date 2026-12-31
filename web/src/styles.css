@@ -175,6 +175,7 @@ progress.loss::-moz-progress-bar { background: var(--bad); }
 .range .ends > span { align-content: start; white-space: nowrap; }
 .range .ends .num { font-size: 12px; }
 .range .ends > span:nth-child(2) { margin-top: -20px; }
+.range .flat > span:nth-child(2) { margin-top: 0; }
 .ends { display: grid; grid-template-columns: 1fr 1fr 1fr; font-size: 13px; color: var(--muted); }
 .ends > span { display: grid; justify-items: center; }
 .ends > span:first-child { justify-items: start; }
@@ -232,6 +233,14 @@ summary { cursor: pointer; min-height: 44px; display: list-item; align-content: 
 .curve .default, .versus .default { --set: #3987e5; }
 .curve .tuned, .versus .tuned { --set: #e08cf0; }
 .curve .named, .versus .named { --set: #c9d65a; }
+.curve .shraddha-2, .versus .shraddha-2 { --set: #5fd0a5; }
+.curve .shraddha-3, .versus .shraddha-3 { --set: #f08a7a; }
+.versus.five { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.versus.five .values { font-size: 13px; }
+.past-test .values th { overflow-wrap: normal; }
+@media (max-width: 350px) { .past-test .values, .versus.five .values { font-size: 11px; } .past-test .values :is(th, td) { padding-inline: 1px; } }
+.past-test .values td { color: var(--text); }
+.past-test { display: grid; gap: 8px; }
 .curve .stocks, .versus .stocks { --set: #2aa5b3; }
 .curve .options, .versus .options { --set: #dd7a30; }
 .curve polyline:is(.stocks, .options) { stroke: var(--set); }

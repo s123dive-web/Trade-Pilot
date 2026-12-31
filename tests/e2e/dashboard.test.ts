@@ -160,7 +160,7 @@ test('Settings: one tap switches between the default and the tuned strategy valu
   await at('settings-strategy-both');
   await card.getByRole('button', { name: 'Undo' }).click();
   await expect(card.getByText('Put back.')).toBeVisible();
-  expect(server.rt.getSettings().strategy).toEqual({ switchDaily: true, named: ['shraddha-1'] });
+  expect(server.rt.getSettings().strategy).toEqual({ switchDaily: true, named: ['shraddha-1', 'shraddha-2', 'shraddha-3'] });
   await byDefault.click();
   await expect(card.getByText('In use: Default values')).toBeVisible();
   expect(server.rt.getSettings()).toEqual(start);

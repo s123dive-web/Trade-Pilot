@@ -1,6 +1,6 @@
 // O17, D103: the owner's own strategy "Shraddha 1". All prices are made-up.
 import { describe, expect, it, vi } from 'vitest';
-import { breakout, checkRangeRules, rangeText, rangeWaiting } from '../../core/opening-range.ts';
+import { breakout, checkRangeRules, rangeText, rangeWaiting, type RangeRules } from '../../core/opening-range.ts';
 import { fromIst, istTime, MINUTE } from '../../core/time.ts';
 import type { Candle, Instrument } from '../../core/types.ts';
 import { playHistory } from '../../engine/history-run.ts';
@@ -14,7 +14,7 @@ import { closers, WAIT } from '../fixtures/live-steps.ts';
 import { strategy } from '../fixtures/load.ts';
 import { paperServer } from '../fixtures/paper.ts';
 
-const rules = loadNamed()[0]!.rules;
+const rules = loadNamed()[0]!.rules as RangeRules;
 const DAY = '2026-12-22';
 /** 15-minute candles from 9:15. The first is far wider than the range, so using it would show. */
 const day = (closes: number[], from = '09:15', on = DAY): Candle[] => closes.map((close, n) => {
@@ -61,7 +61,7 @@ describe('the rule', () => {
 const option = (type: 'CE' | 'PE', token: number, strike = BASE): Instrument => ({ id: `NFO:${type}`, token, symbol: `NIFTY${type}`, exchange: 'NFO', kind: 'OPTION', underlying: 'NIFTY', lotSize: 65, tickPaise: 5, expiry: '2026-12-29', strikePaise: strike, optionType: type });
 const [CE, PE] = [option('CE', 1), option('PE', 2)];
 const { signal, limits } = engineCfg({ capital_rupees: 1_000_000, max_open_positions: 10, max_trades_per_day: 30 });
-const named: RuleSet = { name: 'Shraddha 1', signal, limits, range: rules };
+const named: RuleSet = { name: 'Shraddha 1', signal, limits, named: rules };
 const sets: RuleSet[] = [{ name: 'default', quiet: true, signal, limits }, named];
 
 async function rig(o: Parameters<typeof paperRig>[0] = {}, candles = UP) {
@@ -183,7 +183,7 @@ describe('in the running app', () => {
   it('is on by default, also for settings saved before it existed, and changes nothing else', () => {
     const db = new Db(':memory:');
     db.setKv('settings', { strategy: { switchDaily: false, both: true } });
-    expect(loadSettings(db, strategy).strategy).toEqual({ switchDaily: false, both: true, named: ['shraddha-1'] });
+    expect(loadSettings(db, strategy).strategy).toEqual({ switchDaily: false, both: true, named: ['shraddha-1', 'shraddha-2', 'shraddha-3'] });
   });
   it('ticks: any mix can run, one has to stay, and Undo brings own values back', async () => {
     const { rt } = await paper({ at: '10:00' });
@@ -223,11 +223,11 @@ describe('in the running app', () => {
     await p.candleCloses('10:00');
     await vi.waitFor(() => expect(p.rt.state().open).toMatchObject([{ state: 'OPEN', set: 'Shraddha 1', side: 'BUY', byIndex: { name: 'NIFTY' } }]), WAIT);
     const levels = p.db.positions('PAPER')[0]!.byIndex!;
-    expect(levels.target - levels.stop).toBe(7500);
+    expect(levels.target! - levels.stop).toBe(7500);
     p.live.on = false;
     const options = [...Array(3).keys()].flatMap((i) => [600 + i, 700 + i]).map((token) => ({ token, ltp: 15_000, bid: 14_995, ask: 15_000 }));
     await vi.waitFor(() => {
-      p.kite.tick({ token: 256265, ltp: levels.target }, ...options);
+      p.kite.tick({ token: 256265, ltp: levels.target! }, ...options);
       expect(p.rt.state().closed).toMatchObject([{ why: 'TARGET', set: 'Shraddha 1' }]);
     }, WAIT);
     const results = p.rt.results().paper;

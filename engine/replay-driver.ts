@@ -92,10 +92,10 @@ export class ReplayDriver {
       for (const p of this.engine.live()) {
         const long = p.side === 'BUY';
         const stopHit = long ? c.low <= p.stopPaise : c.high >= p.stopPaise;
-        const targetHit = long ? c.high >= p.targetPaise : c.low <= p.targetPaise;
+        const targetHit = p.targetPaise !== null && (long ? c.high >= p.targetPaise : c.low <= p.targetPaise);
         // If both lie inside one candle, the stop is taken.
         if (stopHit) await this.tick(end, p.stopPaise);
-        else if (targetHit) await this.tick(end, p.targetPaise);
+        else if (targetHit) await this.tick(end, p.targetPaise!);
       }
     }
     await this.tick(end, c.close);

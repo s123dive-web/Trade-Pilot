@@ -25,7 +25,7 @@ describe('O6 PaperBroker', () => {
   it('sells at the bid, and exits at the target only after the stop-loss order is cancelled', async () => {
     const rig = await enter();
     await rig.tick(STOCK.id, PRICE, 5);
-    const target = only(rig).targetPaise;
+    const target = only(rig).targetPaise!;
     await rig.tick(STOCK.id, target, 5);
     expect(only(rig).state).toBe('EXITING');
     await rig.tick(STOCK.id, target + 10, 5);
@@ -156,7 +156,7 @@ describe('O6 Executor on an awkward broker', () => {
     b.fill(b.live('LIMIT'), 32, PRICE);
     await rig.wait(1_000);
     b.ignoreCancel = true;
-    await rig.tick(STOCK.id, only(rig).targetPaise, 5);
+    await rig.tick(STOCK.id, only(rig).targetPaise!, 5);
     await rig.wait(1_000);
     expect(b.calls.at(-1)).toBe('cancel SL');
     b.live('SL').status = 'CANCELLED';
@@ -170,7 +170,7 @@ describe('O6 Executor on an awkward broker', () => {
     await rig.wait(1_000);
     const sl = b.live('SL');
     b.ignoreCancel = true;
-    await rig.tick(STOCK.id, only(rig).targetPaise, 5);
+    await rig.tick(STOCK.id, only(rig).targetPaise!, 5);
     b.fill(sl, 32, 151000);
     await rig.wait(1_000);
     expect(only(rig)).toMatchObject({ state: 'CLOSED', exitReason: 'STOP', exitPaise: 151000 });
@@ -191,7 +191,7 @@ describe('O6 Executor on an awkward broker', () => {
     const rig = await enter(b);
     b.fill(b.live('LIMIT'), 32, PRICE);
     await rig.wait(1_000);
-    await rig.tick(STOCK.id, only(rig).targetPaise, 5);
+    await rig.tick(STOCK.id, only(rig).targetPaise!, 5);
     await rig.engine.setKill(true, 'test');
     expect(b.calls.slice(-3)).toEqual(['place LIMIT SELL 32', 'cancel LIMIT', 'place MARKET SELL 32']);
   });

@@ -10,7 +10,7 @@ import { lossFloor } from '../core/gates.ts';
 import { dayText } from '../core/reasons.ts';
 import { ema } from '../core/indicators.ts';
 import { scan, waitingFor } from '../core/signals.ts';
-import { breakout, rangeText, rangeWaiting, type RangeRules } from '../core/opening-range.ts';
+import { checkNamed, covers, entryWindow, namedText, warmupOf, type NamedRules } from '../core/named.ts';
 import { changes, LIMITS, listChanges, LIVE_LIMITS, PROFIT_CHECK, SIGNAL, TESTS } from '../core/setting-names.ts';
 import { howSure } from '../core/how-sure.ts';
 import { limitsInRupees, type LimitsInRupees } from '../core/limits-in-rupees.ts';
@@ -29,7 +29,7 @@ import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/repla
 import type { Agent, EngineConfig, JournalRow, Position, RuleSet, Watch } from '../engine/types.ts';
 import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, HistoryLongPage, HistoryPage, HistoryUsed, LiveInfo, ModeAnswer, ModeResults, ResultsPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
 import { Backup } from './backup.ts';
-import { loadCharges, loadHalfSpread, loadHolidays, loadNamed, loadOrderLimits, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
+import { loadCharges, loadHalfSpread, loadHolidays, loadNamed, loadPastValues, loadOrderLimits, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
 import type { Env } from './env.ts';
 import { History } from './history.ts';
@@ -187,7 +187,7 @@ export class Runtime {
     this.now = d.now ?? Date.now;
     this.steady = d.steady ?? d.now ?? (() => performance.now());
     this.strategy = loadStrategy();
-    this.strategySets = strategySets(this.strategy, d.tuned === undefined ? loadTuned() : d.tuned, loadNamed());
+    this.strategySets = strategySets(this.strategy, d.tuned === undefined ? loadTuned() : d.tuned, loadNamed(), loadPastValues());
     this.charges = d.charges ?? loadCharges();
     this.holidays = d.holidays ?? loadHolidays();
     this.saved = loadSettings(d.db, this.strategy);
@@ -316,6 +316,7 @@ export class Runtime {
         ensureQuote: async (i: Instrument) => (await this.feed?.ensureQuote(i)) ?? null,
         options: () => this.feed?.options() ?? [],
         circuit: async (i: Instrument) => (await this.feed?.circuit(i)) ?? null,
+        volumes: async (list: Instrument[]) => (await this.feed?.volumes(list)) ?? null,
       },
       cfg: (): EngineConfig => ({
         signal: this.signalConfig(mode === 'LIVE' ? this.saved : this.settings), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges, profitCheck: this.saved.profitCheck.enabled,
@@ -345,7 +346,7 @@ export class Runtime {
     return this.saved.strategy.namedOnly === true;
   }
   /** The ones that are on and whose file is right. */
-  private get named(): RangeRules[] {
+  private get named(): NamedRules[] {
     return this.strategySets.named.map((n) => n.rules).filter((r) => this.saved.strategy.named?.includes(r.id));
   }
   /** Everything that trades in this mode, or none while one set of values is alone. */
@@ -353,16 +354,16 @@ export class Runtime {
     const signal = this.signalConfig(mode === 'LIVE' ? this.saved : this.settings);
     // In LIVE every set uses the stop-loss and target of the owner's LIVE limits (D104).
     const pair = mode === 'PAPER' ? this.sideBySide() : this.sideBySide().map((s) => ({ ...s, limits }));
-    const named = this.named.map((range): RuleSet => ({ name: range.name, signal: { ...signal, entry_from: range.range_to, entry_to: range.entry_to }, limits, range }));
+    const named = this.named.map((named): RuleSet => ({ name: named.name, signal: { ...signal, ...entryWindow(named) }, limits, named }));
     // Only a named strategy may trade, and its file is broken: then nothing trades, not some other rules.
-    if (named.length === 0) return this.namedOnly ? [{ name: 'no', signal, limits, range: { id: '', name: '', indices: [], range_from: '09:30', range_to: '09:45', entry_to: '14:45', stop_points: 1, target_points: 1 } }] : pair;
+    if (named.length === 0) return this.namedOnly ? [{ name: 'no', signal, limits, named: { id: '', name: '', indices: [], range_from: '09:30', range_to: '09:45', entry_to: '14:45', stop_points: 1, target_points: 1 } }] : pair;
     const main: RuleSet[] = this.namedOnly ? [] : pair.length > 0 ? pair : [{ name: 'default', quiet: true, signal, limits }];
     return [...main, ...named];
   }
   /** O7: with real money each named strategy needs its own PAPER result, like the values above it (L4). */
   private strategyBlocked(id: string): string | null {
     const r = this.named.find((x) => x.id === id);
-    if (r && paperProven(this.recordOf((p) => p.rules === rangeText(r)))) return null;
+    if (r && paperProven(this.recordOf((p) => p.rules === namedText(r)))) return null;
     return `${r?.name ?? 'This strategy'} trades in LIVE only after its own PAPER trades made money over ${MIN_PAPER_SESSIONS} days and ${MIN_PAPER_TRADES} closed trades`;
   }
   /**
@@ -463,28 +464,29 @@ export class Runtime {
     return new PriceFeed({
       api, wsRoot: this.env.kiteWsRoot, store: this.db, now: this.now, accessToken: () => session.accessToken(), isTradingDay: () => this.today().kind === 'TRADING',
       want: () => ({ ...this.settings.watchlist, warmupDays: this.settings.signal.warmup_trading_days }),
+      warmupFor: (w) => Math.max(0, ...this.namedFor(w).map(warmupOf)),
       held: () => engines.flatMap((e) => e.live()).flatMap((p) => [p.instrument, ...(p.byIndex ? [p.byIndex.index] : [])]),
       onTick: (id, q) => {
         for (const e of engines) this.guard(`price for ${e.mode}`, () => void e.onTick(id, q));
         this.guard('screen update', this.changed);
       },
       // Only the engine of the current mode may open a trade.
-      onCandles: (w, candles) => {
+      onCandles: (w, candles, long) => {
         if (this.mode === 'REPLAY') return;
         this.records.candles(w.underlying, candles);
-        this.guard('candle check', () => this.recordCheck(w, candles));
-        void this.engine.onCandles(w, candles);
+        this.guard('candle check', () => this.recordCheck(w, candles, long));
+        void this.engine.onCandles(w, candles, long);
       },
       onRefused: () => this.sessionRefused(), onLineRefused: () => void this.lineRefused(), onOrder: () => this.orderChanged(), onChange: this.changed, say: (text) => this.note(text),
     });
   }
-  private namedFor(w: Watch): RangeRules[] {
-    return w.kind === 'INDEX' ? this.named.filter((r) => r.indices.includes(w.underlying)) : [];
+  private namedFor(w: Watch): NamedRules[] {
+    return this.named.filter((r) => covers(r, w));
   }
   /** Display only: which names had no signal on the candle that just closed. The engine reports signals itself. */
-  private recordCheck(w: Watch, candles: Candle[]): void {
+  private recordCheck(w: Watch, candles: Candle[], long: Candle[]): void {
     const both = this.sideBySide();
-    const broke = this.namedFor(w).some((r) => breakout(candles, r).signal !== 'NONE');
+    const broke = this.namedFor(w).some((r) => checkNamed(long, r, w.underlying).signal !== 'NONE');
     if (this.namedOnly && this.namedFor(w).length === 0) return;
     const rows = (both.length > 0 ? both.map((s) => s.signal) : [this.signalConfig()]).map((s) => scan(candles, w.kind === 'STOCK', s).at(-1));
     const row = rows.at(-1);
@@ -683,7 +685,7 @@ export class Runtime {
   private paperRecord(): PaperRecord {
     const filled = Object.fromEntries(Object.entries(this.settings.live).filter(([, v]) => v !== null));
     const limits: Limits = { ...this.settings.paper, ...filled };
-    const named = this.named.map(rangeText);
+    const named = this.named.map(namedText);
     if (this.namedOnly) return this.recordOf((p) => named.includes(p.rules ?? ''));
     const of = (rules: string) => this.recordOf((p) => {
       const kind = p.instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK';
@@ -704,7 +706,7 @@ export class Runtime {
   /** Everything LIVE would trade by, as one text. */
   private liveRules(): string {
     const { stop_loss_pct_options: a, target_pct_options: b, stop_loss_pct_stocks: c, target_pct_stocks: d } = this.settings.live;
-    return `${rulesOf(this.signalConfig(this.saved))} options=${a}/${b} stocks=${c}/${d}${this.saved.profitCheck.enabled ? ' profit-check' : ''}${this.named.map((r) => ` ${rangeText(r)}`).join('')}${this.namedOnly ? ' only' : this.sideBySide().length > 0 ? ' both' : ''}`;
+    return `${rulesOf(this.signalConfig(this.saved))} options=${a}/${b} stocks=${c}/${d}${this.saved.profitCheck.enabled ? ' profit-check' : ''}${this.named.map((r) => ` ${namedText(r)}`).join('')}${this.namedOnly ? ' only' : this.sideBySide().length > 0 ? ' both' : ''}`;
   }
 
   /** O7, worked out from the server's own data every time. */
@@ -812,11 +814,12 @@ export class Runtime {
     // Each named strategy that may trade can hold its own index trades too (D103).
     const of = (limits: Limits, pair = 1, named = this.named) => {
       const sets = this.namedOnly ? 0 : pair;
-      const more = named.reduce((n, r) => n + s.watchlist.indices.filter((i) => r.indices.includes(i)).length, 0);
-      return limitsInRupees(limits, { indices: watched.indices * sets + more, stocks: watched.stocks * sets }, this.strategy.gates.max_same_way_index_trades * (sets + named.length), this.charges);
+      const more = named.reduce((n, r) => n + s.watchlist.indices.filter((underlying) => covers(r, { kind: 'INDEX', underlying })).length, 0);
+      const others = named.filter((r) => covers(r, { kind: 'STOCK', underlying: '' })).length;
+      return limitsInRupees(limits, { indices: watched.indices * sets + more, stocks: watched.stocks * (sets + others) }, this.strategy.gates.max_same_way_index_trades * (sets + named.length - others), this.charges);
     };
     // In LIVE the sets never hold more index trades together than one set could (D104).
-    const live = (limits: Limits) => limitsInRupees(limits, { indices: watched.indices, stocks: this.namedOnly ? 0 : watched.stocks }, this.strategy.gates.max_same_way_index_trades, this.charges);
+    const live = (limits: Limits) => limitsInRupees(limits, { indices: watched.indices, stocks: this.namedOnly && !this.named.some((r) => covers(r, { kind: 'STOCK', underlying: '' })) ? 0 : watched.stocks }, this.strategy.gates.max_same_way_index_trades, this.charges);
     // Side by side each set can hold its own trades, so the amounts are those of the set that risks more on an option.
     const paper = this.sideBySide().map((x) => of(x.limits, 2)).reduceRight<LimitsInRupees | null>((a, b) => (a && a.options.risk >= b.options.risk ? a : b), null);
     return { ...s, inRupees: { paper: paper ?? of(s.paper), live: Object.values(s.live).includes(null) ? null : live(s.live as Limits) } };
@@ -1086,7 +1089,7 @@ export class Runtime {
       const have = this.lines.get(w.underlying);
       if (have?.candles === list && have.settings === this.settings.signal && have.day === day) return have.line;
       const of = (s: SignalConfig) => this.watchLine(w.underlying, list, w.kind === 'STOCK', s);
-      const named = this.namedFor(w).map((r) => `${r.name}: ${rangeWaiting(breakout(this.todayOnly(list), r), r)}`);
+      const named = this.namedFor(w).map((r) => `${r.name}: ${checkNamed(this.feed!.long.get(w.instrument.id) ?? list, r, w.underlying).waiting}`);
       // The default set speaks for both until there are candles.
       const line = both.length === 0 || list.length === 0 ? of(signal) : { ...of(signal), text: both.toReversed().map((s) => `${s.name[0]!.toUpperCase()}${s.name.slice(1)} rules: ${of(s.signal).text}`).join('. ') };
       if (this.namedOnly) Object.assign(line, { lean: null, text: named.length > 0 ? named.join('. ') : 'Not traded: only the named strategy is on' });
@@ -1164,9 +1167,6 @@ export class Runtime {
     return { fast: line(ema_fast), slow: line(ema_slow) };
   }
 
-  private todayOnly(list: Candle[]): Candle[] {
-    return list.filter((c) => istDate(c.ts) === istDate(this.now()));
-  }
   private todaysCandles(list: Candle[] = []): Candle[] {
     const day = istDate(this.now());
     const today = list.filter((c) => istDate(c.ts) === day);

@@ -3,6 +3,23 @@ import type { Direction, Instrument } from './types.ts';
 
 export type ContractPick = { ok: true; contract: Instrument } | { ok: false; reason: string };
 
+/** The options that would insure a future: puts for a bought one, calls for a sold one. In the money, nearest expiry, nearest strikes first (D105). */
+export function insurers(all: Instrument[], underlying: string, direction: Direction, spotPaise: number, today: string, most: number): Instrument[] {
+  const up = direction === 'LONG';
+  const usable = all.filter((i) => i.kind === 'OPTION' && i.underlying === underlying && i.optionType === (up ? 'PE' : 'CE') && i.expiry !== undefined && i.expiry > today && i.strikePaise !== undefined && (up ? i.strikePaise > spotPaise : i.strikePaise < spotPaise));
+  const expiry = usable.map((i) => i.expiry!).sort()[0];
+  return usable.filter((i) => i.expiry === expiry).sort((a, b) => Math.abs(a.strikePaise! - spotPaise) - Math.abs(b.strikePaise! - spotPaise)).slice(0, most);
+}
+/**
+ * A bought future with a bought put of some strike wins and loses the same as the bought call of that strike, and the mirror for a sold one.
+ * So the option with the highest volume among the insurers gives the strike, and the other option of that strike is the trade.
+ */
+export function pickInsured(all: Instrument[], underlying: string, direction: Direction, list: Instrument[], volumes: ReadonlyMap<string, number>): ContractPick {
+  const busiest = list.reduce<Instrument | null>((best, i) => ((volumes.get(i.id) ?? 0) > (best ? volumes.get(best.id)! : 0) ? i : best), null);
+  if (!busiest) return { ok: false, reason: `The traded volume of the in-the-money ${underlying} options is not known` };
+  return pickOption(all.filter((i) => i.strikePaise === busiest.strikePaise && i.expiry === busiest.expiry), underlying, direction, busiest.strikePaise!, '');
+}
+
 export function pickOption(all: Instrument[], underlying: string, direction: Direction, spotPaise: number, today: string): ContractPick {
   const type = direction === 'LONG' ? 'CE' : 'PE';
   const usable = all.filter(

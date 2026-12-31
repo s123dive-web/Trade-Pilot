@@ -49,6 +49,8 @@ export interface Results {
   averageLoss: number | null;
   /** The largest drop of the running total below its highest point so far, starting from 0. null when it never fell. */
   deepestFall: number | null;
+  /** What the winners made for each rupee the losers lost. null while nothing was lost. */
+  profitFactor: number | null;
   curve: { ts: number; net: number }[];
 }
 
@@ -68,6 +70,12 @@ export function splits(trades: SplitTrade[]): Splits {
     ...(trades.some((t) => t.set !== undefined && t.set !== 'default' && t.set !== 'other') ? { set: by((t) => t.set ?? 'other') } : {}),
     ...(trades.some((t) => t.test) ? { test: by((t) => t.test ?? NO_TEST) } : {}),
   };
+}
+
+/** D107. */
+export function profitFactor(nets: number[]): number | null {
+  const lost = -nets.reduce((n, v) => n + Math.min(0, v), 0);
+  return lost > 0 ? nets.reduce((n, v) => n + Math.max(0, v), 0) / lost : null;
 }
 
 export function summarise(trades: ClosedTrade[]): Results {
@@ -103,6 +111,7 @@ export function summarise(trades: ClosedTrade[]): Results {
     longestLosingRun: longest,
     averageWin: mean(list.filter((t) => t.net > 0).map((t) => t.net)),
     averageLoss: mean(list.filter((t) => t.net < 0).map((t) => t.net)),
+    profitFactor: profitFactor(list.map((t) => t.net)),
     deepestFall: fall < 0 ? fall : null,
     curve,
   };

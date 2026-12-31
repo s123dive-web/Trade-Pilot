@@ -15,7 +15,7 @@ export interface Line {
 export function setsOf(r: ModeResults): { id: string; name: string; title: string; className: string }[] {
   if (!r.sets && !r.named) return [];
   const base = [{ id: 'default', name: 'Default', title: 'Default values', className: 'default' }, { id: 'tuned', name: 'Tuned', title: 'Tuned values', className: 'tuned' }];
-  return [...base.filter((b) => r.sets || r.list.some((t) => t.set === b.id)), ...(r.named ?? []).map(({ name }) => ({ id: name, name, title: name, className: 'named' }))];
+  return [...base.filter((b) => r.sets || r.list.some((t) => t.set === b.id)), ...(r.named ?? []).map(({ name }) => ({ id: name, name, title: name, className: `named ${name.toLowerCase().split(' ').slice(0, 2).join('-')}` }))];
 }
 
 /** The running total after each closed trade of every trade together, and of each set on its own while there are two (D86).

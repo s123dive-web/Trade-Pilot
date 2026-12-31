@@ -1,0 +1,69 @@
+{
+  "_note": "Shown on Results only. Simulated on 29 Dec 2026 (D88, D107), with the 20 stocks and 3 indices watched that day.",
+  "default": {
+    "from": "2026-07-02",
+    "to": "2026-12-29",
+    "days": 123,
+    "capital_rupees": 1000000,
+    "of": [
+      {
+        "name": "All",
+        "trades": 2680,
+        "won": 1024,
+        "net_rupees": -752035,
+        "average_rupees": -281,
+        "profit_factor": 0.73
+      },
+      {
+        "name": "Stocks",
+        "trades": 2518,
+        "won": 962,
+        "net_rupees": -374193,
+        "average_rupees": -149,
+        "profit_factor": 0.68
+      },
+      {
+        "name": "Options",
+        "trades": 162,
+        "won": 62,
+        "net_rupees": -377842,
+        "average_rupees": -2332,
+        "profit_factor": 0.76
+      }
+    ],
+    "says": "It lost money in every one of the 6 months."
+  },
+  "tuned": {
+    "from": "2026-07-02",
+    "to": "2026-12-29",
+    "days": 123,
+    "capital_rupees": 1000000,
+    "of": [
+      {
+        "name": "All",
+        "trades": 1652,
+        "won": 636,
+        "net_rupees": -443530,
+        "average_rupees": -268,
+        "profit_factor": 0.74
+      },
+      {
+        "name": "Stocks",
+        "trades": 1585,
+        "won": 605,
+        "net_rupees": -387067,
+        "average_rupees": -244,
+        "profit_factor": 0.68
+      },
+      {
+        "name": "Options",
+        "trades": 67,
+        "won": 31,
+        "net_rupees": -56463,
+        "average_rupees": -843,
+        "profit_factor": 0.89
+      }
+    ],
+    "says": "It lost money in 5 of the 6 months. Its values were chosen on part of these prices, so this is not a fresh test."
+  }
+}

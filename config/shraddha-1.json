@@ -12,7 +12,18 @@
   "about": [
     "NIFTY and BANKNIFTY only. The first 15 minutes are skipped. The high and low of 9:30 to 9:45 are the range.",
     "The first 15-minute candle that closes above the range buys a call. The first that closes below it buys a put. One signal a day for each index, until 14:45.",
-    "It closes when the index moves 25 points against the trade or 50 points in its favour, or at 15:10. As a second line of defence the option's own stop-loss order stands ₹25 under its price.",
-    "Not proven. On past prices of 123 market days (2 Jul to 29 Dec 2026) NIFTY had 94 trades and 35 won, which cannot be told apart from luck. BANKNIFTY had prices for only 18 trades and lost money."
-  ]
+    "It closes when the index moves 25 points against the trade or 50 points in its favour, or at 15:10. As a second line of defence the option's own stop-loss order stands ₹25 under its price."
+  ],
+  "past": {
+    "from": "2026-07-02",
+    "to": "2026-12-29",
+    "days": 123,
+    "capital_rupees": 1000000,
+    "of": [
+      { "name": "All", "trades": 112, "won": 41, "net_rupees": 30485, "average_rupees": 272, "profit_factor": 1.03 },
+      { "name": "NIFTY", "trades": 94, "won": 35, "net_rupees": 73366, "average_rupees": 780, "profit_factor": 1.07 },
+      { "name": "BANKNIFTY", "trades": 18, "won": 6, "net_rupees": -42881, "average_rupees": -2382, "profit_factor": 0.4 }
+    ],
+    "says": "Too close to zero to tell from luck. BANKNIFTY had option prices for only 18 trades."
+  }
 }

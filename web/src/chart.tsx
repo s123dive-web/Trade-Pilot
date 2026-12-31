@@ -81,7 +81,7 @@ export function CandleChart({ data, small, inList = false }: { data: ChartData; 
     const l = data.levels;
     m.lines = l
       ? [
-          m.series.createPriceLine({ price: l.target / 100, color: TARGET, lineWidth: 1, lineStyle: LineStyle.Dashed, title: 'Target', axisLabelTextColor: '#0b0b0b' }),
+          ...(l.target === null ? [] : [m.series.createPriceLine({ price: l.target / 100, color: TARGET, lineWidth: 1, lineStyle: LineStyle.Dashed, title: 'Target', axisLabelTextColor: '#0b0b0b' })]),
           m.series.createPriceLine({ price: l.entry / 100, color: GOLD, lineWidth: 1, lineStyle: LineStyle.Solid, title: 'Entry', axisLabelTextColor: '#0b0b0b' }),
           m.series.createPriceLine({ price: l.stop / 100, color: STOP, lineWidth: 1, lineStyle: LineStyle.Dotted, title: 'Stop', axisLabelTextColor: '#0b0b0b' }),
         ]
@@ -94,7 +94,7 @@ export function CandleChart({ data, small, inList = false }: { data: ChartData; 
       autoscaleInfoProvider: (base: () => { priceRange: { minValue: number; maxValue: number } | null } | null) => {
         const info = base();
         if (!info?.priceRange || !l) return info;
-        const at = [l.entry, l.stop, l.target].map((v) => v / 100);
+        const at = [l.entry, l.stop, l.target ?? l.entry].map((v) => v / 100);
         return { ...info, priceRange: { minValue: Math.min(info.priceRange.minValue, ...at), maxValue: Math.max(info.priceRange.maxValue, ...at) } };
       },
     });
@@ -104,7 +104,7 @@ export function CandleChart({ data, small, inList = false }: { data: ChartData; 
 
   return (
     <>
-      <div className={small ? 'chart small' : 'chart'} ref={box} role="img" aria-label={`15-minute candles of ${data.symbol}${data.levels ? ' with entry, stop and target lines' : ''}`} />
+      <div className={small ? 'chart small' : 'chart'} ref={box} role="img" aria-label={`15-minute candles of ${data.symbol}${data.levels ? ` with entry${data.levels.target === null ? ' and stop' : ', stop and target'} lines` : ''}`} />
       {!inList && <ChartLegend averages={data.averages} />}
     </>
   );

@@ -9,6 +9,7 @@ import type { Mode } from '../../../core/types.ts';
 import type { ModeResults, Results, ResultsPage, Sure } from '../../../server/api-types.ts';
 import { api, useApi } from '../api.ts';
 import { Curve, Lines, setsOf } from '../curve.tsx';
+import { EachOnPast, factorText, FACTOR_SAYS } from '../past.tsx';
 import { Card, Empty, Failed, Loading, Money } from '../ui.tsx';
 import { LongRun, PastDays } from './history.tsx';
 
@@ -31,7 +32,7 @@ export function ResultsScreen({ version, mode }: { version: number; mode: Mode }
     <div className="results">
       <header>
         <h1>Results</h1>
-        <p className="caption">Past results, paper or real, say nothing about future ones. This strategy is unproven.</p>
+        <p className="caption">Past results, paper or real, say nothing about future ones. No strategy here is proven.</p>
       </header>
       {error && <Failed error={error} retry={reload} />}
       {loading && <Loading what="results" />}
@@ -48,6 +49,7 @@ export function ResultsScreen({ version, mode }: { version: number; mode: Mode }
           })}
         </div>
       )}
+      <EachOnPast />
       <PastDays />
       <LongRun />
     </div>
@@ -91,7 +93,9 @@ function Figures({ view, r }: { view: View; r: ModeResults & { sure?: Sure } }) 
             <div><dt>Before charges</dt><dd><Money paise={r.gross} signed /></dd></div>
             <div><dt>Charges paid</dt><dd><Money paise={-r.charges} signed /></dd></div>
             <div><dt>Per trade</dt><dd><Money paise={Math.round(r.net / r.trades)} signed /></dd></div>
+            <div><dt>Profit factor</dt><dd>{factorText(r.profitFactor)}</dd></div>
           </dl>
+          <small>{FACTOR_SAYS}</small>
           <Curve r={r} />
           {others.length > 0 && <small>{count(others.length, 'trade')} made with other values, <Money paise={others.reduce((n, t) => n + t.net, 0)} signed />, {others.length === 1 ? 'is' : 'are'} only in the line of all trades.</small>}
         </Card>
@@ -170,6 +174,8 @@ function Side({ one }: { one: Results }) {
       <Wins r={one} />
       <dl>
         <div><dt>Net result</dt><dd><Money paise={one.net} signed /></dd></div>
+        <div><dt>Per trade</dt><dd><Money paise={Math.round(one.net / one.trades)} signed /></dd></div>
+        <div><dt>Profit factor</dt><dd>{factorText(one.profitFactor)}</dd></div>
         <div><dt>Average win</dt><dd>{money(one.averageWin)}</dd></div>
         <div><dt>Average loss</dt><dd>{money(one.averageLoss)}</dd></div>
         <div><dt>Largest loss</dt><dd>{money(one.largestLoss)}</dd></div>

@@ -40,15 +40,24 @@ export const targetPct = (l: Limits, kind: TradeKind): number => (kind === 'OPTI
 
 /** The order side that opens a trade. Options are always bought to open (O2, N3). */
 export const entrySide = (kind: TradeKind, direction: Direction): Side => (kind === 'OPTION' || direction === 'LONG' ? 'BUY' : 'SELL');
+/** target null: the trade has none (D105). */
+export interface Levels {
+  stop: number;
+  target: number | null;
+}
 export const opposite = (side: Side): Side => (side === 'BUY' ? 'SELL' : 'BUY');
 
 /** False when a level is not a real price, or rounds to the entry price itself. Such a trade could not be protected. */
-export const usableLevels = (entryPaise: number, l: { stop: number; target: number }): boolean => l.stop > 0 && l.target > 0 && l.stop !== entryPaise && l.target !== entryPaise;
+export const usableLevels = (entryPaise: number, l: Levels): boolean => l.stop > 0 && l.stop !== entryPaise && (l.target === null || (l.target > 0 && l.target !== entryPaise));
 
 /** Levels a fixed amount away from the entry, for a strategy that counts in points (D103). */
-export function pointLevels(entryPaise: number, side: Side, away: { stop: number; target: number }, tickPaise: number): { stop: number; target: number } {
+export function pointLevels(entryPaise: number, side: Side, away: Levels, tickPaise: number): Levels {
   const sign = side === 'BUY' ? 1 : -1;
-  return { stop: roundToTick(entryPaise - sign * away.stop, tickPaise), target: roundToTick(entryPaise + sign * away.target, tickPaise) };
+  return { stop: roundToTick(entryPaise - sign * away.stop, tickPaise), target: away.target === null ? null : roundToTick(entryPaise + sign * away.target, tickPaise) };
+}
+/** The stop-loss stays at one price and the target is so many times as far, for a strategy that takes it from a candle (D106). */
+export function priceLevels(entryPaise: number, by: { stop: number; reward: number }, tickPaise: number): Levels {
+  return { stop: by.stop, target: roundToTick(entryPaise + by.reward * (entryPaise - by.stop), tickPaise) };
 }
 
 export function exitLevels(entryPaise: number, side: Side, stopLossPct: number, target: number, tickPaise: number): { stop: number; target: number } {

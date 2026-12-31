@@ -1,5 +1,5 @@
 import type { ChargesFile } from '../core/costs.ts';
-import type { RangeRules } from '../core/opening-range.ts';
+import type { NamedRules } from '../core/named.ts';
 import type { GateId, GateResult } from '../core/gates.ts';
 import type { DayStatus } from '../core/time.ts';
 import type { CircuitLimits, Direction, ExecutionConfig, GateConfig, Instrument, Limits, Mode, PaperTests, Quote, Side, SignalConfig } from '../core/types.ts';
@@ -33,13 +33,16 @@ export interface Position {
   entryPaise: number;
   exitPaise: number | null;
   stopPaise: number;
-  targetPaise: number;
+  /** null: it has none (D105). */
+  targetPaise: number | null;
   stopPct: number;
   targetPct: number;
   /** The entry rules this trade was made with (rulesOf). Missing on trades from before 28 Dec 2026 (D56). */
   rules?: string;
   /** D103: it ends when the index reaches one of these. stopPaise and targetPaise then stand this many paise from the entry. */
-  byIndex?: { index: Instrument; stop: number; target: number; away: { stop: number; target: number } };
+  byIndex?: { index: Instrument; stop: number; target: number | null; away: { stop: number; target: number | null } };
+  /** D106: the stop-loss stands at this price, whatever the entry was filled at, and the target is `reward` times as far. */
+  byPrice?: { stop: number; reward: number };
   /** The PAPER test it was opened under, for as long as it lives (O13). Missing: none. */
   test?: string;
   /** O15: the hourly profit check looks at it, for as long as it lives. Missing: it does not. */
@@ -151,6 +154,8 @@ export interface MarketData {
   /** Subscribes if needed and waits a short time for a first tick. */
   ensureQuote(instrument: Instrument): Promise<Quote | null>;
   options(): Instrument[];
+  /** D105: what has been traded today, by instrument ID. Left out or null: not known. */
+  volumes?(instruments: Instrument[]): Promise<ReadonlyMap<string, number> | null>;
   /** G11: a stock's circuit limits for today, or null when they are not known. */
   circuit(instrument: Instrument): Promise<CircuitLimits | null>;
 }
@@ -183,7 +188,7 @@ export interface RuleSet {
   signal: SignalConfig;
   limits: Limits;
   /** D103: a named strategy. It trades by these rules, not by `signal`. */
-  range?: RangeRules;
+  named?: NamedRules;
   /** The only set besides named ones: its texts are the same as without them. */
   quiet?: true;
 }
