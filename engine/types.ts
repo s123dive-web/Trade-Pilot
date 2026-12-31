@@ -40,7 +40,7 @@ export interface Position {
   /** The entry rules this trade was made with (rulesOf). Missing on trades from before 28 Dec 2026 (D56). */
   rules?: string;
   /** D103: it ends when the index reaches one of these. stopPaise and targetPaise then stand this many paise from the entry. */
-  byIndex?: { index: Instrument; stop: number; target: number | null; away: { stop: number; target: number | null } };
+  byIndex?: { index: Instrument; stop: number; target: number | null; trail?: number; away: { stop: number; target: number | null } };
   /** Made by a named strategy (O17), so the rules of another set never close it. */
   named?: true;
   /** The PAPER test it was opened under, for as long as it lives (O13). Missing: none. */

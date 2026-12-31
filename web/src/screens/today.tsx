@@ -337,7 +337,7 @@ function OpenTrades({ state }: { state: AppState }) {
               <div className="big">{waiting ? <span>No result yet</span> : <Money paise={p.net} signed />}</div>
               <small>{waiting ? `Order sent to ${p.side === 'BUY' ? 'buy' : 'sell'}` : p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} /></small>
               <Range p={p} />
-              {p.byIndex && <small>{p.byIndex.target === null ? <>Closes when {p.byIndex.name} touches its Jurik line, now {points(p.byIndex.stop)}, or when the line or MACD turns. The stop above is the second line of defence.</> : <>Closes when {p.byIndex.name} is at {points(p.byIndex.stop)} (stop-loss) or {points(p.byIndex.target)} (target). The prices in the bar are the second line of defence.</>}</small>}
+              {p.byIndex && <small>{p.byIndex.target === null && p.byIndex.moves ? <>Closes when {p.byIndex.name} is at {points(p.byIndex.stop)} (stop-loss, moves along with the price), or when the Jurik line or MACD turns. The stop above is the second line of defence.</> : p.byIndex.target === null ? <>Closes when {p.byIndex.name} touches its Jurik line, now {points(p.byIndex.stop)}, or when the line or MACD turns. The stop above is the second line of defence.</> : <>Closes when {p.byIndex.name} is at {points(p.byIndex.stop)} (stop-loss{p.byIndex.moves && ', moves along with the price'}) or {points(p.byIndex.target)} (target). The prices in the bar are the second line of defence.</>}</small>}
             </li>
           );
         })}

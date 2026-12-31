@@ -1056,7 +1056,7 @@ export class Runtime {
         const pnl = engine.openPnl(p);
         return {
           id: p.id, symbol: p.instrument.symbol, direction: p.direction, side: p.side, state: p.state, qty: p.filledQty || p.plannedQty,
-          entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise, last: this.lastPrice(p), ...pnl, set: set(p), ...(p.byIndex ? { byIndex: { name: p.underlying, stop: p.byIndex.stop, target: p.byIndex.target } } : {}), openedAt: p.openedAt,
+          entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise, last: this.lastPrice(p), ...pnl, set: set(p), ...(p.byIndex ? { byIndex: { name: p.underlying, stop: p.byIndex.stop, target: p.byIndex.target, ...(p.byIndex.trail === undefined ? {} : { moves: true as const }) } } : {}), openedAt: p.openedAt,
         };
       }),
       closed: closed

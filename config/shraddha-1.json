@@ -3,16 +3,19 @@
   "id": "shraddha-1",
   "name": "Shraddha 1",
   "told_on": "2026-12-31",
-  "indices": ["NIFTY", "BANKNIFTY"],
+  "indices": ["NIFTY"],
   "range_from": "09:30",
   "range_to": "09:45",
   "entry_to": "14:45",
-  "stop_points": 25,
+  "stop_points": 50,
   "target_points": 50,
+  "trail_points": 50,
+  "risk_pct": 1,
   "about": [
-    "NIFTY and BANKNIFTY only. The first 15 minutes are skipped. The high and low of 9:30 to 9:45 are the range.",
-    "The first 15-minute candle that closes above the range buys a call. The first that closes below it buys a put. One signal a day for each index, until 14:45.",
-    "It closes when the index moves 25 points against the trade or 50 points in its favour, or at 15:10. As a second line of defence the option's own stop-loss order stands ₹25 under its price."
+    "NIFTY only. The first 15 minutes are skipped. The high and low of 9:30 to 9:45 are the range.",
+    "The first 15-minute candle that closes above the range buys a call. The first that closes below it buys a put. One signal a day, until 14:45.",
+    "The stop-loss is 50 points and follows the price: when NIFTY moves in favour of the trade, the stop-loss moves along, always 50 points behind the best price, and never back. At most 1% of the capital is lost at that stop-loss.",
+    "The target is 50 points. What is reached first closes the trade, or 15:10 does. As a second line of defence the option's own stop-loss order stands ₹50 under its price."
   ],
   "past": {
     "from": "2026-01-01",
@@ -20,32 +23,31 @@
     "days": 244,
     "capital_rupees": 1000000,
     "of": [
-      { "name": "All", "trades": 207, "won": 61, "net_rupees": -517510, "average_rupees": -2500, "profit_factor": 0.7 },
-      { "name": "NIFTY", "trades": 189, "won": 55, "net_rupees": -499443, "average_rupees": -2643, "profit_factor": 0.71 },
-      { "name": "BANKNIFTY", "trades": 18, "won": 6, "net_rupees": -18066, "average_rupees": -1004, "profit_factor": 0.41 }
+      { "name": "All", "trades": 187, "won": 67, "net_rupees": -46474, "average_rupees": -249, "profit_factor": 0.86 },
+      { "name": "Buys (calls)", "trades": 96, "won": 34, "net_rupees": -30937, "average_rupees": -322, "profit_factor": 0.83 },
+      { "name": "Sells (puts)", "trades": 91, "won": 33, "net_rupees": -15537, "average_rupees": -171, "profit_factor": 0.89 }
     ],
-    "says": "It lost money. With 25 points against 50 more than 33% must win before any cost, and 29% did. 270 signals had no past option price and are not in it, 215 of them BANKNIFTY.",
-    "more": {"average_win": 20244, "average_loss": -12003, "largest_win": 73619, "largest_loss": -36580, "deepest_fall": -735351, "losing_run": 17, "charges": 65698, "at_target": 60, "at_stop": 144, "other_end": 3},
+    "says": "It lost money, about 5% of the capital over the year. NIFTY only, with the 50-point stop-loss that follows the price and 1% risk a trade. 55 signals had no past option price and are not in it.",
+    "more": {"average_win": 4148, "average_loss": -2703, "largest_win": 9561, "largest_loss": -6430, "deepest_fall": -122108, "losing_run": 9, "charges": 18613, "at_target": 66, "at_stop": 118, "other_end": 3},
     "months": [
-      { "month": "2026-01", "trades": 16, "won": 4, "net_rupees": -37124 },
-      { "month": "2026-02", "trades": 17, "won": 5, "net_rupees": -83429 },
-      { "month": "2026-03", "trades": 14, "won": 2, "net_rupees": -77133 },
-      { "month": "2026-04", "trades": 16, "won": 4, "net_rupees": -93106 },
-      { "month": "2026-05", "trades": 15, "won": 4, "net_rupees": -89594 },
-      { "month": "2026-06", "trades": 16, "won": 1, "net_rupees": -128165 },
-      { "month": "2026-07", "trades": 19, "won": 4, "net_rupees": -103479 },
-      { "month": "2026-08", "trades": 17, "won": 2, "net_rupees": -77725 },
-      { "month": "2026-09", "trades": 16, "won": 6, "net_rupees": 3509 },
-      { "month": "2026-10", "trades": 16, "won": 11, "net_rupees": 142431 },
-      { "month": "2026-11", "trades": 22, "won": 6, "net_rupees": -47328 },
-      { "month": "2026-12", "trades": 23, "won": 12, "net_rupees": 73633 }
+      { "month": "2026-01", "trades": 16, "won": 6, "net_rupees": 6114 },
+      { "month": "2026-02", "trades": 17, "won": 5, "net_rupees": -14447 },
+      { "month": "2026-03", "trades": 14, "won": 2, "net_rupees": -24166 },
+      { "month": "2026-04", "trades": 16, "won": 5, "net_rupees": -11311 },
+      { "month": "2026-05", "trades": 15, "won": 3, "net_rupees": -21097 },
+      { "month": "2026-06", "trades": 16, "won": 2, "net_rupees": -17790 },
+      { "month": "2026-07", "trades": 19, "won": 6, "net_rupees": -8571 },
+      { "month": "2026-08", "trades": 15, "won": 5, "net_rupees": -1191 },
+      { "month": "2026-09", "trades": 16, "won": 7, "net_rupees": 324 },
+      { "month": "2026-10", "trades": 16, "won": 12, "net_rupees": 32854 },
+      { "month": "2026-11", "trades": 18, "won": 6, "net_rupees": -8787 },
+      { "month": "2026-12", "trades": 9, "won": 8, "net_rupees": 21593 }
     ],
     "points": [
-      "Most profitable trade: 16 January, NIFTY 25750 call, 10:01 to 10:15, bought at ₹117.80 and sold at ₹167.45, +₹73,619.",
-      "The target is twice the stop-loss, but only 60 of 207 trades reached it and 144 hit the stop-loss.",
-      "62 trades were closed within 5 minutes, and 54 of those lost, about ₹4.7 lakh together. 25 points is a small distance for NIFTY after a break.",
-      "9 of the 12 months lost. October and December made money, so the last 3 months alone would look good.",
-      "The deepest fall was ₹7.4 lakh out of ₹10 lakh, with 17 losses in a row at one point."
+      "Most profitable trade: 16 January, NIFTY 25750 call, 10:01 to 10:15, bought at ₹117.80 and sold at ₹167.45, +₹9,561.",
+      "The new rules made the loss smaller: ₹4.97 lakh before, ₹46,474 now, both on NIFTY. Most of that is the smaller size, 2 or 3 lots a trade. The new stop-loss also helped: for each rupee lost it won 86 paise, before 71.",
+      "66 trades reached the target and 118 were closed by the stop-loss.",
+      "8 of the 12 months lost. January to June lost ₹82,697, July to December made ₹36,223. The last months alone would look good."
     ]
   }
 }

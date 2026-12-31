@@ -18,12 +18,16 @@ export interface JurikRules {
   entry_to: string;
   /** Among how many of the nearest in-the-money options the one with the highest volume is looked for. */
   strikes: number;
+  /** In points of the index. With them the stop-loss follows the best index price at this distance; without them it is the line itself (D113). */
+  trail_points?: number;
+  /** At most this much of the capital is lost at the stop-loss, also when the saved limit allows more (D114). */
+  risk_pct?: number;
 }
 const HOUR_MS = 4 * CANDLE_MS;
 /** With fewer the start of the line still shows in it. */
 const FEWEST_HOURS = 100;
 
-export const jurikText = (r: JurikRules): string => `${r.id} line=${r.length}/${r.phase} macd=${r.macd.join('/')} 1h entry=${r.entry_from}-${r.entry_to} strikes=${r.strikes}`;
+export const jurikText = (r: JurikRules): string => `${r.id} line=${r.length}/${r.phase} macd=${r.macd.join('/')} 1h entry=${r.entry_from}-${r.entry_to} strikes=${r.strikes}${r.trail_points === undefined ? '' : ` trail=${r.trail_points}`}`;
 
 /** 1-hour candles from 9:15 on. The last one of a day, from 15:15, has 15 minutes, as on the chart. */
 export function hourCandles(candles: Candle[]): Candle[] {

@@ -105,7 +105,7 @@ export interface OpenPosition {
   /** "default", "tuned", "other" or the name of a named strategy, only while there is something to tell apart (D78, D103). */
   set: string | null;
   /** D103: the index prices that end this trade. */
-  byIndex?: { name: string; stop: number; target: number | null };
+  byIndex?: { name: string; stop: number; target: number | null; moves?: true };
   /** null until the entry order is filled. */
   openedAt: number | null;
 }
