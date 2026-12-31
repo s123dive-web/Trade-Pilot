@@ -17,6 +17,8 @@ it('tells a refusal about the account from one about a stock, the price, the mar
 
 it('S7: a client ID in the words of Zerodha is masked in both places they come in, and nothing else is', async () => {
   expect(maskClientId('entity account-AB1234 across, NIFTY2710525200CE at 11068.00, MADEUP2, order 261222000000001')).toBe('entity account-****34 across, NIFTY2710525200CE at 11068.00, MADEUP2, order 261222000000001');
+  for (const id of ['ABC123', 'ABCD12', 'A12345']) expect(maskClientId(`Refused for ${id}.`)).toBe(`Refused for ****${id.slice(-2)}.`);
+  expect(maskClientId('SWIGGY, NIFTY50, MIS, 11068.00, 202612')).toBe('SWIGGY, NIFTY50, MIS, 11068.00, 202612');
   const s = await start();
   refuse(s, `${'Made-up words. '.repeat(20)}Blocked for MIS for entity account-AB1234`);
   await signal(s);
