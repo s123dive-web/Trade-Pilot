@@ -69,7 +69,7 @@ export interface MockOrder {
   product: string; validity: string; variety: string; quantity: number; filled_quantity: number; pending_quantity: number; cancelled_quantity: number; price: number; trigger_price: number;
   average_price: number; market_protection: number; tag: string | null; placed_by: string;
 }
-type Trouble = { status: number; error_type: string } | 'lost-before' | 'lost-after';
+type Trouble = { status: number; error_type: string; message?: string } | 'lost-before' | 'lost-after';
 const DONE = ['COMPLETE', 'CANCELLED', 'REJECTED'];
 
 export async function mockKite() {
@@ -197,7 +197,7 @@ export async function mockKite() {
     const f = Object.fromEntries(new URLSearchParams(body));
     const trouble = state.orderTrouble(req.method!, f);
     if (trouble === 'lost-before') return void res.destroy();
-    if (trouble && trouble !== 'lost-after') return no(res, trouble.status, trouble.error_type, 'Made-up order trouble');
+    if (trouble && trouble !== 'lost-after') return no(res, trouble.status, trouble.error_type, trouble.message ?? 'Made-up order trouble');
     let o = state.orders.find((x) => x.order_id === id);
     if (req.method === 'POST') {
       const bad = badOrder(f);

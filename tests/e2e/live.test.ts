@@ -99,6 +99,20 @@ test('D94: with a PAPER trade open, the card says how many it closes, and one ta
   expect(p.kite.orderCalls()).toEqual([]);
 });
 
+test('D95: a refusal because of the account shows a banner that says what to do', async ({ page }) => {
+  await p.close();
+  p = await liveServer();
+  p.kite.state.orderTrouble = (m) => (m === 'POST' ? { status: 400, error_type: 'InputException', message: 'Your account is marked dormant (made-up)' } : null);
+  url = await p.listen();
+  expect(await p.goLive()).toEqual({ ok: true });
+  await p.step();
+  await expect.poll(() => p.kite.subscribed.get(111)).toBe('full');
+  await p.candleCloses('13:45');
+  await logIn(page, url);
+  await expect(page.getByRole('alert').filter({ hasText: 'Zerodha refused an order because of your account' })).toContainText('LIVE sends no new orders today', { timeout: 10_000 });
+  await shot(page, 'live-account-refused');
+});
+
 test('D57: LIVE limits get stricter but not looser while LIVE is on, and the weekly loss limit shows on Today', async ({ page }) => {
   await p.close();
   const dir = mkdtempSync(join(tmpdir(), 'tp-backup-'));

@@ -8,6 +8,7 @@ import { formatRupees, toPaise } from '../core/money.ts';
 import { inPause, leavesVwap, markFor, pauseText } from '../core/paper-tests.ts';
 import { dueHour, inWords, isWeak, oldEnough, profitIsEnough, WAIT_MS, weakestFew, weakness } from '../core/profit-check.ts';
 import { exitedText, signalText, skippedText, takenText } from '../core/reasons.ts';
+import { accountRefused } from '../core/refusal.ts';
 import { scan, type ScanRow } from '../core/signals.ts';
 import { entrySide, exitLevels, opposite, sizePosition, stopPct, targetPct, usableLevels } from '../core/sizing.ts';
 import { CANDLE_MS, candleClose, istDate, istTime, isSquareOffTime, weekStart } from '../core/time.ts';
@@ -19,6 +20,8 @@ import { fillsOf, isLive, moveTo, pnlOf } from './position.ts';
 import { AGENTS, type Agent, type AgentState, type AgentStatus, type EngineConfig, type EngineStatus, type ExitReason, type JournalRow, type MarketData, type Mismatch, type NewJournalRow, type OrderRecord, type Position, type RuleSet, type Store, type Watch } from './types.ts';
 
 export const KILL_KEY = 'kill';
+/** The day on which the broker refused a trade because of the account itself (D95). */
+export const ACCOUNT_REFUSED_KEY = 'account-refused:LIVE';
 export interface KillState {
   on: boolean;
   why: string;
@@ -101,7 +104,7 @@ export class Engine {
     this.guard = new OrderGuard({ mode: d.mode, store: d.store, now: d.now, steady: d.steady ?? d.now, sleep: d.sleep, cfg: () => d.cfg().execution, trip });
     this.executor = new Executor({
       store: d.store, broker: d.broker, guard: this.guard, now: d.now, quote: (id) => d.market.quote(id), cfg: d.cfg,
-      isKilled: () => this.kill().on, trip, ...(d.mode === 'LIVE' ? { held: (p: Position) => this.held(p).catch(() => null) } : {}), onUpdate: (p, what, text) => this.onPosition(p, what, text),
+      isKilled: () => this.kill().on, trip, ...(d.mode === 'LIVE' ? { held: (p: Position) => this.held(p).catch(() => null), onRefused: (text: string) => this.refused(text) } : {}), onUpdate: (p, what, text) => this.onPosition(p, what, text),
     });
   }
 
@@ -253,6 +256,10 @@ export class Engine {
   /** O5: what does not match, once it has been seen several times in a row. */
   mismatches(): Mismatch[] {
     return this.check.count >= CONFIRM ? structuredClone(this.check.diffs) : [];
+  }
+  /** D95: LIVE opens nothing more today. */
+  accountRefused(): boolean {
+    return this.mode === 'LIVE' && this.d.store.getKv<string>(ACCOUNT_REFUSED_KEY) === istDate(this.d.now());
   }
   /** LIVE: no comparison with the broker has worked for 3 minutes, so no new trade starts. */
   notCompared(): boolean {
@@ -494,10 +501,17 @@ export class Engine {
     await this.executor.step(this.executor.requestExit(p, 'TIME'));
   }
 
+  /** Only opening orders stop. Closing never does. */
+  private refused(message: string): void {
+    if (!accountRefused(message) || this.accountRefused()) return;
+    this.d.store.setKv(ACCOUNT_REFUSED_KEY, istDate(this.d.now()));
+    this.system('EXECUTOR', 'blocked', 'Zerodha refused the order because of the account itself. LIVE sends no new orders today.', 'ACCOUNT');
+  }
   private entryBlock(): { code: string; why: string } | null {
     const gate = this.d.status().blocked?.();
     if (gate) return { code: 'LIVE', why: gate };
     if (this.mode !== 'LIVE') return null;
+    if (this.accountRefused()) return { code: 'ACCOUNT', why: 'Zerodha refused an order today because of the account itself, so LIVE sends no new orders today' };
     if (this.check.count > 0) return { code: 'MISMATCH', why: 'TradePilot and Zerodha do not agree on orders or positions' };
     const fresh = this.check.lastOk !== null && this.d.now() - this.check.lastOk < RECONCILE_STALE_MS;
     return fresh ? null : { code: 'MISMATCH', why: 'orders and positions have not been compared with Zerodha in the last 3 minutes' };

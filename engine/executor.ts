@@ -31,6 +31,8 @@ export interface ExecutorDeps {
   trip: (why: string) => void;
   /** LIVE: how much of this position the broker says we hold. null when it cannot say. */
   held?: (p: Position) => Promise<number | null>;
+  /** The broker said no to an order that would open a trade, in these words. */
+  onRefused?: (message: string) => void;
   /** Called when a position changes in a way the owner should see. */
   onUpdate: (p: Position, what: 'FILLED' | 'NOT_FILLED' | 'CLOSED' | 'EXITING' | 'NOTE', text?: string) => void;
 }
@@ -294,7 +296,10 @@ export class Executor {
       const { orderId } = await this.d.broker.placeOrder(req);
       this.d.store.saveOrder({ ...record, sendState: 'SENT', orderId });
     } catch (err) {
-      if (err instanceof OrderRejected) return fail(err.message, err.passing);
+      if (err instanceof OrderRejected) {
+        if (purpose === 'ENTRY') this.d.onRefused?.(err.message);
+        return fail(err.message, err.passing);
+      }
       // Timeout or unknown error: it stays INTENT, and sync() looks it up by tag. Never resend blindly.
       this.d.store.saveOrder({ ...record, unsureAt: this.d.now() });
       this.d.onUpdate(p, 'NOTE', 'No clear answer from the broker. Looking the order up by its tag.');
@@ -317,6 +322,7 @@ export class Executor {
           ...o, sendState: 'SENT', orderId: seen.id, status: seen.status, filled: seen.filled, avgPaise: seen.avgPaise,
           triggeredAt: o.triggeredAt ?? (o.type === 'SL' && seen.status === 'OPEN' ? this.d.now() : null),
         };
+        if (seen.status === 'REJECTED' && seen.message && o.purpose === 'ENTRY') this.d.onRefused?.(seen.message);
         if (seen.status === 'REJECTED' && seen.message) this.d.onUpdate(p, 'NOTE', `The broker rejected the ${WORDS[o.purpose]} order: ${seen.message}`);
       } else if (o.orderId === null && this.d.now() - (o.unsureAt ?? o.createdAt) >= LOOKUP_GRACE_MS) {
         next = { ...o, sendState: 'FAILED' };

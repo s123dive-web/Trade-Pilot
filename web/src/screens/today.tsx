@@ -431,7 +431,7 @@ function Quiet({ state }: { state: AppState }) {
       </Card>
     );
   }
-  if (state.conditions.some((c) => ['KILL_ON', 'DAY_LOSS', 'WEEK_LOSS', 'TOTAL_LOSS', 'NEEDS_LOGIN', 'DAY_UNKNOWN', 'MARKET_CLOSED', 'FEED_PROBLEM', 'DATA_STALE', 'LIVE_BLOCKED', 'NOT_COMPARED', 'MISMATCH'].includes(c.id))) return null;
+  if (state.conditions.some((c) => ['KILL_ON', 'DAY_LOSS', 'WEEK_LOSS', 'TOTAL_LOSS', 'NEEDS_LOGIN', 'DAY_UNKNOWN', 'MARKET_CLOSED', 'FEED_PROBLEM', 'DATA_STALE', 'LIVE_BLOCKED', 'NOT_COMPARED', 'MISMATCH', 'ACCOUNT_REFUSED'].includes(c.id))) return null;
   const names = state.watching.map((w) => w.name);
   const some = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ');
   const used = state.limits.trades >= state.limits.maxTrades;
