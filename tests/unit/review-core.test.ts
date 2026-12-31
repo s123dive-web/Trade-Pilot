@@ -4,7 +4,7 @@ import { waitingFor } from '../../core/signals.ts';
 import { summarise } from '../../core/results.ts';
 import { dayWords, shortTime, fromIst } from '../../core/time.ts';
 import { candlesToSignal, HandBroker, NIFTY, NIFTY_WATCH, paperRig, STOCK, STOCK_WATCH } from '../fixtures/harness.ts';
-import { closers, inTrade, WAIT } from '../fixtures/live-steps.ts';
+import { closers, inTrade, nextCheck, start, WAIT } from '../fixtures/live-steps.ts';
 import { strategy } from '../fixtures/load.ts';
 import { paperServer } from '../fixtures/paper.ts';
 import { testServer } from '../fixtures/server.ts';
@@ -136,6 +136,34 @@ describe('what the owner is told', () => {
       await s.step();
       expect(ids()).not.toContain('NOT_COMPARED');
     }, WAIT);
+  }, 60_000);
+  it('D96: back in PAPER nothing is compared with Zerodha, so no banner says the comparison is late', async () => {
+    const s = await start();
+    const ids = () => s.rt.state().conditions.map((c) => c.id);
+    expect(await s.rt.switchMode('PAPER')).toEqual({ ok: true });
+    const book = () => s.kite.writes().filter((r) => r.path === '/orders').length; // reads of the order book
+    const asked = book();
+    expect(asked).toBeGreaterThan(0);
+    for (let i = 0; i < 25; i += 1) {
+      s.advance(8_000);
+      await s.step();
+    }
+    expect(s.rt.state().mode).toBe('PAPER');
+    expect(book()).toBe(asked); // the comparison really is off
+    expect(ids()).not.toContain('NOT_COMPARED');
+    // LIVE again: the comparison runs again, and a failing one is still reported.
+    expect(await s.goLive()).toEqual({ ok: true });
+    await nextCheck(s);
+    await s.step();
+    await vi.waitFor(() => expect(book()).toBeGreaterThan(asked), WAIT);
+    expect(ids()).not.toContain('NOT_COMPARED');
+    s.kite.state.bookTrouble = { status: 502, error_type: 'NetworkException' };
+    await new Promise((r) => setTimeout(r, 1200));
+    for (let i = 0; i < 25; i += 1) {
+      s.advance(8_000);
+      await s.step();
+    }
+    expect(ids()).toContain('NOT_COMPARED');
   }, 60_000);
   it('Watching says what each instrument still waits for, and Today shows how much of the day is used', async () => {
     const p = await paperServer({ at: '13:44' });

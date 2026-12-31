@@ -827,13 +827,14 @@ export class Runtime {
         next: `${wrong.map((m) => `${m.what}: TradePilot ${m.app}, Zerodha ${m.broker}`).join('. ')}. No new trade starts until they match. Exits go on. Check your orders in the Kite app.`,
       });
     }
-    if (engine.notCompared()) {
+    const holding = engine.live().length > 0;
+    // D96: the comparison only runs while LIVE is the mode or a real position is open, so only then can it be late.
+    if ((this.mode === 'LIVE' || holding) && engine.notCompared()) {
       out.push({ id: 'NOT_COMPARED', tone: 'bad', title: 'Orders could not be compared with Zerodha for 3 minutes', next: 'No new trade starts until it works again. The app keeps trying. Check your orders in the Kite app.' });
     }
     if (this.mode === 'LIVE' && engine.accountRefused()) {
       out.push({ id: 'ACCOUNT_REFUSED', tone: 'bad', title: 'Zerodha refused an order because of your account', next: 'LIVE sends no new orders today. Open the Kite app and fix what Zerodha asks for. Its exact words are in Activity. PAPER can trade meanwhile: go back to it in Settings. If Zerodha fixes it today, switch LIVE on again there.', goTo: 'settings' });
     }
-    const holding = engine.live().length > 0;
     if (holding && !this.kite?.session.accessToken()) {
       out.push({ id: 'LIVE_OPEN', tone: 'bad', title: 'A real position may still be open', next: 'TradePilot cannot manage it without a Zerodha login. Log in now, or close it in the Kite app.', goTo: 'connect' });
     }
