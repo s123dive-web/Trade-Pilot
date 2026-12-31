@@ -247,7 +247,8 @@ export class Engine {
     const sets = this.sets().filter((s) => s !== null);
     if (p.byIndex) return set.range !== undefined && rulesOfSet(set) === p.rules;
     const own = sets.filter((s) => !s.range);
-    return (own.find((s) => rulesOfSet(s) === p.rules) ?? own.find((s) => s.name === 'default') ?? own[0]) === set;
+    // By name: the app builds the sets anew each time it is asked for them.
+    return (own.find((s) => rulesOfSet(s) === p.rules) ?? own.find((s) => s.name === 'default') ?? own[0])?.name === set.name;
   }
 
   setKill(on: boolean, why: string): Promise<void> {
