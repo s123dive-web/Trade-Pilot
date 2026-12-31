@@ -17,6 +17,7 @@ const HISTORY_GAP_MS = 350;
 const QUOTE_GAP_MS = 1_050;
 /** A signal waits for this answer, so not for long. */
 const QUOTE_TIMEOUT_MS = 5_000;
+const LOGIN_CHECK_TIMEOUT_MS = 5_000;
 
 export class KiteApi {
   readonly apiKey: string;
@@ -44,6 +45,16 @@ export class KiteApi {
   }
   async logout(accessToken: string): Promise<void> {
     await this.http.json(await this.http.send(`/session/token?${new URLSearchParams({ api_key: this.apiKey, access_token: accessToken })}`, { method: 'DELETE' }));
+  }
+  /** D97: 'REFUSED' only when Kite itself says the token is no good. 'UNKNOWN' when it could not be asked. */
+  async checkLogin(accessToken: string): Promise<'GOOD' | 'REFUSED' | 'UNKNOWN'> {
+    try {
+      await this.http.json(await this.http.send('/user/profile', { headers: this.http.auth(accessToken) }, LOGIN_CHECK_TIMEOUT_MS));
+      return 'GOOD';
+    } catch (err) {
+      if (!(err instanceof KiteError)) throw err;
+      return err.kind === 'TOKEN' ? 'REFUSED' : 'UNKNOWN';
+    }
   }
   /** The instruments list of one exchange, as CSV text. fetch unpacks the gzip. */
   async instruments(exchange: string, accessToken: string): Promise<string> {

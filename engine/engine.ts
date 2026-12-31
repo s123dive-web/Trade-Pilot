@@ -6,6 +6,7 @@ import { lossFloor, runGates, type GateInput } from '../core/gates.ts';
 import { rulesOf } from '../core/live-gate.ts';
 import { formatRupees, toPaise } from '../core/money.ts';
 import { inPause, leavesVwap, markFor, pauseText } from '../core/paper-tests.ts';
+import { jumpText, priceJump } from '../core/price-jump.ts';
 import { dueHour, inWords, isWeak, oldEnough, profitIsEnough, WAIT_MS, weakestFew, weakness } from '../core/profit-check.ts';
 import { exitedText, signalText, skippedText, takenText } from '../core/reasons.ts';
 import { accountRefused } from '../core/refusal.ts';
@@ -205,7 +206,7 @@ export class Engine {
       if (p.underlying === watch.underlying && p.direction !== row.signal && this.owns(set, p)) await this.advance(this.executor.requestExit(p, 'OPPOSITE_SIGNAL'));
     }
     await this.leaveVwap(watch, row);
-    await this.decide(watch, row.signal, row, set);
+    await this.decide(watch, row.signal, row, set, candles);
   }
 
   /** D78. One null outside PAPER and while a single set is in use. */
@@ -345,8 +346,8 @@ export class Engine {
 
   // ---- pipeline ----
 
-  private async decide(watch: Watch, direction: Direction, row: ScanRow, set: RuleSet | null): Promise<void> {
-    const { gates, execution, charges } = this.d.cfg();
+  private async decide(watch: Watch, direction: Direction, row: ScanRow, set: RuleSet | null, candles: Candle[]): Promise<void> {
+    const { gates, execution, charges, orderMax } = this.d.cfg();
     const { signal: s, limits } = set ?? this.d.cfg();
     const why = `${set ? `By the ${set.name} rules. ` : ''}${signalText(direction, row, watch.kind === 'STOCK')}`;
     const indicators = { emaFast: row.emaFast, emaSlow: row.emaSlow, rsi: row.rsi, adx: row.adx, vwap: watch.kind === 'STOCK' ? row.vwap : null, close: row.close };
@@ -359,6 +360,12 @@ export class Engine {
     }
     const block = this.entryBlock();
     if (block) return this.skip({ ...base, code: block.code, reason: skippedText(why, block.code === 'LIVE' ? 'the live gate' : 'the broker check', block.why) }, 'RISK', block.why);
+
+    const jump = watch.kind === 'STOCK' && this.mode !== 'REPLAY' ? priceJump(candles) : null;
+    if (jump) {
+      const text = jumpText(jump);
+      return this.skip({ ...base, code: 'JUMP', reason: skippedText(why, 'the price check', text) }, 'RISK', text);
+    }
 
     let instrument = watch.instrument;
     if (watch.kind === 'INDEX' && this.d.status().stocksOnly?.()) {
@@ -376,6 +383,11 @@ export class Engine {
     const capital = this.sizingCapital(toPaise(limits.capital_rupees));
     const kind: TradeKind = instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK';
     const side = entrySide(kind, direction);
+    const maxOrderQty = kind === 'OPTION' ? orderMax?.[watch.underlying] : undefined;
+    if (kind === 'OPTION' && orderMax && maxOrderQty === undefined) {
+      const text = `the most that ${watch.underlying} options allow in one order is not known`;
+      return this.skip({ ...base, symbol: instrument.symbol, code: 'ORDER_MAX', reason: skippedText(why, 'the Sizer', text) }, 'SIZER', text);
+    }
     // Asked first, because the broker can take seconds to answer and the price must be fresh after that.
     const marginAvailable = this.mode === 'LIVE' ? await this.d.broker.availableMargin().catch(() => null) : null;
     const circuit = kind === 'STOCK' && this.mode !== 'REPLAY' ? await this.d.market.circuit(instrument) : null;
@@ -386,7 +398,7 @@ export class Engine {
     const levels = price ? exitLevels(price, side, slPct, tgPct, instrument.tickPaise) : null;
     // D1: Risk Check previews the size with the Sizer's own function, because G7 needs it.
     const size = price
-      ? sizePosition({ capitalPaise: capital, riskPerTradePct: limits.risk_per_trade_pct, maxPositionPct: limits.max_position_pct, stopLossPct: slPct, entryPaise: price, lotSize: instrument.lotSize })
+      ? sizePosition({ capitalPaise: capital, riskPerTradePct: limits.risk_per_trade_pct, maxPositionPct: limits.max_position_pct, stopLossPct: slPct, entryPaise: price, lotSize: instrument.lotSize, ...(maxOrderQty === undefined ? {} : { maxOrderQty }) })
       : null;
     const qty = size?.qty ?? 0;
 
@@ -418,7 +430,7 @@ export class Engine {
     }
     this.say('RISK', 'ok', `${instrument.symbol}: all gates passed${circuit ? `. Circuit limits today: ${formatRupees(circuit.lower)} to ${formatRupees(circuit.upper)}` : ''}`);
     if (qty === 0) return this.skip({ ...detail, code: 'SIZE', reason: skippedText(why, 'the Sizer', 'size below one lot') }, 'SIZER', 'size below one lot');
-    this.say('SIZER', 'ok', `${instrument.symbol}: ${qty} (limited by ${size!.limitedBy === 'RISK' ? 'risk per trade' : 'position cap'}${capital < toPaise(limits.capital_rupees) ? `, on the ${formatRupees(capital)} left after losses` : ''})`);
+    this.say('SIZER', 'ok', `${instrument.symbol}: ${qty} (limited by ${{ RISK: 'risk per trade', CAP: 'position cap', ORDER: `the exchange's limit of ${maxOrderQty} in one order` }[size!.limitedBy]}${capital < toPaise(limits.capital_rupees) ? `, on the ${formatRupees(capital)} left after losses` : ''})`);
 
     const limit = limitThrough(side, quote!, execution.entry_limit_offset_pct, instrument.tickPaise)!;
     const mark = markFor(tests, kind);

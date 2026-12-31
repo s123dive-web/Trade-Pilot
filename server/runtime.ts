@@ -28,7 +28,7 @@ import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/repla
 import type { Agent, EngineConfig, JournalRow, Position, RuleSet, Watch } from '../engine/types.ts';
 import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, HistoryLongPage, HistoryPage, HistoryUsed, LiveInfo, ModeAnswer, ModeResults, ResultsPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
 import { Backup } from './backup.ts';
-import { loadCharges, loadHalfSpread, loadHolidays, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
+import { loadCharges, loadHalfSpread, loadHolidays, loadOrderLimits, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
 import type { Env } from './env.ts';
 import { History } from './history.ts';
@@ -58,6 +58,9 @@ const LOSS_TEXT: Record<LossId, Pick<Condition, 'title' | 'next' | 'goTo'>> = {
 const MODE_KEY = 'mode';
 const REPLAY_INDEX_KEY = 'replay-index';
 const IP_CHECK_KEY = 'ip-check';
+/** D102: how often the address is checked while real orders are possible, and how soon again after a wrong or missing answer. */
+const IP_EVERY_MS = 10 * MINUTE;
+const IP_AGAIN_MS = MINUTE;
 const PHRASE_KEY = 'live-phrase';
 const PAPER_SEEN_KEY = 'paper-results-seen';
 const FEED_SIZE = 40;
@@ -132,6 +135,7 @@ export class Runtime {
   /** Only goes up, also when the clock of the day is changed (D51). */
   private readonly steady: () => number;
   private readonly charges;
+  private readonly orderMax = loadOrderLimits();
   private readonly holidays: HolidayFile;
   private readonly sample: Candle[] = loadSampleCandles();
   private readonly listeners = new Set<() => void>();
@@ -167,6 +171,13 @@ export class Runtime {
   private readonly backup: Backup;
   private readonly history: History | null;
   private readonly ai: AiClient | null;
+  /** D97: a check of the login is on its way, and the owner has been told about this block. */
+  private checkingLogin = false;
+  private lineTold = false;
+  /** D102 */
+  private checkingIp = false;
+  private nextIp = 0;
+  private ipWrong = false;
   readonly explainer: Explainer;
 
   constructor(d: RuntimeDeps) {
@@ -308,6 +319,7 @@ export class Runtime {
       cfg: (): EngineConfig => ({
         signal: this.signalConfig(mode === 'LIVE' ? this.saved : this.settings), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges, profitCheck: this.saved.profitCheck.enabled,
         ...(mode === 'PAPER' ? { tests: this.saved.tests, execution: this.paperExecution, sets: this.sideBySide() } : {}),
+        orderMax: this.orderMax,
       }),
       onChange: this.changed, onJournal: (row: JournalRow) => this.onJournal(row), onError: (where: string, err: unknown) => {
         if ((err as { code?: string }).code === 'ERR_SQLITE_ERROR') this.faultAt = this.now();
@@ -400,7 +412,7 @@ export class Runtime {
         this.guard('candle check', () => this.recordCheck(w, candles));
         void this.engine.onCandles(w, candles);
       },
-      onRefused: () => this.sessionRefused(), onOrder: () => this.orderChanged(), onChange: this.changed, say: (text) => this.note(text),
+      onRefused: () => this.sessionRefused(), onLineRefused: () => void this.lineRefused(), onOrder: () => this.orderChanged(), onChange: this.changed, say: (text) => this.note(text),
     });
   }
   /** Display only: which names had no signal on the candle that just closed. The engine reports signals itself. */
@@ -428,6 +440,52 @@ export class Runtime {
     if (!this.kite?.session.accessToken()) return;
     this.kite.session.forget();
     this.note('Zerodha refused the session. Log in again on the Connect screen. If it happens again, check that the Kite app has live data.');
+  }
+  /**
+   * D97: a 403 on the price line can be a short block while the login is fine. So Kite is asked about the login itself,
+   * and only its own no ends it. The line keeps trying meanwhile.
+   */
+  private async lineRefused(): Promise<void> {
+    const token = this.kite?.session.accessToken();
+    if (!token || this.checkingLogin) return;
+    this.checkingLogin = true;
+    try {
+      const answer = await this.kite!.api.checkLogin(token);
+      if (this.kite!.session.accessToken() !== token) return; // logged out, or in again, meanwhile
+      if (answer === 'REFUSED') return this.sessionRefused();
+      if (this.lineTold) return;
+      this.lineTold = true;
+      this.note(`Zerodha refused the live price connection, but ${answer === 'GOOD' ? 'the login still works' : 'did not say that the login has ended'}. The app keeps the login and tries again by itself.`);
+    } catch (err) {
+      log('runtime', 'login check failed', err);
+    } finally {
+      this.checkingLogin = false;
+    }
+  }
+  /** D102: real orders are only taken from the registered address, and a home connection can get another one during the day. */
+  private watchAddress(): void {
+    const recorded = this.settings.server.static_ip;
+    const real = this.mode === 'LIVE' || (this.live?.engine.live().length ?? 0) > 0;
+    if (!real || recorded === '' || !isSessionOpen(this.now()) || this.today().kind !== 'TRADING' || this.checkingIp) return;
+    const last = this.db.getKv<{ ip: string; ts: number }>(IP_CHECK_KEY);
+    if (this.now() < Math.max(this.nextIp, last?.ip === recorded ? last.ts + IP_EVERY_MS : 0)) return;
+    this.checkingIp = true;
+    this.nextIp = this.now() + IP_AGAIN_MS;
+    void this.checkIp().then((r) => {
+      const wrong = r.ok && this.addressWrong();
+      if (r.ok && wrong !== this.ipWrong) {
+        this.ipWrong = wrong;
+        this.note(wrong ? 'The internet address of this computer is no longer the one registered at Zerodha. LIVE opens no new trades until it is right again.' : 'The internet address of this computer is the registered one again.');
+      }
+      this.changed();
+    }).catch((err: unknown) => log('runtime', 'address check failed', err)).finally(() => {
+      this.checkingIp = false;
+    });
+  }
+  private addressWrong(): boolean {
+    const recorded = this.settings.server.static_ip;
+    const last = this.db.getKv<{ ip: string }>(IP_CHECK_KEY);
+    return recorded !== '' && last !== null && last.ip !== recorded;
   }
   /** A hint that an order changed. The engine then reads the order book itself. */
   private orderChanged(): void {
@@ -458,10 +516,12 @@ export class Runtime {
     this.guard('session', () => this.endOfSession());
     // PAPER and LIVE cannot be left for REPLAY while a trade is open, so REPLAY never needs live prices.
     this.guard('live prices', () => (this.mode === 'REPLAY' ? this.feed?.stop() : this.feed?.second()));
+    if (this.feed?.connected) this.lineTold = false;
     this.guard('PAPER timer', () => void this.paper?.engine.onTimer());
     this.guard('LIVE timer', () => {
       if (this.live && (this.mode === 'LIVE' || this.live.engine.live().length > 0)) void this.live.engine.onTimer();
     });
+    this.guard('address', () => this.watchAddress());
     this.guard('backup', () => this.backup.second(this.now()));
     this.guard('records', () => this.records.second(this.now(), this.mode, () => this.openMarks()));
     this.guard('candle check', () => this.reportCheck());
@@ -837,6 +897,9 @@ export class Runtime {
     }
     if (holding && !this.kite?.session.accessToken()) {
       out.push({ id: 'LIVE_OPEN', tone: 'bad', title: 'A real position may still be open', next: 'TradePilot cannot manage it without a Zerodha login. Log in now, or close it in the Kite app.', goTo: 'connect' });
+    }
+    if (holding && this.addressWrong()) {
+      out.push({ id: 'ADDRESS_WRONG', tone: 'bad', title: 'Your internet address changed while a real trade is open', next: 'Zerodha can refuse orders from this address, also the one that closes the trade. Close it yourself in the Kite app. The address is checked again every minute.' });
     }
     const failed = this.mode === 'LIVE' ? this.liveChecks().find((c) => !c.pass && c.id !== 'L6') : undefined;
     if (failed) out.push({ id: 'LIVE_BLOCKED', tone: 'warn', title: 'LIVE cannot open new trades', next: `${failed.id} ${failed.name}: ${failed.detail}`, goTo: 'settings' });

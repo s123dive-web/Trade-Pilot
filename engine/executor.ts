@@ -18,6 +18,8 @@ const EXIT_RETRY_MS = 5_000;
 /** Wait after a 429 on a stop-loss order, so that a long spell of them does not use up the day's requests. */
 const STOP_RETRY_MS = 1_000;
 const MAX_STOP_FAILURES = 2;
+/** D101: a MARKET exit that is still open is sent again this many times after EXIT_RETRY_MS, and after that at the usual pace. */
+const QUICK_MARKET_EXITS = 3;
 const MARKET_EXITS: ExitReason[] = ['KILL', 'TIME', 'SWITCH'];
 
 export interface ExecutorDeps {
@@ -123,8 +125,10 @@ export class Executor {
           this.d.onUpdate(next, 'EXITING');
           return next;
         }
-        if (stop && stop.triggeredAt !== null && isOpenOrder(stop) && this.d.now() - stop.triggeredAt >= this.timeoutMs()) {
-          return this.requestExit(p, 'STOP');
+        if (stop && stop.triggeredAt !== null && isOpenOrder(stop)) {
+          const age = this.d.now() - stop.triggeredAt;
+          // The price jumped past the limit of the stop-loss order, so it protects nothing any more (D101).
+          if (age >= this.timeoutMs() || (age >= EXIT_RETRY_MS && this.leftBehind(p, stop))) return this.requestExit(p, 'STOP');
         }
         return this.protect(p, stop, fills.open, orders);
       }
@@ -137,7 +141,9 @@ export class Executor {
         if (exit && isOpenOrder(exit)) {
           const age = this.d.now() - exit.createdAt;
           // Nothing protects the position while an exit order waits, so do not leave it far from the price (D45).
-          const late = age >= this.timeoutMs() || (age >= EXIT_RETRY_MS && this.leftBehind(p, exit));
+          // An open MARKET order was stopped by its price protection. A new one starts from the price of now (D101).
+          const stuck = exit.type === 'MARKET' && orders.filter((o) => o.purpose === 'EXIT' && o.type === 'MARKET' && o.sendState !== 'FAILED').length <= QUICK_MARKET_EXITS;
+          const late = age >= this.timeoutMs() || (age >= EXIT_RETRY_MS && (stuck || this.leftBehind(p, exit)));
           return late || (market && exit.type !== 'MARKET') ? this.cancel(p, exit) : null;
         }
         const refused = exit && (exit.sendState === 'FAILED' || exit.status === 'REJECTED');
@@ -165,7 +171,7 @@ export class Executor {
     const q = this.d.quote(p.instrument.id);
     return q !== null && this.d.now() - q.ts < this.d.cfg().gates.max_tick_age_seconds * 1000;
   }
-  /** True when the best price has moved past the limit of this exit order, so it cannot fill where it is. */
+  /** True when the best price has moved past the limit of this order, so it cannot fill where it is. */
   private leftBehind(p: Position, exit: OrderRecord): boolean {
     const q = this.d.quote(p.instrument.id);
     const best = exit.side === 'SELL' ? q?.bid : q?.ask;

@@ -1,0 +1,9 @@
+{
+  "_note": "The most units the exchange takes in one order of index options (D99). A larger order is rejected. The exchanges change these several times a year: check them again when they announce a change.",
+  "_sources": {
+    "NIFTY, BANKNIFTY": "NSE quantity freeze file, https://nsearchives.nseindia.com/content/fo/qtyfreeze.csv, read 31 Dec 2026. The same as circular NSE/FAOP/77683, from 1 Dec 2026.",
+    "SENSEX": "Two brokers' pages (ICICI Direct and PhonePe Share.Market), read 31 Dec 2026. Not confirmed on a page of BSE."
+  },
+  "verified_on": "2026-12-31",
+  "most_in_one_order": { "NIFTY": 1800, "BANKNIFTY": 600, "SENSEX": 1000 }
+}

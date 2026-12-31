@@ -96,7 +96,7 @@ describe('a LIVE trade', () => {
   it('O7: if a gate item stops being true with a trade open, new entries stop and the exit still works', async () => {
     const s = await inTrade();
     s.rt.changeSetting('server', { static_ip: '198.51.100.9' });
-    expect(s.rt.state().conditions).toMatchObject([{ id: 'LIVE_BLOCKED', next: expect.stringContaining('L5') }]);
+    expect(s.rt.state().conditions).toMatchObject([{ id: 'ADDRESS_WRONG' }, { id: 'LIVE_BLOCKED', next: expect.stringContaining('L5') }]);
     s.setTime('15:10');
     await vi.waitFor(() => expect(s.rt.state().closed).toMatchObject([{ why: 'TIME' }]), WAIT);
   }, 30_000);

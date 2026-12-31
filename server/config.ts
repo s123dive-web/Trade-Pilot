@@ -48,6 +48,14 @@ export function checkHolidays(raw: unknown): HolidayFile {
 }
 export const loadHolidays = (): HolidayFile => checkHolidays(readJson('config/holidays.json'));
 
+/** D99: the most the exchange takes in one option order, by index. A value that is not usable is left out, and then that index is not traded. */
+export function checkOrderLimits(raw: unknown): Record<string, number> {
+  const f = raw as { verified_on?: unknown; most_in_one_order?: unknown } | null;
+  if (!isDate(f?.verified_on) || typeof f.most_in_one_order !== 'object' || f.most_in_one_order === null) return {};
+  return Object.fromEntries(Object.entries(f.most_in_one_order).filter(([, v]) => Number.isInteger(v) && v > 0));
+}
+export const loadOrderLimits = (): Record<string, number> => checkOrderLimits(readJson('config/order-limits.json'));
+
 export function loadSampleCandles(): Candle[] {
   return readFileSync(join(ROOT, 'sample-data/candles_15m_SAMPLE.csv'), 'utf8')
     .trim()

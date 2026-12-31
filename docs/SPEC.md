@@ -129,6 +129,7 @@ Tolerances: paise, counts, yes/no and `break_even_shown` exactly. `break_even_pc
 - `capital` here is the owner's capital setting, less what was lost since it was set, never more than the setting (D10). REPLAY always uses the setting.
 - If `qty` is 0, skip the trade with reason "size below one lot".
 - Exits: stop-loss at `stop_loss_pct` from entry, target at `target_pct` from entry, opposite signal on the same underlying, or time exit (O4-G8). Whichever comes first. A stock trade can also be closed early by the hourly profit check (O15).
+- In PAPER and LIVE an option order is never larger than the exchange takes in one order, `config/order-limits.json`. An index without a value there is skipped (D99).
 
 | Setting | PAPER default | LIVE |
 |---|---|---|
@@ -153,7 +154,8 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - G6 Liquidity: best bid and ask both present; spread ≤ 0.5% of last price for options, ≤ 0.1% for stocks; option last price ≥ ₹20.
 - G7 Worth it after costs: `target profit in rupees ≥ 3 × estimated round-trip charges` (O5).
 - G8 Time: entries only from signals inside the O2 window. At 15:10 IST exit every open position and cancel every pending order. No position is ever carried overnight.
-- G9 Data is fresh: last tick for the instrument is under 5 seconds old; otherwise skip.
+- G9 Data is fresh: last tick for the instrument is under 5 seconds old; otherwise skip. A tick that the exchange made more than 10 seconds before it arrived counts with its real age (D98).
+- A stock whose price jumped 10% or more overnight inside the candles in use gets no new trade in PAPER and LIVE (D100).
 - G10 (LIVE only) Available margin from the broker covers the order.
 - G11 (stock trades in PAPER and LIVE) The price is not close to the circuit limit that would trap the trade (O14).
 
@@ -167,7 +169,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - `ReplayBroker`: fills entries at the signal candle's close; treats bid = ask = close and the tick as fresh (so G6 and G9 pass); checks exits on each later candle's high and low, and if stop and target both lie inside one candle, the stop is taken; uses the fixture rates from `answer_key.json` for charges.
 - Entry: LIMIT order at best ask + 0.1% for buys, best bid − 0.1% for sells, validity DAY. If not fully filled in 30 seconds, cancel the remainder and continue with the filled quantity (if 0, log "not filled").
 - Stop-loss: immediately after any fill, place an SL (stop-loss limit) order at the broker for the filled quantity, so protection exists even if our server stops. Target, opposite-signal and time exits are placed by the app in this order: cancel the SL order, confirm the cancel, then place the exit. Two orders that could both close the same position must never be open together.
-- Any MARKET or SL-M order (used only for kill switch and the 15:10 exit) carries `market_protection: -1`.
+- Any MARKET or SL-M order (used only for kill switch and the 15:10 exit) carries `market_protection: -1`. A MARKET exit still open after 5 seconds is cancelled and sent again, three times, then every 30 seconds (D101).
 - Every order carries a unique `tag` (max 20 alphanumeric chars) stored before the request is sent. On timeout or error, look up the order book by tag before doing anything; never resend blindly.
 - Self-limits: at most 1 order request per second, at most 100 order requests per day (1,000 in PAPER, D78). Crossing either triggers the kill switch.
 - Kill switch: one button on every screen and one API. It cancels all pending orders, exits all positions, and blocks entries until the owner switches it off.
@@ -178,7 +180,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - L2 `config/charges.json` filled and `verified_on` within the last 90 days.
 - L3 All LIVE settings in O3 entered by the owner.
 - L4 PAPER made money after charges over at least 10 trading sessions and 30 closed trades, counting only trades made with the entry rules, stop-loss and target that LIVE would use now (D56) and none made under a PAPER test, stock trades only when made with the hourly profit check switched as it is now (O15), no PAPER test is on (O13), one set of strategy values is in use (D59, D78), and the owner has had the PAPER results on the screen (net P&L, win rate, largest loss, longest losing run). The three PAPER figures and having seen them are not needed while LIVE capital is ₹50,000 or less (D93). LIVE then trades stocks only, both when a signal is judged and when an order is sent. The other parts of L4 always hold.
-- L5 A static-IP self-check passed today: the server's outbound IP equals the IP the owner recorded in settings. Choose how the server learns its outbound IP in P4 and log the choice in `docs/DECISIONS.md`.
+- L5 A static-IP self-check passed today: the server's outbound IP equals the IP the owner recorded in settings. It runs again by itself while LIVE is on or a LIVE trade is open (D102). Choose how the server learns its outbound IP in P4 and log the choice in `docs/DECISIONS.md`.
 - L6 Today's Kite login is done.
 - L7 The owner typed the phrase `TRADE REAL MONEY` on the live switch screen today. LIVE drops back to PAPER at 06:00 IST every day.
 - An open PAPER trade stops the switch. The live card says how many are open, and its button closes them at the next price and then starts LIVE (D94). Nothing is closed unless L1 to L7 all hold first, and they are checked again after the close.

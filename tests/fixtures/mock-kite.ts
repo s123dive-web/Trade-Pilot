@@ -33,11 +33,12 @@ export const LISTS: Record<string, string[]> = {
 };
 
 /** One 184-byte "full" packet, or a 32-byte index packet when there is no bid and ask. */
-export function packet(t: { token: number; ltp: number; bid?: number; ask?: number }): Buffer {
+export function packet(t: { token: number; ltp: number; bid?: number; ask?: number; /** When the exchange made it. Left out: the packet does not say. */ madeAt?: number }): Buffer {
   const index = t.bid === undefined && t.ask === undefined;
   const b = Buffer.alloc(index ? 32 : 184);
   b.writeUInt32BE(t.token, 0);
   b.writeInt32BE(t.ltp, 4);
+  b.writeInt32BE(Math.floor((t.madeAt ?? 0) / 1000), index ? 28 : 60);
   if (!index) {
     b.writeInt32BE(500, 64);
     b.writeInt32BE(t.bid ?? 0, 68);
@@ -69,7 +70,8 @@ export interface MockOrder {
   product: string; validity: string; variety: string; quantity: number; filled_quantity: number; pending_quantity: number; cancelled_quantity: number; price: number; trigger_price: number;
   average_price: number; market_protection: number; tag: string | null; placed_by: string;
 }
-type Trouble = { status: number; error_type: string; message?: string } | 'lost-before' | 'lost-after';
+/** Without an error_type it is a page of the guard in front of Kite, not an answer of Kite. */
+type Trouble = { status: number; error_type?: string; message?: string } | 'lost-before' | 'lost-after';
 const DONE = ['COMPLETE', 'CANCELLED', 'REJECTED'];
 
 export async function mockKite() {
@@ -95,6 +97,12 @@ export async function mockKite() {
     /** Where Zerodha sends the browser after login. */
     redirect: '',
     acceptSockets: true,
+    /** Refuse the price line with a 403, as a block does, while the login is fine. */
+    blockSockets: false,
+    /** What the login check answers instead of a profile. */
+    profile: null as null | { status: number; body: string },
+    /** What the address check answers. */
+    ip: '203.0.113.7',
     /** How far Kite's clock is from the app's. */
     clockAhead: 0,
     /** What a quote says about a stock, in rupees. Made-up and far from every price, so G11 passes unless a test sets others. */
@@ -197,7 +205,8 @@ export async function mockKite() {
     const f = Object.fromEntries(new URLSearchParams(body));
     const trouble = state.orderTrouble(req.method!, f);
     if (trouble === 'lost-before') return void res.destroy();
-    if (trouble && trouble !== 'lost-after') return no(res, trouble.status, trouble.error_type, trouble.message ?? 'Made-up order trouble');
+    if (trouble && trouble !== 'lost-after' && !trouble.error_type) return void res.writeHead(trouble.status, { 'Content-Type': 'text/html' }).end('<html>Attention Required!</html>');
+    if (trouble && trouble !== 'lost-after') return no(res, trouble.status, trouble.error_type!, trouble.message ?? 'Made-up order trouble');
     let o = state.orders.find((x) => x.order_id === id);
     if (req.method === 'POST') {
       const bad = badOrder(f);
@@ -227,7 +236,7 @@ export async function mockKite() {
         for (const [k, v] of Object.entries({ action: 'login', type: 'login', status: 'success', request_token: newRequestToken() })) to.searchParams.set(k, v);
         return res.writeHead(302, { Location: to.href }).end();
       }
-      if (url.pathname === '/myip') return res.end('203.0.113.7\n');
+      if (url.pathname === '/myip') return res.end(`${state.ip}\n`);
       if (req.headers['x-kite-version'] !== '3') return no(res, 400, 'InputException', 'Missing version header');
       if (url.pathname === '/session/token' && req.method === 'POST') {
         let body = '';
@@ -244,12 +253,14 @@ export async function mockKite() {
         accessTokens.delete(url.searchParams.get('access_token') ?? '');
         return send(res, 200, { status: 'success', data: true });
       }
+      if (url.pathname === '/user/profile' && state.profile) return res.writeHead(state.profile.status, { 'Content-Type': 'text/html' }).end(state.profile.body);
       if (!authorised(req)) return no(res, 403, 'TokenException', 'Incorrect api_key or access_token');
       const order = /^\/orders\/regular(?:\/(\d+))?$/.exec(url.pathname);
       if (order && req.method !== 'GET') return onOrderRequest(req, res, order[1]);
       if (url.pathname === '/orders' && state.bookTrouble) return no(res, state.bookTrouble.status, state.bookTrouble.error_type, 'Made-up trouble');
       if (url.pathname === '/orders') return send(res, 200, { status: 'success', data: state.orders });
       if (url.pathname === '/portfolio/positions') return send(res, 200, { status: 'success', data: { net: positions(), day: [] } });
+      if (url.pathname === '/user/profile') return send(res, 200, { status: 'success', data: { user_id: userId } });
       if (url.pathname === '/user/margins') return send(res, 200, { status: 'success', data: { equity: { enabled: true, net: state.margin }, commodity: { enabled: false, net: 0 } } });
       const history = /^\/instruments\/historical\/(\d+)\/(15minute|minute)$/.exec(url.pathname);
       if (history) {
@@ -289,7 +300,7 @@ export async function mockKite() {
   server.on('upgrade', (req, socket, head) => {
     const q = new URL(req.url!, 'http://mock').searchParams;
     if (!state.acceptSockets) return socket.destroy();
-    if (q.get('api_key') !== apiKey || !accessTokens.has(q.get('access_token') ?? '')) return socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
+    if (state.blockSockets || q.get('api_key') !== apiKey || !accessTokens.has(q.get('access_token') ?? '')) return socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
     wss.handleUpgrade(req, socket, head, (ws) => {
       sockets.add(ws);
       const beat = setInterval(() => !state.mute && ws.send(Buffer.alloc(1)), 1000);
