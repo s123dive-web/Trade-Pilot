@@ -28,7 +28,7 @@ export function replayRig(o: { sets?: RuleSet[]; candles?: Candle[]; db?: Db; in
   const errors: string[] = [];
   const engine = new Engine({
     mode: 'REPLAY', store: db, broker, simTick: (id, q) => broker.onTick(id, q), market, now: clock.now, sleep: async () => undefined,
-    cfg: () => ({ ...engineCfg(o.limits), ...(o.tests ? { tests: o.tests } : {}), ...(o.sets ? { sets: o.sets } : {}) }), status: () => ({ sessionValid: false, dayStatus: { kind: 'TRADING' } }),
+    cfg: () => ({ ...engineCfg(o.limits), ...(o.tests ? { tests: o.tests } : {}), ...(o.sets ? { sets: structuredClone(o.sets) } : {}) }), status: () => ({ sessionValid: false, dayStatus: { kind: 'TRADING' } }),
     onError: (w, e) => errors.push(`${w}: ${(e as Error).message}`),
   });
   const driver = new ReplayDriver({ candles, engine, clock, market, squareOff: strategy.signal.square_off, index: o.index ?? 0 });
@@ -143,7 +143,7 @@ export function paperRig(o: { broker?: Broker; db?: Db; at?: string; limits?: Pa
   const tests: PaperTests = { ...strategy.paper_tests, ...o.tests };
   const engine = new Engine({
     mode: 'PAPER', store: db, broker, ...(sim ? { simTick: (id: string, q: Quote) => sim.onTick(id, q) } : {}), market, now,
-    sleep: async (ms) => { t += ms; }, cfg: () => ({ ...engineCfg(o.limits), tests, ...(o.sets ? { sets: o.sets } : {}), ...(o.orderMax ? { orderMax: o.orderMax } : {}), profitCheck: o.profitCheck ?? false }),
+    sleep: async (ms) => { t += ms; }, cfg: () => ({ ...engineCfg(o.limits), tests, ...(o.sets ? { sets: structuredClone(o.sets) } : {}), ...(o.orderMax ? { orderMax: o.orderMax } : {}), profitCheck: o.profitCheck ?? false }),
     status: o.status ?? (() => ({ sessionValid: true, dayStatus: { kind: 'TRADING' } })), onError: (w, e) => errors.push(`${w}: ${(e as Error).message}`),
   });
   return {
