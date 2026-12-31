@@ -18,7 +18,7 @@ const EXIT_RETRY_MS = 5_000;
 /** Wait after a 429 on a stop-loss order, so that a long spell of them does not use up the day's requests. */
 const STOP_RETRY_MS = 1_000;
 const MAX_STOP_FAILURES = 2;
-const MARKET_EXITS: ExitReason[] = ['KILL', 'TIME'];
+const MARKET_EXITS: ExitReason[] = ['KILL', 'TIME', 'SWITCH'];
 
 export interface ExecutorDeps {
   store: Store;

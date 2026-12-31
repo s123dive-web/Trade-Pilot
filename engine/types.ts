@@ -15,7 +15,7 @@ export interface AgentStatus {
 
 /** UNRESOLVED: LIVE only. The broker closed it on an earlier day and the price is not known here, so it has no result. */
 export type PositionState = 'ENTRY_PENDING' | 'OPEN' | 'EXITING' | 'CLOSED' | 'NOT_FILLED' | 'UNRESOLVED';
-export type ExitReason = 'STOP' | 'TARGET' | 'OPPOSITE_SIGNAL' | 'VWAP' | 'PROFIT_CHECK' | 'TIME' | 'DAILY_LOSS' | 'LOSS_LIMIT' | 'KILL' | 'NO_STOP_ORDER' | 'OUTSIDE';
+export type ExitReason = 'STOP' | 'TARGET' | 'OPPOSITE_SIGNAL' | 'VWAP' | 'PROFIT_CHECK' | 'TIME' | 'DAILY_LOSS' | 'LOSS_LIMIT' | 'KILL' | 'NO_STOP_ORDER' | 'OUTSIDE' | 'SWITCH';
 
 export interface Position {
   id: string;
@@ -182,8 +182,10 @@ export interface RuleSet {
 export interface EngineStatus {
   sessionValid: boolean;
   dayStatus: DayStatus;
-  /** LIVE: why no new trade may start, or null. */
+  /** Why no new trade may start, or null: the live gate in LIVE, and in PAPER only while the app moves to LIVE. */
   blocked?: () => string | null;
+  /** LIVE: true while index options may not be traded (D93). */
+  stocksOnly?: () => boolean;
 }
 
 export type { GateId, GateResult };

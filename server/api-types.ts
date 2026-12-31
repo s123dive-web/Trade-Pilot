@@ -276,6 +276,8 @@ export interface LiveInfo {
   /** Everything but the phrase is done. */
   ready: boolean;
   phrase: string;
+  /** Open PAPER trades, which have to close before LIVE starts (D94). */
+  paperOpen: number;
 }
 export interface ModeAnswer {
   ok: boolean;

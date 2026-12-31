@@ -114,7 +114,7 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
   });
 
   app.post('/api/mode', async (req, reply) => {
-    const r = await rt.switchMode(String(field(req.body, 'mode')), field(req.body, 'phrase'));
+    const r = await rt.switchMode(String(field(req.body, 'mode')), field(req.body, 'phrase'), field(req.body, 'closePaper') === true);
     return reply.code(r.ok ? 200 : 409).send(r);
   });
   const answer = (reply: FastifyReply, r: ModeAnswer) => reply.code(r.ok ? 200 : 409).send(r);

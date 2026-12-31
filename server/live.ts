@@ -7,6 +7,8 @@ import type { Position } from '../engine/types.ts';
 export interface LiveDoorDeps extends Omit<KiteBrokerDeps, 'allow'> {
   /** The seven checks of O7, worked out again on every call. */
   checks: () => LiveCheck[];
+  /** D93: true while LIVE runs without the PAPER result. */
+  stocksOnly: () => boolean;
   /** Open LIVE positions, from the database. */
   open: () => Position[];
 }
@@ -26,6 +28,7 @@ export function openLiveBroker(d: LiveDoorDeps): KiteBroker {
     const failed = d.checks().find((c) => !c.pass);
     if (failed) throw new OrderRejected(`live gate ${failed.id}: ${failed.name}`);
     if (req.type !== 'LIMIT') throw new OrderRejected('a trade may only be opened with a LIMIT order');
+    if (req.instrument.kind !== 'STOCK' && d.stocksOnly()) throw new OrderRejected('LIVE trades stocks only until PAPER has made money with these rules');
     if (req.instrument.kind === 'INDEX' || (req.instrument.kind === 'OPTION' && req.side !== 'BUY')) throw new OrderRejected('options are only ever bought to open');
   };
   return new KiteBroker({ ...d, allow });

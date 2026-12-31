@@ -74,6 +74,31 @@ test('O7: seven checks, then the phrase, then a LIVE trade, a mismatch banner, a
   await expect(page.locator('.badge')).toHaveText('PAPER');
 });
 
+test('D94: with a PAPER trade open, the card says how many it closes, and one tap closes it and starts LIVE', async ({ page }) => {
+  await p.close();
+  p = await liveServer({ history: [1, 0] });
+  p.rt.changeSetting('live', { ...LIVE_LIMITS, capital_rupees: 50_000 });
+  url = await p.listen();
+  await p.rt.switchMode('PAPER');
+  await p.step();
+  await expect.poll(() => p.kite.subscribed.get(111)).toBe('full');
+  await p.candleCloses('13:45');
+  await expect.poll(() => p.rt.state().open.map((x) => x.state)).toEqual(['OPEN']);
+  await logIn(page, url);
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  const card = page.locator('#live-switch');
+  await expect(card.getByText('1 PAPER trade is open.')).toBeVisible();
+  await expect(card.getByText('PAPER has not shown that these rules make money')).toBeVisible();
+  await card.getByLabel('Type TRADE REAL MONEY').fill('TRADE REAL MONEY');
+  const go = card.getByRole('button', { name: 'Close 1 PAPER trade and switch to LIVE' });
+  await go.scrollIntoViewIfNeeded();
+  await shot(page, 'live-closes-paper');
+  await go.click();
+  await expect(page.locator('.badge')).toHaveText('LIVE', { timeout: 20_000 });
+  expect(p.db.positions('PAPER').find((x) => x.exitReason === 'SWITCH')).toMatchObject({ state: 'CLOSED' });
+  expect(p.kite.orderCalls()).toEqual([]);
+});
+
 test('D57: LIVE limits get stricter but not looser while LIVE is on, and the weekly loss limit shows on Today', async ({ page }) => {
   await p.close();
   const dir = mkdtempSync(join(tmpdir(), 'tp-backup-'));

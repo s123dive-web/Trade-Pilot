@@ -230,6 +230,12 @@ export class Engine {
     });
   }
 
+  /** PAPER only (D94): closes every trade at the next price, because the app moves to LIVE. */
+  closeForSwitch(): Promise<void> {
+    if (this.mode !== 'PAPER') return Promise.resolve();
+    return this.run('close for LIVE', () => this.flatten('SWITCH'));
+  }
+
   /** Resolves when everything queued so far is done. */
   async idle(): Promise<void> {
     let seen;
@@ -348,6 +354,10 @@ export class Engine {
     if (block) return this.skip({ ...base, code: block.code, reason: skippedText(why, block.code === 'LIVE' ? 'the live gate' : 'the broker check', block.why) }, 'RISK', block.why);
 
     let instrument = watch.instrument;
+    if (watch.kind === 'INDEX' && this.d.status().stocksOnly?.()) {
+      const text = 'LIVE trades stocks only until PAPER has made money with these rules';
+      return this.skip({ ...base, code: 'LIVE', reason: skippedText(why, 'the live gate', text) }, 'RISK', text);
+    }
     if (watch.kind === 'INDEX') {
       // An old index price could pick the wrong strike, so it must be as fresh as G9 asks.
       const q = await this.d.market.ensureQuote(watch.instrument);

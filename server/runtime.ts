@@ -5,7 +5,7 @@ import { DAILY_CEILING, Explainer, summaryKey, type DaySummary } from '../ai/exp
 import { computeCharges, grossPnl, missingCharges, type ExecutedOrder } from '../core/costs.ts';
 import { toPaise } from '../core/money.ts';
 import { peakUse } from '../core/money-in-use.ts';
-import { LIVE_PHRASE, liveChecks, MIN_PAPER_SESSIONS, MIN_PAPER_TRADES, phraseHolds, rulesOf, type LiveCheck, type PaperRecord } from '../core/live-gate.ts';
+import { LIVE_PHRASE, liveChecks, MIN_PAPER_SESSIONS, MIN_PAPER_TRADES, paperProven, phraseHolds, rulesOf, type LiveCheck, type PaperRecord } from '../core/live-gate.ts';
 import { lossFloor } from '../core/gates.ts';
 import { dayText } from '../core/reasons.ts';
 import { ema } from '../core/indicators.ts';
@@ -120,6 +120,9 @@ export interface RuntimeDeps {
   historyPath?: string;
 }
 
+/** How long the switch to LIVE waits for the PAPER trades to close (D94). */
+const CLOSE_WAIT_MS = 15_000;
+
 export class Runtime {
   readonly env: Env;
   readonly db: Db;
@@ -148,6 +151,8 @@ export class Runtime {
   /** Live prices, shared by PAPER and LIVE. */
   private readonly feed: PriceFeed | null;
   private readonly kite: { http: KiteHttp; api: KiteApi; session: KiteSession } | null;
+  /** The app is closing the PAPER trades to go LIVE (D94). No PAPER trade may start meanwhile. */
+  private moving = false;
   /** The last line per watched name. State goes out up to 4 times a second, and candles change every 15 minutes. */
   /** The 15-minute check now being reported in Activity. */
   private check: { closed: number; names: Set<string>; quiet: string[]; short: string[] } | null = null;
@@ -358,17 +363,18 @@ export class Runtime {
   }
   private buildPaper(): Engine {
     const broker = new PaperBroker(this.db, this.now);
-    return new Engine({ ...this.priced('PAPER', () => this.settings.paper), broker, simTick: (id, q) => broker.onTick(id, q), status: () => this.sessionStatus() });
+    return new Engine({ ...this.priced('PAPER', () => this.settings.paper), broker, simTick: (id, q) => broker.onTick(id, q), status: () => ({ ...this.sessionStatus(), blocked: () => (this.moving ? 'TradePilot is moving to LIVE' : null) }) });
   }
   private buildLive({ http, session }: NonNullable<Runtime['kite']>): LiveRig {
     const broker = openLiveBroker({
-      http, accessToken: () => session.accessToken(), onRefused: () => this.sessionRefused(), checks: () => this.liveChecks(), open: () => this.db.livePositions('LIVE'),
+      http, accessToken: () => session.accessToken(), onRefused: () => this.sessionRefused(), checks: () => this.liveChecks(), stocksOnly: () => !paperProven(this.paperRecord()), open: () => this.db.livePositions('LIVE'),
     });
     const engine = new Engine({
       // L3 keeps LIVE shut while a limit is empty, and changeSetting() keeps them filled while it is on.
       ...this.priced('LIVE', () => this.settings.live as Limits), broker,
       status: () => ({
         ...this.sessionStatus(),
+        stocksOnly: () => !paperProven(this.paperRecord()),
         blocked: () => {
           const failed = this.liveChecks().find((c) => !c.pass);
           return this.mode !== 'LIVE' ? 'the mode is not LIVE' : failed ? `${failed.id} ${failed.name}: ${failed.detail}` : null;
@@ -576,7 +582,7 @@ export class Runtime {
   }
   liveInfo(): LiveInfo {
     const checks = this.liveChecks();
-    return { on: this.mode === 'LIVE', checks, ready: this.live !== null && checks.every((c) => c.pass || c.id === 'L7'), phrase: LIVE_PHRASE };
+    return { on: this.mode === 'LIVE', checks, ready: this.live !== null && checks.every((c) => c.pass || c.id === 'L7'), phrase: LIVE_PHRASE, paperOpen: this.db.livePositions('PAPER').length };
   }
   /** L4: the owner looked at the PAPER results. It counts only once there is enough to look at. */
   paperResultsSeen(): void {
@@ -584,10 +590,13 @@ export class Runtime {
     if (trades >= MIN_PAPER_TRADES && sessions >= MIN_PAPER_SESSIONS) this.db.setKv(PAPER_SEEN_KEY, this.liveRules());
   }
 
-  async switchMode(mode: string, phrase?: unknown): Promise<ModeAnswer> {
+  /** closePaper: the owner asked to close the open PAPER trades and go LIVE in one step (D94). */
+  async switchMode(mode: string, phrase?: unknown, closePaper = false): Promise<ModeAnswer> {
+    if (this.moving) return { ok: false, why: 'TradePilot is already closing the PAPER trades to go LIVE. Wait a few seconds.' };
     // A PAPER entry may be on its way. Without this wait it could open after the prices were switched off.
     await this.paper?.engine.idle();
     const open = this.openMode();
+    if (mode === 'LIVE' && open === 'PAPER' && closePaper) return this.closePaperThenLive(phrase);
     if (open && open !== mode && mode !== this.mode) return { ok: false, why: `A ${open} position is open. Wait until it closes, or press the kill switch, then switch.` };
     if (mode === 'REPLAY') {
       this.setMode('REPLAY');
@@ -605,12 +614,38 @@ export class Runtime {
     if (mode === 'LIVE') return this.switchToLive(phrase);
     return { ok: false, why: 'There is no such mode.' };
   }
-  private async switchToLive(phrase: unknown): Promise<ModeAnswer> {
-    if (this.mode === 'LIVE') return { ok: true };
+  /** Nothing is closed unless LIVE could start right now. The checks run again once the trades have closed. */
+  private async closePaperThenLive(phrase: unknown): Promise<ModeAnswer> {
+    const refused = this.liveRefused(phrase);
+    if (refused) return refused;
+    const left = () => this.db.livePositions('PAPER').length;
+    this.moving = true;
+    try {
+      this.note(`The owner asked for LIVE. Closing ${left()} PAPER trade${left() === 1 ? '' : 's'} at the current price first.`);
+      await this.paper!.engine.closeForSwitch();
+      for (const end = performance.now() + CLOSE_WAIT_MS; left() > 0 && performance.now() < end; ) {
+        await new Promise((r) => setTimeout(r, 100));
+        await this.paper!.engine.idle();
+      }
+      if (left() > 0) return { ok: false, why: `${left()} PAPER trade${left() === 1 ? ' is' : 's are'} still waiting for a price to close at. LIVE has not started. Try again in a minute.` };
+      const r = await this.switchToLive(phrase);
+      return r.ok ? r : { ok: false, why: `The PAPER trades are closed, but LIVE did not start. ${r.why}` };
+    } finally {
+      this.moving = false;
+    }
+  }
+  /** Why LIVE cannot start now, or null. */
+  private liveRefused(phrase: unknown): ModeAnswer | null {
     const missing = this.liveChecks().find((c) => !c.pass && c.id !== 'L7');
     if (missing) return { ok: false, why: `${missing.id} ${missing.name}: ${missing.detail}` };
     if (!this.live) return { ok: false, why: 'LIVE could not start on the server. Restart it and try again.' };
     if (phrase !== LIVE_PHRASE) return { ok: false, why: `Type ${LIVE_PHRASE} exactly, in capitals.` };
+    return null;
+  }
+  private async switchToLive(phrase: unknown): Promise<ModeAnswer> {
+    if (this.mode === 'LIVE') return { ok: true };
+    const refused = this.liveRefused(phrase);
+    if (refused) return refused;
     await this.stopReplay();
     this.db.setKv(PHRASE_KEY, this.now());
     this.setMode('LIVE');

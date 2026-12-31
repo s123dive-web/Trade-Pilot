@@ -177,10 +177,11 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - L1 Env flag `LIVE_TRADING_ENABLED=true` (default false).
 - L2 `config/charges.json` filled and `verified_on` within the last 90 days.
 - L3 All LIVE settings in O3 entered by the owner.
-- L4 PAPER made money after charges over at least 10 trading sessions and 30 closed trades, counting only trades made with the entry rules, stop-loss and target that LIVE would use now (D56) and none made under a PAPER test, stock trades only when made with the hourly profit check switched as it is now (O15), no PAPER test is on (O13), one set of strategy values is in use (D59, D78), and the owner has had the PAPER results on the screen (net P&L, win rate, largest loss, longest losing run).
+- L4 PAPER made money after charges over at least 10 trading sessions and 30 closed trades, counting only trades made with the entry rules, stop-loss and target that LIVE would use now (D56) and none made under a PAPER test, stock trades only when made with the hourly profit check switched as it is now (O15), no PAPER test is on (O13), one set of strategy values is in use (D59, D78), and the owner has had the PAPER results on the screen (net P&L, win rate, largest loss, longest losing run). The three PAPER figures and having seen them are not needed while LIVE capital is ₹50,000 or less (D93). LIVE then trades stocks only, both when a signal is judged and when an order is sent. The other parts of L4 always hold.
 - L5 A static-IP self-check passed today: the server's outbound IP equals the IP the owner recorded in settings. Choose how the server learns its outbound IP in P4 and log the choice in `docs/DECISIONS.md`.
 - L6 Today's Kite login is done.
 - L7 The owner typed the phrase `TRADE REAL MONEY` on the live switch screen today. LIVE drops back to PAPER at 06:00 IST every day.
+- An open PAPER trade stops the switch. The live card says how many are open, and its button closes them at the next price and then starts LIVE (D94). Nothing is closed unless L1 to L7 all hold first, and they are checked again after the close.
 
 ## O8. Explainer (AI, optional)
 - Input: journal rows only (instrument, signal, indicator values, gate results, prices, P&L). Never send the Kite user ID, tokens, account balance or the owner's name.

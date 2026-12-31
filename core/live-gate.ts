@@ -14,6 +14,9 @@ export const LIVE_PHRASE = 'TRADE REAL MONEY';
 export const CHARGES_MAX_AGE_DAYS = 90;
 export const MIN_PAPER_SESSIONS = 10;
 export const MIN_PAPER_TRADES = 30;
+/** D93: with no more LIVE capital than this, the owner let LIVE start without the PAPER result. Stocks only. */
+export const UNPROVEN_MAX_RUPEES = 50_000;
+export const UNPROVEN_SINCE = '2026-12-31';
 
 /** The entry rules as one text, so two sets can be compared (D56). */
 export const rulesOf = (s: SignalConfig): string => Object.entries(s).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join(' ');
@@ -34,6 +37,9 @@ export interface PaperRecord {
   testing: boolean;
   seen: boolean;
 }
+
+/** PAPER has the days, the trades and the profit, and the owner has seen them. */
+export const paperProven = (p: PaperRecord): boolean => p.sessions >= MIN_PAPER_SESSIONS && p.trades >= MIN_PAPER_TRADES && p.net > 0 && p.seen;
 
 export interface LiveGateInput {
   now: number;
@@ -60,6 +66,12 @@ export function liveChecks(i: LiveGateInput): LiveCheck[] {
   const { sessions, trades, net, others, seen, switching, both, testing } = i.paper;
   const enough = sessions >= MIN_PAPER_SESSIONS && trades >= MIN_PAPER_TRADES;
   const paperNext = !enough ? '' : net <= 0 ? ' LIVE stays locked until that result is above zero.' : seen ? ' You opened the PAPER results.' : ' Now open Results and look at PAPER.';
+  const proven = paperProven(i.paper);
+  // An empty capital is for L3 to report.
+  const small = (i.limits.capital_rupees ?? 0) <= UNPROVEN_MAX_RUPEES;
+  const most = formatRupees(UNPROVEN_MAX_RUPEES * 100, 0);
+  const counted = `${sessions} days with a closed trade, ${trades} closed trades, net ${formatRupees(net)} after charges.`;
+  const notCounted = others > 0 ? ` Not counted: ${others} closed with other entry rules, stop-loss or target than LIVE would use, with the hourly profit check set the other way, or in a PAPER test.` : '';
   return [
     { id: 'L1', name: 'Live trading allowed on the server', pass: i.enabled, detail: i.enabled ? 'LIVE_TRADING_ENABLED is true.' : 'LIVE_TRADING_ENABLED is not set to true on the server.' },
     {
@@ -68,8 +80,10 @@ export function liveChecks(i: LiveGateInput): LiveCheck[] {
     },
     { id: 'L3', name: 'All LIVE limits entered', pass: empty === 0, detail: empty === 0 ? 'You entered every limit.' : `${empty} of ${Object.keys(i.limits).length} are empty. Fill in LIVE limits above.` },
     {
-      id: 'L4', name: `PAPER made money with these rules: ${MIN_PAPER_SESSIONS} days, ${MIN_PAPER_TRADES} closed trades, results seen`, pass: !switching && !both && !testing && enough && net > 0 && seen,
-      detail: both ? 'The default and the tuned rules trade side by side, which is for PAPER only. Pick one set above first.' : switching ? 'The app switches between the tuned and the default values each day, which is for PAPER only. Pick one set above first.' : testing ? 'A PAPER test is on. Turn it off in Settings first.' : `${sessions} days with a closed trade, ${trades} closed trades, net ${formatRupees(net)} after charges.${paperNext}${others > 0 ? ` Not counted: ${others} closed with other entry rules, stop-loss or target than LIVE would use, with the hourly profit check set the other way, or in a PAPER test.` : ''}`,
+      id: 'L4', name: `PAPER made money with these rules (${MIN_PAPER_SESSIONS} days, ${MIN_PAPER_TRADES} closed trades, results seen), or LIVE capital is at most ${most}`, pass: !switching && !both && !testing && (proven || small),
+      detail: both ? 'The default and the tuned rules trade side by side, which is for PAPER only. Pick one set above first.' : switching ? 'The app switches between the tuned and the default values each day, which is for PAPER only. Pick one set above first.' : testing ? 'A PAPER test is on. Turn it off in Settings first.' : proven ? `${counted}${paperNext}${notCounted}`
+        : small ? `PAPER has not shown that these rules make money. You chose on ${dayWords(UNPROVEN_SINCE)} to allow LIVE without that, with at most ${most} and stocks only. PAPER so far: ${counted}${notCounted}`
+        : `${counted}${paperNext} Without that, LIVE needs a capital of ${most} or less in LIVE limits.${notCounted}`,
     },
     {
       id: 'L5', name: 'Server address is your static IP', pass: recorded !== '' && checkedToday && check.ip === recorded,
