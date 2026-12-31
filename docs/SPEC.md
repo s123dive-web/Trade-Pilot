@@ -155,7 +155,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - G7 Worth it after costs: `target profit in rupees ≥ 3 × estimated round-trip charges` (O5).
 - G8 Time: entries only from signals inside the O2 window. At 15:10 IST exit every open position and cancel every pending order. No position is ever carried overnight.
 - G9 Data is fresh: last tick for the instrument is under 5 seconds old; otherwise skip. A tick that the exchange made more than 10 seconds before it arrived counts with its real age (D98).
-- A stock whose price jumped 10% or more overnight inside the candles in use gets no new trade in PAPER and LIVE (D100).
+- A stock whose price jumped 10% or more overnight inside the candles in use gets no new trade in PAPER, in LIVE and in the simulation of past days (D100).
 - G10 (LIVE only) Available margin from the broker covers the order.
 - G11 (stock trades in PAPER and LIVE) The price is not close to the circuit limit that would trap the trade (O14).
 
