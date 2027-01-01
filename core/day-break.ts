@@ -61,15 +61,26 @@ export function openingText(b: DaysBefore, r: DayBreakRules, name: string, price
   const up = b.lean === 'LONG';
   return `${b.lean} signal: ${name} moved ${pct(b.movePct)} over ${r.momentum_days} days, and as the market opened its price of ${formatRupees(price)} was ${up ? 'above yesterday\'s high' : 'below yesterday\'s low'} of ${formatRupees(up ? b.high : b.low)}.`;
 }
-/** One line for Today. `candles`: with those of today, once there are any. */
-export function dayBreakWaiting(candles: Candle[], r: DayBreakRules, day: string): string {
+/** A candle that went past the level of the lean, so there was something to trade on. */
+const went = (c: Candle, b: DaysBefore): boolean => (b.lean === 'LONG' ? c.high > b.high : b.lean === 'SHORT' && c.low < b.low);
+const early = (candles: Candle[], r: DayBreakRules, day: string): Candle[] => candles.filter((c) => c.ts >= fromIst(day, r.entry_from) && c.ts < fromIst(day, r.entry_to));
+/** After the opening: what a closed candle shows of a stock that gave no signal. Null when there was nothing to trade on. */
+export function openingMissed(candles: Candle[], r: DayBreakRules, day: string, name: string): string | null {
+  const b = daysBefore(candles, r, day);
+  if (!early(candles, r, day).some((c) => went(c, b))) return null;
+  const up = b.lean === 'LONG';
+  return `${name} was ${up ? 'above yesterday\'s high' : 'below yesterday\'s low'} of ${formatRupees(up ? b.high : b.low)} between ${r.entry_from} and ${r.entry_to}, but ${r.name} made no trade`;
+}
+/** One line for Today. `candles`: with those of today, once there are any. done: whether the one signal of today has come, when that is known. */
+export function dayBreakWaiting(candles: Candle[], r: DayBreakRules, day: string, done?: boolean): string {
   const b = daysBefore(candles, r, day);
   if (!b.known) return `needs ${r.momentum_days} whole days of candles before today, so no trade`;
   const moved = `${pct(b.movePct)} in ${r.momentum_days} days`;
   if (!b.lean) return `${moved}, too little to trade today`;
   const [up, wall] = [b.lean === 'LONG', formatRupees(b.lean === 'LONG' ? b.high : b.low)];
-  const early = candles.filter((c) => c.ts >= fromIst(day, r.entry_from) && c.ts < fromIst(day, r.entry_to));
-  if (early.length === 0) return `${moved}, ${up ? 'buys above' : 'sells below'} ${wall} between ${r.entry_from} and ${r.entry_to}`;
-  const passed = early.some((c) => (up ? c.high > b.high : c.low < b.low));
-  return `${moved}, ${passed ? `was ${up ? 'above' : 'below'} ${wall} before ${r.entry_to}, one signal a day` : `not ${up ? 'above' : 'below'} ${wall} by ${r.entry_to}, so no trade today`}`;
+  if (done) return `${moved}, its one signal of today has come`;
+  const first = early(candles, r, day);
+  if (first.length === 0) return `${moved}, ${up ? 'buys above' : 'sells below'} ${wall} between ${r.entry_from} and ${r.entry_to}`;
+  const passed = first.some((c) => went(c, b));
+  return `${moved}, ${passed ? `was ${up ? 'above' : 'below'} ${wall} before ${r.entry_to}${done === false ? ', but no trade was made. Activity says why' : ', one signal a day'}` : `not ${up ? 'above' : 'below'} ${wall} by ${r.entry_to}, so no trade today`}`;
 }

@@ -24,7 +24,7 @@ import { KiteApi, KiteError } from '../brokers/kite/api.ts';
 import { KiteHttp } from '../brokers/kite/http.ts';
 import { PaperBroker } from '../brokers/paper.ts';
 import { ReplayBroker } from '../brokers/replay.ts';
-import { ACCOUNT_REFUSED_KEY, capitalSinceKey, Engine, KILL_KEY, type KillState, type LossId } from '../engine/engine.ts';
+import { ACCOUNT_REFUSED_KEY, capitalSinceKey, Engine, KILL_KEY, type KillState, type LossId, openingKey } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
 import type { Agent, EngineConfig, JournalRow, Position, RuleSet, Watch } from '../engine/types.ts';
 import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, HistoryLongPage, HistoryPage, HistoryUsed, LiveInfo, ModeAnswer, ModeResults, ResultsPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
@@ -1096,7 +1096,7 @@ export class Runtime {
       const of = (s: SignalConfig) => this.watchLine(w.underlying, list, w.kind === 'STOCK', s);
       const before = this.feed!.before.get(w.instrument.id);
       const long = this.feed!.long.get(w.instrument.id) ?? (list.length > 0 ? list : before?.day === day ? before.candles : []);
-      const named = this.namedFor(w).filter((r) => list.length > 0 || (opensWith(r) && long.length > 0)).map((r) => `${r.name}: ${checkNamed(long, r, w.underlying, day).waiting}`);
+      const named = this.namedFor(w).filter((r) => list.length > 0 || (opensWith(r) && long.length > 0)).map((r) => `${r.name}: ${checkNamed(long, r, w.underlying, day, this.db.getKv<string>(openingKey(r.id, w.underlying)) === day).waiting}`);
       // The default set speaks for both until there are candles.
       const line = both.length === 0 || list.length === 0 ? of(signal) : { ...of(signal), text: both.toReversed().map((s) => `${s.name[0]!.toUpperCase()}${s.name.slice(1)} rules: ${of(s.signal).text}`).join('. ') };
       if (this.namedOnly) Object.assign(line, { lean: null, text: named.length > 0 ? named.join('. ') : 'Not traded: only the named strategy is on' });

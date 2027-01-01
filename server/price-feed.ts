@@ -102,6 +102,7 @@ export class PriceFeed implements MarketData {
   readonly long = new Map<string, Candle[]>();
   /** D109: the whole days before today, read once a day ahead of the open. */
   readonly before = new Map<string, { day: string; candles: Candle[] }>();
+  private readonly beforeFailed = new Map<string, string>();
   /** Watched name to why it is stopped (N6: unknown stops trading and shows the reason). */
   readonly stopped = new Map<string, string>();
   watches: Watch[] = [];
@@ -386,6 +387,10 @@ export class PriceFeed implements MarketData {
           else this.before.set(w.instrument.id, { day: today, candles });
         }, (err: unknown) => {
           if (!(err instanceof KiteError) || err.kind === 'TOKEN') throw err;
+          // Once a day for each name: until the read works, this stock cannot be traded at the open.
+          if (this.beforeFailed.get(w.instrument.id) === today) return;
+          this.beforeFailed.set(w.instrument.id, today);
+          this.d.say(`${w.underlying}: the days before today could not be read (${err.message}). It is tried again, and no trade at the open is possible until it works`);
         }));
       }
     }
