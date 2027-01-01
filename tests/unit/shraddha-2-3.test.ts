@@ -256,6 +256,8 @@ describe('Shraddha 3: the rule (D109)', () => {
     expect(dayBreakWaiting([...days, first(104_100)], stocks, DAY)).toContain('was above ₹1,040.00 before 09:30');
     expect(dayBreakWaiting([...days, first(103_950)], stocks, DAY)).toContain('so no trade today');
     expect(dayBreakWaiting(stockDays(101_000), stocks, DAY)).toContain('too little');
+    expect(dayBreakWaiting(days, stocks, DAY, true), 'traded before the first candle closed').toContain('its one signal of today has come');
+    expect(dayBreakWaiting([...days, first(104_100)], stocks, DAY, false)).toContain('was above ₹1,040.00 before 09:30, but no trade was made');
     expect(dayBreakWaiting([], stocks, DAY)).toContain('5 whole days');
   });
   it('a file with a wrong value gives no strategy', () => {
@@ -332,6 +334,32 @@ describe('Shraddha 3: the trade (D109)', () => {
     expect(await look(late, stockDays(104_000), 104_300, 2, 500)).toEqual([]);
     expect(late.db.journal({ mode: 'PAPER' })).toMatchObject([{ kind: 'SKIPPED', code: 'G6' }]);
   });
+  it('D116: Activity says why a stock past its level at the open was not traded, once a day, and never trades on it', async () => {
+    const said = (r: ReturnType<typeof paperRig>) => r.db.events('PAPER', 100).map((e) => e.text);
+    const end = async (r: ReturnType<typeof paperRig>, day: Candle[], high: number) => {
+      r.setTime('09:30');
+      const all = [...day, candle(fromIst(DAY, '09:15'), 103_900, high)];
+      for (let n = 0; n < 2; n += 1) await r.engine.onCandles(STOCK_WATCH, all.slice(-1), all);
+    };
+    const days = stockDays(104_000);
+    const wide = at();
+    await look(wide, days, 104_300, 3, 500);
+    expect(said(wide).filter((t) => t.includes('It waits for them to come closer'))).toHaveLength(1);
+    await look(wide, days, 103_900, 2);
+    await end(wide, days, 104_300);
+    expect(said(wide).filter((t) => /was above yesterday's high of ₹1,040\.00 between 09:15 and 09:30, but Shraddha 3 Stocks made no trade: at 09:15 bid .* and ask .* were more than 0\.1% apart/.test(t))).toHaveLength(1);
+    const unseen = at();
+    await look(unseen, days, 103_900, 2);
+    await end(unseen, days, 104_300);
+    expect(said(unseen).filter((t) => t.includes('made no trade: the app saw no fresh live price past it'))).toHaveLength(1);
+    const inside = at();
+    await end(inside, days, 103_950);
+    const traded = at();
+    expect(await look(traded, days, 104_300)).toHaveLength(1);
+    await end(traded, days, 104_300);
+    expect([...said(inside), ...said(traded)].filter((t) => t.includes('made no trade'))).toEqual([]);
+    expect([wide, unseen, inside].map((r) => r.db.positions('PAPER').length)).toEqual([0, 0, 0]);
+  });
   it('a split-up overnight is not taken for a break', async () => {
     const r = at();
     expect(await look(r, stockDays(96_000), 48_000)).toEqual([]);
@@ -385,6 +413,25 @@ describe('Shraddha 3: on the server with live prices (D109)', () => {
       p.advance(1000);
     }
     expect(p.db.positions('PAPER')).toMatchObject([{ underlying: 'MADEUP', side: 'BUY', named: true }]);
+  }, 20_000);
+  it('D116: says once that the days before could not be read, tries again, and trades when it works', async () => {
+    const p = await paperServer({ at: '09:10', watch: { indices: [], stocks: ['MADEUP'] } });
+    closers.push(p.close);
+    p.kite.state.candles.set(STOCK_TOKEN, stockDays(104_000));
+    p.kite.state.trouble = { status: 503, error_type: 'NetworkException' };
+    p.live.price = 103_900;
+    await p.rt.switchMode('PAPER');
+    await p.zerodhaLogin();
+    for (let n = 0; n < 3; n += 1) {
+      await p.step();
+      p.advance(31_000);
+    }
+    const said = () => p.db.events('PAPER', 100).map((e) => e.text).filter((t) => t.includes('MADEUP: the days before today could not be read'));
+    expect(said()).toHaveLength(1);
+    p.kite.state.trouble = null;
+    await p.step();
+    expect(JSON.stringify(p.rt.state().watching)).toContain('buys above ₹1,040.00');
+    expect(said()).toHaveLength(1);
   }, 20_000);
 });
 

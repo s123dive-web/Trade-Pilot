@@ -40,8 +40,8 @@ export interface NamedCheck {
   /** What a trade that is open has to do now. */
   follow: (direction: Direction) => 'CLOSE' | { stop: number } | null;
 }
-/** day: today, for a strategy that already has something to say before the first candle of the day. */
-export function checkNamed(candles: Candle[], r: NamedRules, name: string, day = candles.length > 0 ? istDate(candles.at(-1)!.ts) : ''): NamedCheck {
+/** day: today, for a strategy that already has something to say before the first candle of the day. done: its signal of today has come, for one that trades at the open. */
+export function checkNamed(candles: Candle[], r: NamedRules, name: string, day = candles.length > 0 ? istDate(candles.at(-1)!.ts) : '', done?: boolean): NamedCheck {
   if (r.kind === 'jurik') {
     const c = jurikCheck(candles, r);
     const line = Math.round(c.last?.line ?? 0);
@@ -54,7 +54,7 @@ export function checkNamed(candles: Candle[], r: NamedRules, name: string, day =
   }
   if (r.kind === 'day-break') {
     // It trades on the price itself as the market opens (Engine.onOpening), never on a closed candle.
-    return { signal: 'NONE', text: '', waiting: dayBreakWaiting(candles, r, day), levels: (now) => ({ stop: now, target: null }), follow: () => null };
+    return { signal: 'NONE', text: '', waiting: dayBreakWaiting(candles, r, day, done), levels: (now) => ({ stop: now, target: null }), follow: () => null };
   }
   const last = candles.at(-1);
   const b = breakout(last ? candles.filter((c) => istDate(c.ts) === istDate(last.ts)) : [], r);

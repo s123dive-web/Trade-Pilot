@@ -5,7 +5,7 @@ import { insurers, pickInsured, pickOption, type ContractPick } from '../core/co
 import { lossFloor, runGates, tooWide, type GateInput } from '../core/gates.ts';
 import { rulesOf } from '../core/live-gate.ts';
 import { formatRupees, toPaise } from '../core/money.ts';
-import { daysBefore, openingBreak, openingText } from '../core/day-break.ts';
+import { daysBefore, openingBreak, openingMissed, openingText } from '../core/day-break.ts';
 import { checkNamed, covers, namedText, type NamedCheck, riskPct } from '../core/named.ts';
 import { levelsText, reached, trailed } from '../core/opening-range.ts';
 import { inPause, leavesVwap, markFor, pauseText } from '../core/paper-tests.ts';
@@ -28,6 +28,9 @@ export const KILL_KEY = 'kill';
 export const ACCOUNT_REFUSED_KEY = 'account-refused:LIVE';
 /** The last day on which this strategy had its signal on this stock (D109). Shared by PAPER and LIVE, as the used candles are. */
 export const openingKey = (id: string, underlying: string): string => `opening-done:${id}:${underlying}`;
+/** Why a break at the open was not acted on yet, and the day whose closing line about it was written. */
+const waitKey = (id: string, underlying: string): string => `opening-wait:${id}:${underlying}`;
+const missedKey = (id: string, underlying: string): string => `opening-missed:${id}:${underlying}`;
 export interface KillState {
   on: boolean;
   why: string;
@@ -211,7 +214,7 @@ export class Engine {
   }
   /** The 15-minute check of one set of rules. */
   private async check15(watch: Watch, candles: Candle[], set: RuleSet | null, long: Candle[]): Promise<void> {
-    if (set?.named?.kind === 'day-break') return;
+    if (set?.named?.kind === 'day-break') return this.afterOpening(watch, long, set);
     if (set?.named) return covers(set.named, watch) ? this.checkOwn(watch, candles, set, checkNamed(long, set.named, watch.underlying)) : undefined;
     const row = scan(candles, watch.kind === 'STOCK', (set ?? this.d.cfg()).signal).at(-1);
     if (!row) return;
@@ -254,7 +257,15 @@ export class Engine {
       const signal = openingBreak(b, q.ltp);
       if (signal === 'NONE') continue;
       // In the first seconds bid and ask can be far apart. It waits for them, and near the end G6 says no and why.
-      if (tooWide(q, this.d.cfg().gates.max_spread_pct_stocks) && inEntryWindow(now + LAST_LOOK_MS, r.entry_from, r.entry_to)) continue;
+      const most = this.d.cfg().gates.max_spread_pct_stocks;
+      if (tooWide(q, most) && inEntryWindow(now + LAST_LOOK_MS, r.entry_from, r.entry_to)) {
+        if (this.d.store.getKv<{ day: string }>(waitKey(r.id, watch.underlying))?.day !== day) {
+          const why = `at ${istTime(now)} ${q.bid && q.ask ? `bid ${formatRupees(q.bid)} and ask ${formatRupees(q.ask)} were more than ${most}% apart` : 'there was no bid or no ask'}`;
+          this.d.store.setKv(waitKey(r.id, watch.underlying), { day, why });
+          this.say('SCANNER', 'ok', `${watch.underlying}, ${set.name} rules: ${signal} break at ${formatRupees(q.ltp)}, but ${why}. It waits for them to come closer`);
+        }
+        continue;
+      }
       // Written before anything is sent, so a crash can never act on it twice. One signal a day for each stock.
       this.d.store.setKv(key, day);
       const text = openingText(b, r, watch.underlying, q.ltp);
@@ -265,6 +276,21 @@ export class Engine {
         await this.decide(watch, signal, { ts: first.ts, at: now, text, indicators: null }, set, [...before, first]);
       });
     }
+  }
+
+  /** One line a day for a stock that was past its level at the open and still gave no signal, so nobody has to guess why. It never trades. */
+  private afterOpening(watch: Watch, candles: Candle[], set: RuleSet): Promise<void> | undefined {
+    const r = set.named;
+    const last = candles.at(-1);
+    if (r?.kind !== 'day-break' || !last || !covers(r, watch)) return;
+    const day = istDate(last.ts);
+    const { store } = this.d;
+    if (store.getKv<string>(openingKey(r.id, watch.underlying)) === day || store.getKv<string>(missedKey(r.id, watch.underlying)) === day) return;
+    const missed = openingMissed(candles, r, day, watch.underlying);
+    if (!missed) return;
+    store.setKv(missedKey(r.id, watch.underlying), day);
+    const wait = store.getKv<{ day: string; why: string }>(waitKey(r.id, watch.underlying));
+    this.say('SCANNER', 'ok', `${missed}: ${wait?.day === day ? `${wait.why}, and the price did not stay past it with a closer bid and ask` : 'the app saw no fresh live price past it. It looks once a second'}`);
   }
 
   /** O17: the same check for a named strategy. It looks at the names it covers and at nothing else. */
