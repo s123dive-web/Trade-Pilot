@@ -56,6 +56,14 @@ export function openingBreak(b: DaysBefore, price: number): Direction | 'NONE' {
   return b.lean === 'SHORT' && price < b.low ? 'SHORT' : 'NONE';
 }
 
+/** The first price past the level, when a minute that began inside it went there. Null when it did not (D117). */
+export function breakInside(b: DaysBefore, bar: Candle, tickPaise: number): number | null {
+  if (!b.lean || openingBreak(b, bar.open) !== 'NONE') return null;
+  const up = b.lean === 'LONG';
+  const price = up ? b.high + tickPaise : b.low - tickPaise;
+  return (up ? bar.high >= price : bar.low <= price) ? price : null;
+}
+
 const pct = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
 export function openingText(b: DaysBefore, r: DayBreakRules, name: string, price: number): string {
   const up = b.lean === 'LONG';

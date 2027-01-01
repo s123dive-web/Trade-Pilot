@@ -389,6 +389,30 @@ describe('Shraddha 3: the trade (D109)', () => {
     // The ask stands half a spread above the price in the past run, so a few paise differ, never more.
     for (const k of ['entryPaise', 'stopPaise', 'targetPaise', 'exitPaise'] as const) expect(Math.abs(past.positions[0]![k]! - live![k]!), k).toBeLessThanOrEqual(25);
   });
+  it('D117: the past run also takes a break that begins inside a minute, as PAPER does, and the stop-loss of that minute counts only when it came after', async () => {
+    const days = stockDays(104_000);
+    const bar = (n: number, open: number, high: number, low: number, close: number): Candle => ({ ts: fromIst(DAY, '09:15') + n * MINUTE, open, high, low, close, volume: 1000 });
+    const play = async (bars: Candle[], before = days) => {
+      const past = await playHistory({
+        prices: { days: [DAY], known: [5, 4, 3, 2, 1, 0].map(dayBefore), watches: [STOCK_WATCH], options: () => [], minutes: () => bars, quarters: (_id, day) => before.filter((c) => istDate(c.ts) === day) },
+        cfg: { ...engineCfg(limits), sets: [own(stocks)] }, halfSpreadPct: { stocks: 0.01, options: 0.2 },
+      });
+      expect(past.errors).toEqual([]);
+      return past.positions.map((p) => [p.side, istTime(p.openedAt!), p.entryPaise, p.exitReason, istTime(p.closedAt!)]);
+    };
+    const flat = (n: number, price: number) => bar(n, price, price, price, price);
+    // As on 1 Jan 2027: every minute begins under the level, one of them goes past it.
+    expect(await play([bar(0, 103_900, 103_950, 103_850, 103_900), bar(1, 103_900, 104_100, 103_800, 103_950), flat(2, 103_400)])).toEqual([['BUY', '09:16', 104_015, 'STOP', '09:17']]);
+    expect(await play([bar(0, 103_900, 103_995, 103_850, 103_900), flat(1, 103_900)]), 'never past it').toEqual([]);
+    const quiet = Array.from({ length: 15 }, (_, n) => flat(n, 103_900));
+    expect(await play([...quiet, flat(15, 104_100), flat(16, 104_100)]), 'a live look at 9:30 comes a moment too late').toEqual([]);
+    // The low of 1,030 may have come before the entry. The minute ends above the stop-loss, so the trade goes on.
+    expect(await play([bar(0, 103_000, 104_100, 103_000, 104_050), flat(1, 105_300)])).toMatchObject([['BUY', '09:15', 104_015, 'TARGET', '09:16']]);
+    expect(await play([bar(0, 103_900, 104_100, 103_000, 103_100), flat(1, 105_300)]), 'it ends past the stop-loss').toMatchObject([['BUY', '09:15', 104_015, 'STOP', '09:15']]);
+    expect(await play([bar(0, 103_900, 105_300, 103_880, 105_200), flat(1, 105_200)]), 'the target lies beyond the entry').toMatchObject([['BUY', '09:15', 104_015, 'TARGET', '09:15']]);
+    expect(await play([bar(0, 103_900, 105_300, 103_000, 105_200), flat(1, 105_200)]), 'both: the stop-loss counts').toMatchObject([['BUY', '09:15', 104_015, 'STOP', '09:15']]);
+    expect(await play([bar(0, 96_100, 96_150, 95_900, 96_000), flat(1, 95_000)], stockDays(96_000)), 'the mirror').toMatchObject([['SELL', '09:15', expect.any(Number), 'TARGET', '09:16']]);
+  });
 });
 
 describe('Shraddha 3: on the server with live prices (D109)', () => {

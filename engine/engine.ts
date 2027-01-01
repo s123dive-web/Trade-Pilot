@@ -28,7 +28,7 @@ export const KILL_KEY = 'kill';
 export const ACCOUNT_REFUSED_KEY = 'account-refused:LIVE';
 /** The last day on which this strategy had its signal on this stock (D109). Shared by PAPER and LIVE, as the used candles are. */
 export const openingKey = (id: string, underlying: string): string => `opening-done:${id}:${underlying}`;
-/** Why a break at the open was not acted on yet, and the day whose closing line about it was written. */
+/** Why a break at the open was not acted on yet, and the day its first candle was looked at. */
 const waitKey = (id: string, underlying: string): string => `opening-wait:${id}:${underlying}`;
 const missedKey = (id: string, underlying: string): string => `opening-missed:${id}:${underlying}`;
 export interface KillState {
@@ -286,9 +286,10 @@ export class Engine {
     const day = istDate(last.ts);
     const { store } = this.d;
     if (store.getKv<string>(openingKey(r.id, watch.underlying)) === day || store.getKv<string>(missedKey(r.id, watch.underlying)) === day) return;
+    // The first candle does not change any more, so one look a day is enough.
+    store.setKv(missedKey(r.id, watch.underlying), day);
     const missed = openingMissed(candles, r, day, watch.underlying);
     if (!missed) return;
-    store.setKv(missedKey(r.id, watch.underlying), day);
     const wait = store.getKv<{ day: string; why: string }>(waitKey(r.id, watch.underlying));
     this.say('SCANNER', 'ok', `${missed}: ${wait?.day === day ? `${wait.why}, and the price did not stay past it with a closer bid and ask` : 'the app saw no fresh live price past it. It looks once a second'}`);
   }
