@@ -1,6 +1,6 @@
 // O21: moving stocks, filings and the results-day test T3. All companies, filings and prices are made-up.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { companyKey, readCompanies, readFeed, safeLink, symbolInLink, tagOf } from '../../core/filings.ts';
+import { companyKey, readCompanies, readFeed, safeLink, symbolInLink, symbolInText, tagOf } from '../../core/filings.ts';
 import { markFor, markWords } from '../../core/paper-tests.ts';
 import { fromIst } from '../../core/time.ts';
 import type { PaperTests, ResultsToday } from '../../core/types.ts';
@@ -30,6 +30,7 @@ describe('O21 items 2 to 4: reading a feed', () => {
   it('a list without filings is a good answer, and anything else is not a list', () => {
     expect(readFeed('board', feed())).toMatchObject({ ok: true });
     expect(readFeed('announcements', feed(...[]))).toEqual({ ok: true, items: [] });
+    expect(readFeed('board', feed({}).replace('<text/>', ' '))).toMatchObject({ ok: true });
     const whole = feed({}, {});
     for (const bad of ['', '<html><body>Not found</body></html>', '{"a":1}', whole.slice(0, -200), feed({ at: 'yesterday' }), feed({ title: '' }), feed({ at: '31-Feb-2027 10:00:00' })]) expect(readFeed('announcements', bad)).toMatchObject({ ok: false });
     expect(readFeed('board', feed({ text: 'Financial Results |Meeting Date: soon' }))).toEqual({ ok: false, why: 'a results meeting in it has no readable date' });
@@ -40,19 +41,24 @@ describe('O21 items 2 to 4: reading a feed', () => {
     expect([...one(feed({ text: 'x'.repeat(500) })).text]).toHaveLength(200);
   });
   it('a link is shown only when it is an NSE page over https', () => {
-    for (const ok of ['https://nseindia.com/a', 'https://www.nseindia.com/a', 'https://nsearchives.nseindia.com/a.pdf']) expect(safeLink(ok)).toBe(ok);
-    for (const bad of [null, 'http://www.nseindia.com/a', 'https://evilnseindia.com/', 'https://nseindia.com.evil.example/', 'https://nseindia.com@evil.example/', 'javascript:alert(1)', 'https://', '//nseindia.com']) expect(safeLink(bad)).toBeNull();
+    for (const ok of ['https://nseindia.com/a', 'https://www.nseindia.com/a', 'https://nsearchives.nseindia.com/a.pdf', 'https://www.nseindia.in/a', 'https://nsearchives.nseindia.in/a.pdf']) expect(safeLink(ok)).toBe(ok);
+    for (const bad of [null, 'http://www.nseindia.com/a', 'https://evilnseindia.com/', 'https://evilnseindia.in/', 'https://nseindia.in.evil.example/', 'https://nseindia.com.evil.example/', 'https://nseindia.com@evil.example/', 'javascript:alert(1)', 'https://', '//nseindia.com']) expect(safeLink(bad)).toBeNull();
   });
   it('the first matching tag counts, in any case', () => {
     expect(['FINANCIAL RESULT and Dividend', 'Results of the vote', 'Interim DIVIDEND and bonus', 'Stock Split', 'Bonus issue', 'Fund Raising', 'QIP of shares', 'Rights Issue', 'Board Meeting Intimation', 'General updates'].map(tagOf))
       .toEqual(['results', 'results', 'dividend', 'split or bonus', 'split or bonus', 'fund raising', 'fund raising', 'fund raising', 'board meeting', 'other']);
+  });
+  it('an announcement without a link is read, and its symbol stands at the start', () => {
+    const x = one(feed({ title: 'Madeup Fund - Madeup Silver ETF', link: '', text: 'MADEUP     : Madeup Limited has informed the Exchange |SUBJECT: Updates' }));
+    expect([x.link, symbolInText(x.text)]).toEqual([null, 'MADEUP']);
+    expect(['Madeup Limited has informed: x', 'RELATING TO:First Quarter', 'Board Meeting Intimation |Meeting Date: 29-Dec-2026'].map(symbolInText)).toEqual([null, null, null]);
   });
   it('a company is found by its name or by the symbol in the link, and a shared name is not guessed', () => {
     expect([companyKey('The Made-Up & Sons Ltd.'), companyKey('MADE UP AND SONS LIMITED')]).toEqual(['made up and sons', 'made up and sons']);
     const list = readCompanies('SYMBOL,NAME OF COMPANY, SERIES\nA,"One, Two Limited",EQ\nB,Same Ltd,EQ\nC,Same Limited,BE\nM&M,Mm Limited,EQ\n')!;
     expect([...list]).toEqual([['one two', 'A'], ['mm', 'M&M']]);
     expect(readCompanies('<html>')).toBeNull();
-    expect([symbolInLink('https://nsearchives.nseindia.com/corporate/DMART_01012027184134_Notice.pdf'), symbolInLink('https://www.nseindia.com/x')]).toEqual(['DMART', null]);
+    expect([symbolInLink('https://nsearchives.nseindia.com/corporate/DMART_01012027184134_Notice.pdf'), symbolInLink('https://www.nseindia.com/x'), symbolInLink('https://nsearchives.nseindia.com/corporate/M%26M_01012027184134_%zz.pdf')]).toEqual(['DMART', null, 'M&M']);
   });
 });
 
