@@ -1,0 +1,7 @@
+{
+  "_note": "The after-close scan and the Moving tag (O20, O21). Starting values, not tested (U19). A file with a wrong or missing value is not used.",
+  "min_price_rupees": 50,
+  "min_volume": 500000,
+  "moving_pct": 3,
+  "days_back": 100
+}

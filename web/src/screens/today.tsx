@@ -5,6 +5,8 @@ import { EXIT_WORDS } from '../../../core/reasons.ts';
 import type { AgentState, AppState, ChartData } from '../../../server/api-types.ts';
 import { api } from '../api.ts';
 import { CandleChart } from '../chart.tsx';
+import { Marks } from '../marks.tsx';
+import { Filings } from './filings.tsx';
 import { Card, Empty, Icon, Money, type IconName } from '../ui.tsx';
 import { usePhone, useWide } from '../width.ts';
 
@@ -40,17 +42,18 @@ export function Today({ state }: { state: AppState }) {
         <Numbers state={state} />
         {top || <><Now state={state} /><Session state={state} /></>}
         {none}
-        <PickedChart charts={[...charts, ...stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} what="Chart to show" memory="tradepilot-chart" />
+        <PickedChart charts={[...charts, ...stockCharts.filter((c) => !charts.some((x) => x.symbol === c.symbol))]} now={state.now} marks={state.marks} what="Chart to show" memory="tradepilot-chart" />
         <TradeLog state={state} />
         <Flow state={state} />
         <WatchList state={state} />
+        <Filings state={state} />
         {agents}
         <Activity state={state} />
       </div>
     );
   }
   const first = charts[0];
-  const flow = <><Flow state={state} /><WatchList state={state} /></>;
+  const flow = <><Flow state={state} /><WatchList state={state} /><Filings state={state} /></>;
   return (
     <div className="today">
       <h1 className="hidden">Today</h1>
@@ -60,11 +63,11 @@ export function Today({ state }: { state: AppState }) {
         <div className="column charts">
           {!top && <Now state={state} />}
           {none}
-          {first && <ChartCard key={first.symbol} chart={first} now={state.now} tall />}
-          {charts.length + stockCharts.length > 1 && (
+          {first && <ChartCard key={first.symbol} chart={first} now={state.now} marks={state.marks} tall />}
+          {(charts.length > 1 || stockCharts.length > 0) && (
             <div className="more">
-              {charts.slice(1).map((c) => <ChartCard key={c.symbol} chart={c} now={state.now} />)}
-              <PickedChart charts={stockCharts} now={state.now} what="Stock to show" memory="tradepilot-stock" />
+              {charts.slice(1).map((c) => <ChartCard key={c.symbol} chart={c} now={state.now} marks={state.marks} />)}
+              <PickedChart charts={stockCharts} now={state.now} marks={state.marks} what="Stock to show" memory="tradepilot-stock" />
             </div>
           )}
         </div>
@@ -209,7 +212,7 @@ function Activity({ state: { feed } }: { state: AppState }) {
   );
 }
 
-function WatchList({ state: { watching } }: { state: AppState }) {
+function WatchList({ state: { watching, marks } }: { state: AppState }) {
   if (watching.length === 0) return null;
   return (
     <Card title="Watching" note="After the last finished candle">
@@ -218,6 +221,7 @@ function WatchList({ state: { watching } }: { state: AppState }) {
           <li key={w.name}>
             <div><strong>{w.name}</strong>{w.close !== null && <span><Money paise={w.close} /> at {istTime(w.ts! + CANDLE_MS)}</span>}</div>
             <small>{w.text}.</small>
+            <Marks of={marks[w.name]} />
           </li>
         ))}
       </ul>
@@ -258,18 +262,19 @@ export function NoCandles({ now }: { now: number }) {
   return <Empty title="No candles yet">{istMsOfDay(now) < (SESSION_OPEN + 15) * MINUTE ? 'The first candle of the day closes at 09:30.' : 'Candles show here as soon as they load.'}</Empty>;
 }
 
-function ChartCard({ chart: c, now, tall = false, pick }: { chart: ChartData; now: number; tall?: boolean; pick?: ReactNode }) {
+function ChartCard({ chart: c, now, marks, tall = false, pick }: { chart: ChartData; now: number; marks: AppState['marks']; tall?: boolean; pick?: ReactNode }) {
   const last = c.candles.at(-1);
   return (
     <Card className="fill" title={<>{c.levels || c.marks.length > 0 ? 'Trade details' : 'Chart'} <b>{c.symbol}</b></>} note={`15 min${last ? `, last candle ${shortTime(last.ts)}` : ''}`}>
       {pick}
+      <Marks of={marks[c.symbol]} />
       {last ? <CandleChart data={c} small={!tall && c.levels === null} /> : <div className="chart small"><NoCandles now={now} /></div>}
     </Card>
   );
 }
 
 /** One chart at a time, picked by the owner: every chart on a phone, the watched stocks elsewhere. This browser remembers the choice. */
-function PickedChart({ charts, now, what, memory }: { charts: ChartData[]; now: number; what: string; memory: string }) {
+function PickedChart({ charts, now, marks, what, memory }: { charts: ChartData[]; now: number; marks: AppState['marks']; what: string; memory: string }) {
   const [picked, setPicked] = useState(() => localStorage.getItem(memory));
   // Until the owner picks one, or when the picked one is gone, the first one shows. A trade comes first.
   const c = charts.find((x) => x.symbol === picked) ?? charts[0];
@@ -280,7 +285,7 @@ function PickedChart({ charts, now, what, memory }: { charts: ChartData[]; now: 
   };
   return (
     <ChartCard
-      chart={c} now={now}
+      chart={c} now={now} marks={marks}
       pick={charts.length > 1 && (
         <label>
           {what}
@@ -337,6 +342,7 @@ function OpenTrades({ state }: { state: AppState }) {
               <div className="big">{waiting ? <span>No result yet</span> : <Money paise={p.net} signed />}</div>
               <small>{waiting ? `Order sent to ${p.side === 'BUY' ? 'buy' : 'sell'}` : p.side === 'BUY' ? 'Bought' : 'Sold'} {p.qty} at <Money paise={p.entry} /></small>
               <Range p={p} />
+              {p.replay && <TimeMachine r={p.replay} />}
               {p.byIndex && <small>{p.byIndex.target === null && p.byIndex.moves ? <>Closes when {p.byIndex.name} is at {points(p.byIndex.stop)} (stop-loss, moves along with the price), or when the Jurik line or MACD turns. The stop above is the second line of defence.</> : p.byIndex.target === null ? <>Closes when {p.byIndex.name} touches its Jurik line, now {points(p.byIndex.stop)}, or when the line or MACD turns. The stop above is the second line of defence.</> : <>Closes when {p.byIndex.name} is at {points(p.byIndex.stop)} (stop-loss{p.byIndex.moves && ', moves along with the price'}) or {points(p.byIndex.target)} (target). The prices in the bar are the second line of defence.</>}</small>}
             </li>
           );
@@ -345,6 +351,17 @@ function OpenTrades({ state }: { state: AppState }) {
       {filled.length > 0 && <small>Results are after about <Money paise={sum((p) => p.charges)} /> of charges{filled.length > 1 && ' in all'}.</small>}
       {state.replay && <Playing replay={state.replay} />}
     </section>
+  );
+}
+
+/** O22. The box is small, so the whole text is one tap away. The journal row has it in full. */
+function TimeMachine({ r }: { r: NonNullable<AppState['open'][number]['replay']> }) {
+  if (r.state !== 'DONE') return <small>{r.text}</small>;
+  return (
+    <details className="machine">
+      <summary>Time machine: {r.head}</summary>
+      <small>{r.text} {r.head} {r.after}</small>
+    </details>
   );
 }
 

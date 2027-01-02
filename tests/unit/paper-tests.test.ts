@@ -115,14 +115,14 @@ describe('T2 VWAP exit', () => {
 });
 
 describe('S11: a PAPER test never changes a REPLAY or LIVE trade', () => {
-  /** What REPLAY gave before change request 1, without the row of the new gate. */
+  /** What REPLAY gave before change request 1, without the rows of the gates added since (G11, G12). */
   const before = JSON.parse(readFileSync('tests/fixtures/replay-before-change-1.json', 'utf8')) as { positions: unknown[]; journal: unknown[]; events: string[] };
   it.each([['both off', undefined], ['T1 on all day', { ...PAUSE, pause_from: '09:00', pause_to: '15:30' }], ['T2 on', VWAP]] as const)('N8.3: REPLAY gives the same signals, trades, reasons and results as before, %s', async (_name, tests) => {
     const rig = replayRig(tests ? { tests } : {});
     await rig.playAll();
     expect(rig.db.positions('REPLAY').map(({ id: _i, ...p }) => p)).toEqual(before.positions);
     const journal = rig.db.journal({ mode: 'REPLAY' }).reverse();
-    expect(journal.map(({ positionId: _p, id: _i, aiText: _a, gates, ...r }) => ({ ...r, gates: gates?.filter((g) => g.id !== 'G11').map((g) => `${g.id} ${g.pass} ${g.detail}`) ?? null }))).toEqual(before.journal);
+    expect(journal.map(({ positionId: _p, id: _i, aiText: _a, gates, ...r }) => ({ ...r, gates: gates?.filter((g) => g.id !== 'G11' && g.id !== 'G12').map((g) => `${g.id} ${g.pass} ${g.detail}`) ?? null }))).toEqual(before.journal);
     expect(journal.flatMap((r) => r.gates?.filter((g) => g.id === 'G11') ?? []).every((g) => g.pass && g.detail === 'not checked in REPLAY')).toBe(true);
     expect(rig.db.events('REPLAY', 1000).reverse().map((e) => e.text)).toEqual(before.events);
     expect(answerKey.signals).toHaveLength(3);

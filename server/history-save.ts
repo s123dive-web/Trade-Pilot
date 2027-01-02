@@ -64,10 +64,22 @@ export function pieces(from: string, to: string): [string, string][] {
   }
   return list;
 }
-const readable = (raw: RawCandle[]): Candle[] =>
+export const readable = (raw: RawCandle[]): Candle[] =>
   raw
     .map(([at, open, high, low, close, volume]) => ({ ts: Date.parse(at), open: toPaise(open), high: toPaise(high), low: toPaise(low), close: toPaise(close), volume }))
     .filter((c) => isSessionOpen(c.ts) && c.low > 0 && c.high >= Math.max(c.open, c.close) && c.low <= Math.min(c.open, c.close));
+
+/** Asks again when Zerodha is busy or did not answer. */
+export async function patiently<T>(what: () => Promise<T>, sleep: (ms: number) => Promise<void>): Promise<T> {
+  for (let n = 1; ; n++) {
+    try {
+      return await what();
+    } catch (err) {
+      if (n === TRIES || !(err instanceof KiteError) || !['RATE', 'NETWORK'].includes(err.kind)) throw err;
+      await sleep(n * 2000);
+    }
+  }
+}
 
 export async function saveHistory(d: SaveDeps): Promise<SaveReport> {
   const report: SaveReport = { days: [], lost: [], failed: [] };
@@ -75,16 +87,7 @@ export async function saveHistory(d: SaveDeps): Promise<SaveReport> {
   const last = istMsOfDay(d.now()) >= SETTLED ? today : istDate(d.now() - DAY);
   const first = istDate(d.from ? fromIst(d.from, '00:00') - WARM_UP_DAYS * DAY : d.now() - DAYS_BACK * DAY);
 
-  const patient = async <T>(what: () => Promise<T>): Promise<T> => {
-    for (let n = 1; ; n++) {
-      try {
-        return await what();
-      } catch (err) {
-        if (n === TRIES || !(err instanceof KiteError) || !['RATE', 'NETWORK'].includes(err.kind)) throw err;
-        await d.sleep(n * 2000);
-      }
-    }
-  };
+  const patient = <T>(what: () => Promise<T>): Promise<T> => patiently(what, d.sleep);
   /** Reads one instrument, in one request where Kite allows it, and saves each day apart. A day without a trade in an option is saved as empty. */
   const read = async (i: Instrument, step: Step, from: string, to: string, asked: string[]): Promise<void> => {
     if (d.stop?.()) throw new Error('stopped');

@@ -16,15 +16,17 @@ If two instructions clash, or something needed is missing, STOP and ask. Do not 
 - S5 One owner login: scrypt hash in env, httpOnly + Secure + SameSite=Strict cookie, 5 attempts a minute, every API route behind the session.
 - S6 Never trust the client. It can only ask to switch mode, kill, or change a setting. The server recomputes everything else.
 - S7 Logs never hold tokens, secrets or the Kite user ID (mask to the last 2 characters).
-- S8 Nothing states or implies expected profit. Replay is labelled "made-up sample data"; PAPER is labelled "paper results, not real".
+- S8 Nothing states or implies expected profit. Replay is labelled "made-up sample data"; PAPER is labelled "paper results, not real"; a simulation is labelled "Simulated from past prices. Not a forecast."
 - S9 Postbacks need a valid checksum.
 - S10 Live order code is reachable from exactly one function, guarded by the live gate (O7).
 - S11 A PAPER test never changes a REPLAY or LIVE trade.
+- S12 The alert channel only sends. Nothing that arrives through it is read by the app, and no message can start, stop or change anything.
+- S13 A scan, a simulation or an alert never opens, sizes, changes, blocks or closes a trade. A filing can do one thing only: hold back a PAPER stock signal under the test T3.
 - AI never decides, sizes, places or changes a trade, and never changes a limit.
 - Option contracts are bought to open, never sold to open. No position is carried overnight.
 
 ## Do not build (N3)
-Other users or sign-up; option selling; futures; overnight or delivery positions; averaging down or martingale; crypto; other brokers; copy trading; tips for anyone else; push, email or SMS alerts; a native app; back-testing beyond the REPLAY of the sample files and the past days of O16.
+Other users or sign-up; option selling; futures; overnight or delivery positions; averaging down or martingale; crypto; other brokers; copy trading; tips for anyone else; alerts by any channel other than the Telegram bot of O19; reading commands from an alert channel; a native app; back-testing beyond the REPLAY of the sample files, the past days of O16 and the simulation of O22.
 
 ## Accuracy (N6)
 - Report each requirement as PASS (with the test name), FAIL or NOT VERIFIED. Never write "should work".
@@ -55,4 +57,4 @@ Safety comes first: the typed LIVE phrase (L7) and the question before the kill 
 
 ## Commands
 - `npm run verify` runs typecheck, lint, unit tests, end-to-end tests at 360×800 and the secret scan. It must pass before a commit.
-- Work goes phase by phase (P0 to P12 in the spec). Stop after the phase the owner asked for.
+- Work goes phase by phase (P0 to P18 in the spec). Stop after the phase the owner asked for.

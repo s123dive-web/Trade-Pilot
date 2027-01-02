@@ -88,6 +88,8 @@ export async function mockKite() {
     candles: new Map<number, Candle[]>(),
     /** One-minute prices, for "Paper on historical data" (O16). */
     minutes: new Map<number, Candle[]>(),
+    /** One candle a day, for the scan (O20). */
+    days: new Map<number, Candle[]>(),
     /** Set to answer every historical request with this trouble. */
     trouble: null as null | { status: number; error_type: string },
     /** A historical request for this token is answered this many milliseconds late. */
@@ -264,15 +266,15 @@ export async function mockKite() {
       if (url.pathname === '/portfolio/positions') return send(res, 200, { status: 'success', data: { net: positions(), day: [] } });
       if (url.pathname === '/user/profile') return send(res, 200, { status: 'success', data: { user_id: userId } });
       if (url.pathname === '/user/margins') return send(res, 200, { status: 'success', data: { equity: { enabled: true, net: state.margin }, commodity: { enabled: false, net: 0 } } });
-      const history = /^\/instruments\/historical\/(\d+)\/(15minute|minute)$/.exec(url.pathname);
+      const history = /^\/instruments\/historical\/(\d+)\/(15minute|minute|day)$/.exec(url.pathname);
       if (history) {
         if (state.trouble) return no(res, state.trouble.status, state.trouble.error_type, 'Made-up trouble');
         const [token, asked] = [Number(history[1]), Date.now()];
         const [from, to] = ['from', 'to'].map((k) => Date.parse(`${url.searchParams.get(k)!.replace(' ', 'T')}+05:30`)) as [number, number];
-        // Kite's own limits: 60 days of one-minute prices and 200 days of 15-minute ones in one request.
-        if (to - from > (history[2] === 'minute' ? 60 : 200) * 86_400_000) return no(res, 400, 'InputException', 'interval exceeds max limit');
+        // Kite's own limits: 60 days of one-minute prices, 200 days of 15-minute ones and 2000 days of daily ones in one request.
+        if (to - from > { minute: 60, '15minute': 200, day: 2000 }[history[2]!]! * 86_400_000) return no(res, 400, 'InputException', 'interval exceeds max limit');
         const between = (ts: number) => ts >= from && ts <= to;
-        const candles = ((history[2] === 'minute' ? state.minutes : state.candles).get(token) ?? []).filter((c) => c.ts <= state.now() && between(c.ts));
+        const candles = ((history[2] === 'minute' ? state.minutes : history[2] === 'day' ? state.days : state.candles).get(token) ?? []).filter((c) => c.ts <= state.now() && between(c.ts));
         const shown = state.editCandles(candles);
         const answer = () => {
           state.historyLog.push({ token, asked, answered: Date.now() });

@@ -72,3 +72,15 @@ export function readInstruments(lists: string[], want: { stocks: string[]; indic
   }
   return book;
 }
+
+/** O20: every NSE stock that has a futures contract, as it is traded on the NSE itself. The symbol of a future's stock stands in its name column (U13). */
+export function stocksWithFutures(nse: string, nfo: string): { symbol: string; token: number }[] {
+  const names = new Set<string>();
+  for (const r of rows(nfo)) if (r.instrument_type === 'FUT' && r.segment === 'NFO-FUT' && r.name !== '') names.add(r.name);
+  const found = new Map<string, number>();
+  for (const r of rows(nse)) {
+    const token = wholeAbove0(r.instrument_token);
+    if (r.segment === 'NSE' && r.instrument_type === 'EQ' && names.has(r.tradingsymbol) && token > 0) found.set(r.tradingsymbol, token);
+  }
+  return [...found].map(([symbol, token]) => ({ symbol, token })).sort((a, b) => (a.symbol < b.symbol ? -1 : 1));
+}

@@ -53,12 +53,12 @@ export interface HistoryDeps {
 }
 
 /** The market is open on a weekday between these times. A holiday is treated like a market day: waiting then costs nothing. */
-const marketTime = (now: number): boolean => {
+export const marketTime = (now: number): boolean => {
   const [t, weekday] = [istMsOfDay(now), istWeekday(now)];
   return weekday !== 0 && weekday !== 6 && t >= QUIET_TO && t < QUIET_FROM;
 };
 /** The last 15:45 that has passed. */
-const lastClose = (now: number): number => {
+export const lastClose = (now: number): number => {
   const today = now - istMsOfDay(now) + QUIET_FROM;
   return today <= now ? today : today - DAY;
 };
@@ -118,6 +118,11 @@ export class History {
       this.d.onError('the longer run', err);
       return { result: null, changed: false, problem: 'The file with the longer run could not be read. Nothing else is affected. The server log says why.' };
     }
+  }
+  /** True once its own work after the last close is over, or has to wait for another try. The scan comes after it (O20). */
+  settled(): boolean {
+    const now = this.d.now();
+    return !this.busy() && this.state !== 'WAITING' && (now < this.nextTry || (this.store.getKv<HistoryResult>('result')?.ranAt ?? 0) >= lastClose(now));
   }
   idle(): Promise<void> {
     return this.work;

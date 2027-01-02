@@ -8,9 +8,10 @@ import { formatRupees, toPaise } from '../core/money.ts';
 import { daysBefore, openingBreak, openingMissed, openingText } from '../core/day-break.ts';
 import { checkNamed, covers, namedText, type NamedCheck, riskPct } from '../core/named.ts';
 import { levelsText, reached, trailed } from '../core/opening-range.ts';
-import { inPause, leavesVwap, markFor, pauseText } from '../core/paper-tests.ts';
+import { inPause, leavesVwap, markFor, pauseText, RESULTS_UNKNOWN, resultsText } from '../core/paper-tests.ts';
 import { jumpText, priceJump } from '../core/price-jump.ts';
 import { dueHour, inWords, isWeak, oldEnough, profitIsEnough, WAIT_MS, weakestFew, weakness } from '../core/profit-check.ts';
+import { riskAtStop } from '../core/risk-room.ts';
 import { exitedText, signalText, skippedText, takenText } from '../core/reasons.ts';
 import { accountRefused } from '../core/refusal.ts';
 import { scan, type ScanRow } from '../core/signals.ts';
@@ -390,6 +391,12 @@ export class Engine {
   dayPnl(day: string): number {
     return this.d.store.positions(this.mode, day).reduce((sum, p) => sum + (isLive(p) ? this.openPnl(p).net : (p.net ?? 0)), 0);
   }
+  /** O23: what is closed today, and what the open trades lose at their stop-losses, whichever strategy made them. */
+  private roomUsed(today: Position[], live: Position[]): { realised: number; openRisk: number } {
+    // An order that waits for its fill can still become a whole trade (D119).
+    const qty = (p: Position) => (p.state === 'ENTRY_PENDING' ? p.plannedQty : p.filledQty);
+    return { realised: today.reduce((n, p) => n + (isLive(p) ? 0 : (p.net ?? 0)), 0), openRisk: live.reduce((n, p) => n + riskAtStop({ ...p, qty: qty(p) }), 0) };
+  }
   orderRequestsToday(): number {
     return this.guard.countToday();
   }
@@ -399,6 +406,13 @@ export class Engine {
   /** S11: in REPLAY and LIVE there are none, whatever the settings say. */
   private tests(): PaperTests | undefined {
     return this.mode === 'PAPER' ? this.d.cfg().tests : undefined;
+  }
+  /** T3: one line a day. */
+  private resultsUnknown(): void {
+    const [key, day] = ['results-unknown', istDate(this.d.now())];
+    if (this.d.store.getKv<string>(key) === day) return;
+    this.d.store.setKv(key, day);
+    this.say('RISK', 'ok', RESULTS_UNKNOWN);
   }
   /** T2. It goes by the mark on the trade, so switching the test off does not change a trade that is open. */
   private async leaveVwap(watch: Watch, row: ScanRow): Promise<void> {
@@ -454,7 +468,7 @@ export class Engine {
   // ---- pipeline ----
 
   private async decide(watch: Watch, direction: Direction, row: { ts: number; /** When the signal came, if not at the close of the candle. */ at?: number; text: string; indicators: JournalRow['indicators'] }, set: RuleSet | null, candles: Candle[], check?: NamedCheck): Promise<void> {
-    const { gates, execution, charges, orderMax } = this.d.cfg();
+    const { gates, execution, charges, orderMax, riskRoom } = this.d.cfg();
     const { signal: s, limits } = set ?? this.d.cfg();
     const named = set?.named;
     const why = `${set && !set.quiet ? `By the ${set.name} rules. ` : ''}${row.text}`;
@@ -466,6 +480,13 @@ export class Engine {
       const text = pauseText(tests);
       return this.skip({ ...base, code: 'PAUSE', reason: skippedText(why, 'the PAPER test', text) }, 'RISK', text);
     }
+    // Asked once, so the mark on the trade says what was known when the signal came.
+    const reports = tests?.results_skip_on && watch.kind === 'STOCK' ? (this.d.market.resultsToday?.(watch.underlying) ?? 'UNKNOWN') : null;
+    if (reports === 'YES') {
+      const text = resultsText(watch.underlying);
+      return this.skip({ ...base, code: 'RESULTS', reason: skippedText(why, 'the PAPER test', text) }, 'RISK', text);
+    }
+    if (reports === 'UNKNOWN') this.resultsUnknown();
     const block = this.entryBlock();
     if (block) return this.skip({ ...base, code: block.code, reason: skippedText(why, block.code === 'LIVE' ? 'the live gate' : 'the broker check', block.why) }, 'RISK', block.why);
 
@@ -549,6 +570,7 @@ export class Engine {
       estimatedCharges: levels && price && qty > 0 ? computeCharges([{ side, qty, pricePaise: price }, { side: opposite(side), qty, pricePaise: goal }], kind, instrument.exchange, charges).total : 0,
       signalCloseTs: row.at ?? candleClose(row.ts), entryFrom: s.entry_from, entryTo: s.entry_to, squareOff: s.square_off,
       marginAvailable, orderValue: (price ?? 0) * qty, name: watch.underlying, circuit,
+      ...(riskRoom && levels && price ? { riskRoom: { ...this.roomUsed(today, live), thisRisk: Math.abs(price - levels.stop) * qty } } : {}),
     };
     const { results, failed } = runGates(input, gates);
     const detail = { ...base, symbol: instrument.symbol, gates: results };
@@ -562,7 +584,7 @@ export class Engine {
     this.say('SIZER', 'ok', `${instrument.symbol}: ${qty} (limited by ${{ RISK: 'risk per trade', CAP: 'position cap', ORDER: `the exchange's limit of ${maxOrderQty} in one order` }[size!.limitedBy]}${capital < toPaise(limits.capital_rupees) ? `, on the ${formatRupees(capital)} left after losses` : ''})`);
 
     const limit = limitThrough(side, quote!, execution.entry_limit_offset_pct, instrument.tickPaise)!;
-    const mark = markFor(tests, kind);
+    const mark = markFor(tests, kind, reports);
     const p: Position = {
       id: randomUUID(), mode: this.mode, day, instrument, underlying: watch.underlying, direction, side, state: 'ENTRY_PENDING',
       plannedQty: qty, filledQty: 0, exitedQty: 0, entryPaise: price!, exitPaise: null, stopPaise: levels!.stop, targetPaise: levels!.target,

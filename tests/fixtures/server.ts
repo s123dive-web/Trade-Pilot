@@ -13,7 +13,7 @@ export const TEST_PASSWORD = 'only-for-tests';
 export function testEnv(over: Record<string, string> = {}) {
   return readEnv({
     OWNER_PASSWORD_HASH: hashPassword(TEST_PASSWORD), SESSION_SECRET: randomBytes(32).toString('hex'), DATA_KEY: randomBytes(32).toString('base64'),
-    REPLAY_STEP_MS: '1', ...over,
+    REPLAY_STEP_MS: '1', NSE_FEED_ROOT: 'http://127.0.0.1:9', ...over,
   });
 }
 export async function testServer(o: { env?: Record<string, string>; db?: Db } & Partial<Omit<RuntimeDeps, 'env' | 'db'>> = {}) {

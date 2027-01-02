@@ -228,7 +228,9 @@ describe('S10: one door to real orders', () => {
     expect(having(/openLiveBroker/)).toEqual(['server/live.ts', 'server/runtime.ts']);
     expect(readFileSync('server/runtime.ts', 'utf8').match(/openLiveBroker\(/g)).toHaveLength(1);
     expect(having(/\.http\.send\(/)).toEqual(['brokers/kite/api.ts', 'brokers/kite/orders.ts']);
-    expect(having(/\bfetch\(|new WebSocket\(|node:https?['"]/)).toEqual(['brokers/kite/http.ts', 'brokers/kite/ticker.ts', 'server/runtime.ts']);
+    expect(having(/\bfetch\(|new WebSocket\(|node:https?['"]/)).toEqual(['brokers/kite/http.ts', 'brokers/kite/ticker.ts', 'scripts/telegram-setup.ts', 'server/alerts.ts', 'server/filings.ts', 'server/runtime.ts']);
+    // O19 and O21: the three later ones know no Kite address, token or key.
+    for (const f of ['scripts/telegram-setup.ts', 'server/alerts.ts', 'server/filings.ts']) expect(readFileSync(f, 'utf8')).not.toMatch(/kite\.trade|KITE_|accessToken|from .[^']*brokers/);
   });
   it('the repo ships with live trading off', () => {
     expect(readFileSync('.env.example', 'utf8')).toMatch(/^LIVE_TRADING_ENABLED=$/m);

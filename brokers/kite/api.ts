@@ -61,7 +61,7 @@ export class KiteApi {
     const res = await this.http.send(`/instruments/${exchange}`, { headers: this.http.auth(accessToken) }, 60_000);
     return res.text();
   }
-  async candles(token: number, from: string, to: string, accessToken: string, interval: 'minute' | '15minute' = '15minute'): Promise<RawCandle[]> {
+  async candles(token: number, from: string, to: string, accessToken: string, interval: 'minute' | '15minute' | 'day' = '15minute'): Promise<RawCandle[]> {
     const turn = this.historyTurn.then(() => new Promise((r) => setTimeout(r, HISTORY_GAP_MS)));
     const mine = this.historyTurn;
     this.historyTurn = turn;

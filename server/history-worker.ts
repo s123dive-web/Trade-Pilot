@@ -78,7 +78,7 @@ export async function runHistory({ path, used, rest, now, from }: HistoryJobInpu
     const runs: HistoryRun[] = [];
     let last: HistoryOutcome | null = null;
     for (const [id, sets] of plans) {
-      const cfg: EngineConfig = { ...rest, signal: base[0]!.signal, limits: base[0]!.limits, tests: used.tests, profitCheck: used.profitCheck, sets };
+      const cfg: EngineConfig = { ...rest, signal: base[0]!.signal, limits: base[0]!.limits, tests: used.tests, profitCheck: used.profitCheck, riskRoom: used.riskRoom ?? false, sets };
       last = await playHistory({ prices, cfg, halfSpreadPct: used.halfSpreadPct });
       // A step that failed could hide a wrong number, so such a result is not shown.
       if (last.errors.length > 0) return { ok: false, why: `The simulation stopped: ${last.errors[0]}` };

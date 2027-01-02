@@ -51,3 +51,21 @@ export function expectedRows() {
     signal: signal!,
   }));
 }
+
+type Side3 = 'LONG' | 'SHORT';
+/** Made-up cases of change request 2. */
+export const key3 = JSON.parse(readFileSync('sample-data/answer_key_3.json', 'utf8')) as {
+  scan_cases: { id: string; closes_paise: number[]; expect: { scanned: true; tags: string[]; rsi: number; rsi_prev: number; high20_paise: number; ma20_paise: number; run_pct: number; range5_pct: number } | { scanned: false; why: string } }[];
+  liquidity_case: { min_price_rupees: number; min_volume: number; rows: { symbol: string; close_paise: number; volume: number }[]; expect: { illiquid: string[]; order_most_traded_first: string[] } };
+  timemachine: {
+    fixture_file: string; replays: number; seed: number; window: number;
+    cases: {
+      id: string; trade_day: string; entry_slot: number; side: Side3; entry_paise: number; stop_paise: number; target_paise: number;
+      expect: { figure: true; full_days: number; bars_left: number; target: number; stop: number; neither: number; green: number; median_close_paise: number; p5_close_paise: number; p95_close_paise: number; avg_R: number; r_at_target: number } | { figure: false; full_days: number; why: string };
+    }[];
+  };
+  verdict_cases: { target: number; stop: number; neither: number; break_even_share: number | null; expect: { head: string; share_of_decided: number | null; neither_note: boolean } }[];
+  risk_room_cases: { id: string; capital_paise: number; max_daily_loss_pct: number; realised_net_today_paise: number; open_positions: { side: Side3; qty: number; entry_paise: number; stop_paise: number }[]; this_trade_risk_paise: number; expect: { limit_paise: number; open_risk_paise: number; day_if_all_stop_paise: number; pass: boolean } }[];
+  owner_alert_cases: { id: string; rule: { type: 'above' | 'below' | 'pct_move' | 'time'; price?: number; pct?: number; ref?: number; direction?: 'up' | 'down' | 'any'; at_minute?: number; rearm?: boolean }; steps: { price?: number; minute?: number }[]; expect: { rings_at_step_index: number[] } }[];
+};
+export const timeMachineBars = (): { day: string; bars: ([number, number, number, number] | null)[] }[] => JSON.parse(readFileSync('sample-data/timemachine_bars_SAMPLE.json', 'utf8')).days;

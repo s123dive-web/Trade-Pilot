@@ -2,7 +2,7 @@ import type { ChargesFile } from '../core/costs.ts';
 import type { NamedRules } from '../core/named.ts';
 import type { GateId, GateResult } from '../core/gates.ts';
 import type { DayStatus } from '../core/time.ts';
-import type { CircuitLimits, Direction, ExecutionConfig, GateConfig, Instrument, Limits, Mode, PaperTests, Quote, Side, SignalConfig } from '../core/types.ts';
+import type { CircuitLimits, Direction, ExecutionConfig, GateConfig, Instrument, Limits, Mode, PaperTests, Quote, ResultsToday, Side, SignalConfig } from '../core/types.ts';
 import type { OrderStatus, OrderType } from '../brokers/types.ts';
 
 export const AGENTS = ['SCANNER', 'RISK', 'SIZER', 'EXECUTOR', 'LOGGER', 'EQUITY', 'EXPLAINER'] as const;
@@ -158,6 +158,8 @@ export interface MarketData {
   volumes?(instruments: Instrument[]): Promise<ReadonlyMap<string, number> | null>;
   /** G11: a stock's circuit limits for today, or null when they are not known. */
   circuit(instrument: Instrument): Promise<CircuitLimits | null>;
+  /** T3 (O21): whether this stock reports results today. Left out: not known. */
+  resultsToday?(symbol: string): ResultsToday;
 }
 
 export interface Watch {
@@ -176,6 +178,8 @@ export interface EngineConfig {
   tests?: PaperTests;
   /** O15: whether trades opened now get the hourly profit check. Never in REPLAY. */
   profitCheck?: boolean;
+  /** O23: G12 is checked. Left out: it is not. */
+  riskRoom?: boolean;
   /** The sets of rules in use, in this order: two side by side (D78, PAPER only) or a named strategy beside another set (D103). Left out: `signal` and `limits` are the only set. */
   sets?: RuleSet[];
   /** D99: the most the exchange takes in one order, in units, by index. Left out in REPLAY and for past days: not checked. */

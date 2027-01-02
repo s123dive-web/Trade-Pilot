@@ -8,13 +8,14 @@ import { Journal } from './screens/journal.tsx';
 import { KiteReturn } from './screens/kite-return.tsx';
 import { Login } from './screens/login.tsx';
 import { ResultsScreen } from './screens/results.tsx';
+import { ScanScreen } from './screens/scan.tsx';
 import { SettingsScreen } from './screens/settings.tsx';
 import { Numbers, Today } from './screens/today.tsx';
 import { shortTime } from '../../core/time.ts';
 import { Banner, Brand, Credit, Failed, Icon, Loading, Logo, type IconName } from './ui.tsx';
 import { useWide } from './width.ts';
 
-const TABS = ['today', 'charts', 'journal', 'results', 'connect', 'settings'] as const;
+const TABS = ['today', 'charts', 'scan', 'journal', 'results', 'connect', 'settings'] as const;
 export type Tab = (typeof TABS)[number];
 const tabFromUrl = (): Tab => TABS.find((t) => location.hash === `#${t}`) ?? 'today';
 const go = (tab: Tab): void => {
@@ -67,6 +68,7 @@ export function App() {
         {!state ? error ? <Failed error={error} retry={() => location.reload()} /> : <Loading what="the dashboard" /> : null}
         {state && tab === 'today' && <Today state={state} />}
         {state && tab === 'charts' && <Charts state={state} />}
+        {state && tab === 'scan' && <ScanScreen mode={state.mode} version={state.conditions.map((c) => c.id).join()} />}
         {state && tab === 'journal' && <Journal version={state.feed[0]?.id ?? 0} mode={state.mode} />}
         {state && tab === 'results' && <ResultsScreen version={state.closed.length} mode={state.mode} />}
         {state && tab === 'connect' && <Connect mode={state.mode} version={`${state.mode} ${state.feed[0]?.id} ${state.conditions.map((c) => c.id).join()}`} />}

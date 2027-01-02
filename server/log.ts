@@ -14,6 +14,7 @@ export function scrub(text: string): string {
   return out
     .replace(/((?:access_token|request_token|api_key|api_secret|checksum|enctoken|user_id)["']?\s*[=:]\s*["']?)[^\s"'&,}]+/gi, '$1[hidden]')
     .replace(/(authorization["']?\s*[:=]\s*["']?(?:token|bearer)\s+)[^\s"',}]+/gi, '$1[hidden]')
+    .replace(/\b(?:bot)?\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g, '[hidden]')
     .replace(/sk-ant-[A-Za-z0-9_-]+/g, '[hidden]');
 }
 

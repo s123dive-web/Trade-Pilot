@@ -138,7 +138,8 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
     const show = str(field(query, 'show')) ?? '';
     const kinds = Object.hasOwn(SHOW, show) ? SHOW[show]! : null;
     const rows = rt.db.journal({ mode, day, underlying: str(field(query, 'instrument')) }).filter((r) => !kinds || kinds.includes(r.kind));
-    return { mode, label, rows, ...facets, summaries: rt.summaries(mode, facets.days.filter((d) => !day || d === day)) };
+    const replays = rt.replaysOf(mode, rows.flatMap((r) => (r.kind === 'TAKEN' && r.positionId ? [r.positionId] : [])));
+    return { mode, label, rows, ...facets, replays, summaries: rt.summaries(mode, facets.days.filter((d) => !day || d === day)) };
   };
   app.get('/api/journal', async (req) => journalPage(req.query));
   app.get('/api/journal.csv', async (req, reply) => {
@@ -163,6 +164,11 @@ export async function buildApp(rt: Runtime, o: AppOptions = {}): Promise<Fastify
   app.post('/api/history/run', async (_req, reply) => answer(reply, rt.runHistory()));
   app.get('/api/live', async () => rt.liveInfo());
   app.get('/api/connect', async () => rt.connect());
+  app.get('/api/filings', async () => rt.filingsPage());
+  app.get('/api/scan', async () => rt.scanPage());
+  app.post('/api/scan/run', async (_req, reply) => answer(reply, rt.runScan()));
+  app.get('/api/alerts', async () => rt.alertsPage());
+  app.post('/api/alerts/test', async (_req, reply) => answer(reply, await rt.alerts.test()));
   app.get('/api/ai', async () => rt.aiInfo());
   app.get('/api/settings', async () => rt.settingsPage());
   app.put('/api/settings', async (req, reply) => {

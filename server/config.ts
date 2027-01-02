@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ChargesFile } from '../core/costs.ts';
 import { toPaise } from '../core/money.ts';
 import { checkNamedRules, type NamedRules } from '../core/named.ts';
+import { checkScanConfig, type ScanConfig } from '../core/scan.ts';
 import { fromIst, type HolidayFile } from '../core/time.ts';
 import type { FiveYears, PastFigures, PastTest } from './api-types.ts';
 import type { Candle, ExecutionConfig, GateConfig, Limits, PaperTests, SignalConfig } from '../core/types.ts';
@@ -58,6 +59,14 @@ export function loadNamed(files: string[] = ['config/shraddha-1.json', 'config/s
       return [];
     }
   });
+}
+/** O20. null when the file is missing or a value is wrong. */
+export function loadScanConfig(): ScanConfig | null {
+  try {
+    return checkScanConfig(readJson('config/scan.json'));
+  } catch {
+    return null;
+  }
 }
 export const loadReplayCharges = (): ChargesFile => readJson('config/charges.replay-fixture.json') as ChargesFile;
 export const loadCharges = (): ChargesFile => readJson('config/charges.json') as ChargesFile;

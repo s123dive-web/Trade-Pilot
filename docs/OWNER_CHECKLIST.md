@@ -7,7 +7,7 @@ Things only you can do. Nothing here has been tried on a real Zerodha account.
 2. [ ] Rent a small server and set it up with `docs/DEPLOYMENT.md`. A static IP is needed only for LIVE.
 3. [ ] In the Kite app settings, set the redirect URL to `https://YOUR-ADDRESS/kite/callback`.
 4. [ ] On the server: copy `.env.example` to `.env`, run `npm run hash-password` and `npm run make-keys`, and fill in the values. Never commit `.env`.
-5. [ ] Compare `config/charges.json` with zerodha.com/charges. It was filled in from that page on 26 Dec 2026 (D43).
+5. [ ] Compare `config/charges.json` with zerodha.com/charges. It was last compared with that page on 2 Jan 2027 (D120).
 6. [ ] Compare `config/holidays.json` with the NSE and BSE lists. It covers 28 Dec 2026 to 31 Dec 2027 (D43). The exchanges sometimes add a holiday during the year: check their circulars each month, add it and restart. Fill in 2028 in December 2027. Do the same with the largest order sizes in `config/order-limits.json` (D99).
 7. [ ] In Settings, add your stocks and choose the indices to watch.
 8. [ ] Restart the server after changing any file in `config/` or `.env`.
@@ -36,6 +36,25 @@ Tested only with a stand-in for the AI, never with a real key.
 1. [ ] Put your own key in `.env` as `ANTHROPIC_API_KEY` and restart. Your AI provider charges for each call; check its current prices.
 2. [ ] In Settings, open "AI explainer", pick a model, tick "Use AI for explanations" and save.
 3. [ ] Play REPLAY once. Rows on the Journal screen say "AI-written" with the plain reason under them.
+
+## Alerts on your phone (optional)
+Tested only with a stand-in for Telegram, never with a real bot.
+
+1. [ ] In Telegram, open BotFather, send `/newbot` and follow its questions. It gives you a token. Show it to nobody.
+2. [ ] Put the token in `.env` as `TELEGRAM_BOT_TOKEN`.
+3. [ ] Open your new bot in Telegram and send it any message.
+4. [ ] In the app's folder run `npm run telegram-setup`. It prints your chat ID. If it prints more than one, somebody else wrote to your bot: take your own.
+5. [ ] Put that number in `.env` as `TELEGRAM_CHAT_ID` and restart the app.
+6. [ ] In Settings, under Alerts, press "Send a test alert". It arrives within a few seconds.
+7. [ ] On the next market day a morning message comes at 09:00 and the day summary at 15:40. Alerts stop when the computer is off, asleep or offline.
+
+## First day with scan, filings and time machine
+Built on stand-ins for Kite and the NSE.
+
+1. [ ] After 15:45, with that day's Zerodha login, open Scan. About 200 stocks were asked and few failed. Compare the close of two of them with the Kite app.
+2. [ ] On Today, "Filings for your watchlist" has a time of reading and no warning. Compare one filing with the NSE's page.
+3. [ ] After the next close the app saves one-minute prices of your stocks. From then on a stock trade shows its time machine, or the reason why not.
+4. [ ] "Keep room in the daily loss limit" (G12) and the results-day test (T3) are off. Switch them on only if you want them. Nobody knows whether they help.
 
 ## Before LIVE
 LIVE places real orders and can lose real money. It was tested only against a mock Kite server, never with a real order. It is off until you do every step.

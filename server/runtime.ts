@@ -8,17 +8,19 @@ import { peakUse } from '../core/money-in-use.ts';
 import { LIVE_PHRASE, liveChecks, MIN_PAPER_SESSIONS, MIN_PAPER_TRADES, paperProven, phraseHolds, rulesOf, type LiveCheck, type PaperRecord } from '../core/live-gate.ts';
 import { lossFloor } from '../core/gates.ts';
 import { dayText } from '../core/reasons.ts';
+import { movingPct } from '../core/scan.ts';
 import { ema } from '../core/indicators.ts';
 import { scan, waitingFor } from '../core/signals.ts';
 import { checkNamed, covers, entryWindow, namedText, opensWith, warmupOf, type NamedRules } from '../core/named.ts';
-import { changes, LIMITS, listChanges, LIVE_LIMITS, PROFIT_CHECK, SIGNAL, TESTS } from '../core/setting-names.ts';
+import { ruleText } from '../core/alerts.ts';
+import { ALERTS, changes, LIMITS, listChanges, LIVE_LIMITS, PROFIT_CHECK, RISK_ROOM, SIGNAL, TESTS } from '../core/setting-names.ts';
 import { howSure } from '../core/how-sure.ts';
 import { limitsInRupees, type LimitsInRupees } from '../core/limits-in-rupees.ts';
 import { splits, summarise, type SplitTrade } from '../core/results.ts';
 import { leftAlonePrice } from '../core/left-alone.ts';
 import { opposite, stopPct, targetPct } from '../core/sizing.ts';
 import { CANDLE_MS, DAY, dayStatus, dayWords, SESSION_CLOSE, isSessionOpen, istDate, istMsOfDay, istTime, shortTime, MINUTE, type DayStatus, type HolidayFile } from '../core/time.ts';
-import type { Candle, Instrument, Limits, Mode, SignalConfig } from '../core/types.ts';
+import type { Candle, Instrument, Limits, Mode, ResultsToday, SignalConfig } from '../core/types.ts';
 import { setForNow } from '../core/strategy-day.ts';
 import { KiteApi, KiteError } from '../brokers/kite/api.ts';
 import { KiteHttp } from '../brokers/kite/http.ts';
@@ -27,10 +29,12 @@ import { ReplayBroker } from '../brokers/replay.ts';
 import { ACCOUNT_REFUSED_KEY, capitalSinceKey, Engine, KILL_KEY, type KillState, type LossId, openingKey } from '../engine/engine.ts';
 import { ReplayClock, ReplayDriver, ReplayMarket, SAMPLE } from '../engine/replay-driver.ts';
 import type { Agent, EngineConfig, JournalRow, Position, RuleSet, Watch } from '../engine/types.ts';
-import type { AiInfo, AppState, ChartData, Condition, ConnectState, FileStatus, HistoryLongPage, HistoryPage, HistoryUsed, LiveInfo, ModeAnswer, ModeResults, ResultsPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
+import type { AiInfo, AlertsPage, AppState, ChartData, Condition, ConnectState, FileStatus, FilingsPage, HistoryLongPage, HistoryPage, HistoryUsed, LiveInfo, ModeAnswer, ModeResults, Replay, ResultsPage, ScanPage, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues, Watching } from './api-types.ts';
+import { Alerts } from './alerts.ts';
 import { Backup } from './backup.ts';
-import { loadCharges, loadHalfSpread, loadHolidays, loadNamed, loadPastValues, loadOrderLimits, loadReplayCharges, loadSampleCandles, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
+import { loadCharges, loadHalfSpread, loadHolidays, loadNamed, loadPastValues, loadOrderLimits, loadReplayCharges, loadSampleCandles, loadScanConfig, loadStrategy, loadTuned, type StrategyFile } from './config.ts';
 import type { Db } from './db.ts';
+import { filingAlert, Filings } from './filings.ts';
 import type { Env } from './env.ts';
 import { History } from './history.ts';
 import { KiteSession } from './kite-session.ts';
@@ -38,12 +42,14 @@ import { openLiveBroker } from './live.ts';
 import { log } from './log.ts';
 import { PriceFeed } from './price-feed.ts';
 import { Records } from './records.ts';
+import { Scanner } from './scanner.ts';
+import { replayOf, TimeMachine } from './time-machine.ts';
 import { validPostback } from './postback.ts';
 import { loadSettings, looserLimits, saveNamed, saveSection, saveStrategyValues, strategySets, type SetUse, testIsOn, testsTurnedOn } from './settings.ts';
 
 const AGENT_INFO: [Agent, string, string][] = [
   ['SCANNER', 'Scanner', 'Reads finished 15-minute candles and raises signals'],
-  ['RISK', 'Risk Check', 'Blocks a signal that fails any of the eleven gates'],
+  ['RISK', 'Risk Check', 'Blocks a signal that fails any of the twelve gates'],
   ['SIZER', 'Sizer', 'Works out the quantity'],
   ['EXECUTOR', 'Executor', 'Places entry, stop-loss and exit orders'],
   ['LOGGER', 'Logger', 'Writes every decision with its reason'],
@@ -74,6 +80,8 @@ const closedTrade = (p: Position): SplitTrade => ({
   underlying: p.underlying, kind: p.instrument.kind === 'OPTION' ? 'OPTION' : 'STOCK', reason: p.exitReason!, test: p.test,
 });
 
+/** T3 never acts on past days, because past results calendars are not kept (O21). */
+const pastTests = ({ results_skip_on: _t3, ...rest }: Settings['tests']): Settings['tests'] => rest;
 const noteOf = (p: Position): string | null => (p.exitReason === 'PROFIT_CHECK' ? (p.exitNote ?? null) : null);
 /** Enough candles before a trade for every average: the same 14 days the price feed reads. */
 const WARM_UP_MS = 14 * DAY;
@@ -85,8 +93,11 @@ function changedText(before: Settings, after: Settings): string {
     ...changes(LIMITS, before.paper, after.paper).map((t) => `PAPER: ${t}`),
     ...changes(LIVE_LIMITS, before.live, after.live).map((t) => `LIVE: ${t}`),
     ...changes(SIGNAL, before.signal, after.signal),
-    ...changes(TESTS, before.tests, after.tests).map((t) => `PAPER test: ${t}`),
+    ...changes(TESTS, { results_skip_on: false, ...before.tests }, { results_skip_on: false, ...after.tests }).map((t) => `PAPER test: ${t}`),
     ...changes(PROFIT_CHECK, before.profitCheck, after.profitCheck),
+    ...changes(RISK_ROOM, before.riskRoom, after.riskRoom),
+    ...changes(ALERTS, before.alerts, after.alerts).map((t) => `Alerts: ${t}`),
+    ...listChanges(before.alerts.rules.map(ruleText), after.alerts.rules.map(ruleText)).map((t) => `Your alerts: ${t}`),
     ...changes([['enabled', 'AI'], ['model', 'AI model']], before.ai, after.ai),
     ...(before.server.static_ip === after.server.static_ip ? [] : ['Static IP address']),
   ];
@@ -122,6 +133,8 @@ export interface RuntimeDeps {
   backupDir?: string;
   /** Where past prices are kept (O16). Left out, that section is off. */
   historyPath?: string;
+  /** Where the prices of the time machine are kept (O22). Left out, it is off. */
+  timeMachinePath?: string;
 }
 
 /** How long the switch to LIVE waits for the PAPER trades to close (D94). */
@@ -171,6 +184,11 @@ export class Runtime {
   private readonly records: Records;
   private readonly backup: Backup;
   private readonly history: History | null;
+  readonly alerts: Alerts;
+  private readonly scanCfg = loadScanConfig();
+  private readonly scanner: Scanner | null;
+  private readonly filings: Filings;
+  private readonly timeMachine: TimeMachine | null;
   private readonly ai: AiClient | null;
   /** D97: a check of the login is on its way, and the owner has been told about this block. */
   private checkingLogin = false;
@@ -213,6 +231,121 @@ export class Runtime {
       path: d.historyPath, now: this.now, api: this.kite?.api ?? null, accessToken: () => this.kite?.session.accessToken() ?? null, used: () => this.historyUsed(),
       rest: () => ({ gates: this.strategy.gates, execution: this.paperExecution, charges: this.charges }), onChange: this.changed, onError: (what, err) => log('history', `${what}: failed`, err),
     }) : null;
+    this.scanner = this.history && new Scanner({
+      db: d.db, now: this.now, api: this.kite?.api ?? null, accessToken: () => this.kite?.session.accessToken() ?? null, cfg: this.scanCfg,
+      moved: this.strategySets.named.map((n) => n.rules).find((r) => r.kind === 'day-break') ?? null, free: () => this.history!.settled(), lastMarketDay: () => this.lastMarketDay(),
+      sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)), onChange: this.changed, onError: (what, err) => log('scan', `${what}: failed`, err),
+    });
+    this.timeMachine = this.scanner && d.timeMachinePath ? new TimeMachine({
+      path: d.timeMachinePath, db: d.db, now: this.now, api: this.kite?.api ?? null, accessToken: () => this.kite?.session.accessToken() ?? null, stocks: () => this.saved.watchlist.stocks, charges: this.charges,
+      free: () => this.history!.settled() && this.scanner!.settled(), lastMarketDay: () => this.lastMarketDay(),
+      sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)), onChange: this.changed, onError: (what, err) => log('time machine', `${what}: failed`, err),
+    }) : null;
+    this.alerts = this.buildAlerts();
+    this.filings = new Filings({
+      db: d.db, now: this.now, root: d.env.nseRoot, stocks: () => this.saved.watchlist.stocks, tradingDay: () => this.today().kind === 'TRADING', onChange: this.changed, onError: (what, err) => log('filings', `${what}: failed`, err),
+      onNew: (f) => {
+        const since = this.alerts.filingsSince();
+        if (since !== null && f.ts >= since) this.alerts.raise(`FILING:${f.id}`, 'APP', filingAlert(f));
+      },
+    });
+  }
+
+  /** O19. It reads what is stored already, and nothing waits for it. */
+  private buildAlerts(): Alerts {
+    const quoteOf = (name: string) => {
+      const w = this.feed?.watches.find((x) => x.underlying === name);
+      return w ? { id: w.instrument.id, quote: this.feed!.quote(w.instrument.id) } : null;
+    };
+    return new Alerts({
+      db: this.db, now: this.now, steady: this.steady, root: this.env.telegramRoot, token: this.env.telegramToken, chatId: this.env.telegramChatId,
+      settings: () => this.saved, mode: () => this.mode, conditions: () => this.conditions(), tradingDay: () => this.today().kind === 'TRADING',
+      loggedIn: () => this.kite?.session.accessToken() != null, killed: () => this.db.getKv<KillState>(KILL_KEY)?.on === true, strategies: () => this.ticked(),
+      price: (name) => {
+        const q = quoteOf(name)?.quote;
+        return q && this.now() - q.ts <= this.strategy.gates.max_tick_age_seconds * 1000 ? q.ltp : null;
+      },
+      ref: (name) => this.lastClose(quoteOf(name)?.id),
+      say: (text) => this.note(text), onChange: this.changed,
+    });
+  }
+  /** Everything that is ticked under "Strategies that trade", in words. */
+  private ticked(): string[] {
+    const { both, switchDaily } = this.saved.strategy;
+    const main = this.namedOnly ? [] : both ? ['Default', 'Tuned'] : switchDaily ? ['Tuned, then Default'] : [{ default: 'Default', tuned: 'Tuned' }[this.setOf({ rules: rulesOf(this.signalConfig(this.saved)) } as Position)] ?? 'Your own values'];
+    return [...main, ...this.named.map((r) => r.name)];
+  }
+  /** Yesterday's last price: the close of the last 15-minute candle of the market day before today, or null when it is not known (O19). */
+  private lastClose(id: string | undefined): number | null {
+    if (!id || !this.feed) return null;
+    const today = istDate(this.now());
+    const before = this.feed.before.get(id);
+    const last = [...(this.feed.candles.get(id) ?? []), ...(before?.day === today ? before.candles : [])].filter((c) => istDate(c.ts) < today).reduce<Candle | null>((a, c) => (a && a.ts >= c.ts ? a : c), null);
+    if (!last) return null;
+    // No market day may lie between that candle and today.
+    for (let ts = this.now() - DAY; istDate(ts) > istDate(last.ts); ts -= DAY) if (dayStatus(ts, this.holidays).kind !== 'CLOSED') return null;
+    return last.close;
+  }
+  /** The last market day that has closed, with its prices settled at 15:45, or null when a day on the way is not known. */
+  private lastMarketDay(): string | null {
+    for (let ts = istMsOfDay(this.now()) >= (SESSION_CLOSE + 15) * MINUTE ? this.now() : this.now() - DAY, n = 0; n < 15; ts -= DAY, n++) {
+      const { kind } = dayStatus(ts, this.holidays);
+      if (kind !== 'CLOSED') return kind === 'TRADING' ? istDate(ts) : null;
+    }
+    return null;
+  }
+  filingsPage(): FilingsPage {
+    return this.filings.page();
+  }
+  /** O21 item 1: how far a watched stock is from yesterday's last price, when that is far. From today's last price. */
+  private movingOf(w: Watch, fresh = false): number | null {
+    const q = this.feed?.quote(w.instrument.id);
+    const now = this.now();
+    if (!q || !this.scanCfg || istDate(q.ts) !== istDate(now) || (fresh && now - q.ts > this.strategy.gates.max_tick_age_seconds * 1000)) return null;
+    const ref = this.lastClose(w.instrument.id);
+    return ref === null ? null : movingPct(q.ltp, ref, this.scanCfg.moving_pct);
+  }
+  private marks(): AppState['marks'] {
+    if (this.mode === 'REPLAY') return {};
+    return Object.fromEntries(this.saved.watchlist.stocks.flatMap((name) => {
+      const w = this.feed?.watches.find((x) => x.underlying === name);
+      const [moving, results] = [w ? this.movingOf(w) : null, this.filings.resultsToday(name) === 'YES'];
+      return moving === null && !results ? [] : [[name, { ...(moving === null ? {} : { moving }), ...(results ? { results: true as const } : {}) }]];
+    }));
+  }
+  /** One line in Activity for each stock, day and direction. */
+  private reportMoving(): void {
+    const now = this.now();
+    if (this.mode === 'REPLAY' || !isSessionOpen(now) || this.today().kind !== 'TRADING') return;
+    const day = istDate(now);
+    const was = this.db.getKv<{ day: string; told: string[] }>('moving');
+    const told = was?.day === day ? was.told : [];
+    const found = (this.feed?.watches ?? []).filter((w) => w.kind === 'STOCK').flatMap((w) => {
+      const pct = this.movingOf(w, true);
+      const key = `${w.underlying} ${(pct ?? 0) > 0 ? 'up' : 'down'}`;
+      return pct === null || told.includes(key) ? [] : [{ key, text: `${key} ${Math.abs(pct).toFixed(1)}%` }];
+    });
+    if (found.length === 0) return;
+    this.db.setKv('moving', { day, told: [...told, ...found.map((f) => f.key)] });
+    for (const f of found) this.note(`Moving from yesterday's last price: ${f.text}`);
+  }
+  /** O22: for the journal. */
+  replaysOf(mode: Mode, ids: string[]): Record<string, Replay> {
+    if (mode === 'REPLAY' || !this.timeMachine) return {};
+    const want = new Set(ids);
+    return Object.fromEntries(this.db.positions(mode).filter((p) => want.has(p.id)).flatMap((p) => {
+      const r = replayOf(p, this.db, this.now());
+      return r ? [[p.id, r]] : [];
+    }));
+  }
+  scanPage(): ScanPage | null {
+    return this.scanner?.page() ?? null;
+  }
+  runScan(): ModeAnswer {
+    return this.scanner?.run() ?? { ok: false, why: 'This part is off, because config/charges.json is not filled in.' };
+  }
+  alertsPage(): AlertsPage {
+    return this.alerts.page();
   }
 
   /** Call once after construction. Recovers open work before anything else (O6 Restart). */
@@ -228,9 +361,13 @@ export class Runtime {
   async stop(): Promise<void> {
     clearInterval(this.clock);
     this.explainer.clear();
+    await this.filings.stop();
+    await this.timeMachine?.stop();
+    await this.scanner?.stop();
     await this.history?.stop();
     await this.stopReplay();
     await this.settle();
+    await this.alerts.idle();
     this.feed?.stop();
   }
   /** Resolves when the PAPER and LIVE work started so far is done. */
@@ -316,10 +453,11 @@ export class Runtime {
         ensureQuote: async (i: Instrument) => (await this.feed?.ensureQuote(i)) ?? null,
         options: () => this.feed?.options() ?? [],
         circuit: async (i: Instrument) => (await this.feed?.circuit(i)) ?? null,
+        ...(mode === 'PAPER' ? { resultsToday: (symbol: string): ResultsToday => this.filings.resultsToday(symbol) } : {}),
         volumes: async (list: Instrument[]) => (await this.feed?.volumes(list)) ?? null,
       },
       cfg: (): EngineConfig => ({
-        signal: this.signalConfig(mode === 'LIVE' ? this.saved : this.settings), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges, profitCheck: this.saved.profitCheck.enabled,
+        signal: this.signalConfig(mode === 'LIVE' ? this.saved : this.settings), gates: this.strategy.gates, execution: this.strategy.execution, limits: limits(), charges: this.charges, profitCheck: this.saved.profitCheck.enabled, riskRoom: this.saved.riskRoom.enabled,
         ...(mode === 'PAPER' ? { tests: this.saved.tests, execution: this.paperExecution } : {}),
         sets: this.ruleSets(mode, limits()),
         orderMax: this.orderMax,
@@ -406,7 +544,7 @@ export class Runtime {
     const { tuned, default: base } = this.strategySets;
     return {
       watchlist: this.saved.watchlist, sets: [...(tuned ? [this.ruleSet('tuned', tuned)] : []), this.ruleSet('default', base)],
-      tests: this.saved.tests, profitCheck: this.saved.profitCheck.enabled, halfSpreadPct: loadHalfSpread(),
+      tests: pastTests(this.saved.tests), profitCheck: this.saved.profitCheck.enabled, halfSpreadPct: loadHalfSpread(), ...(this.saved.riskRoom.enabled ? { riskRoom: true as const } : {}),
     };
   }
   historyPage(): HistoryPage | null {
@@ -602,10 +740,15 @@ export class Runtime {
     this.guard('candle check', () => this.reportCheck());
     this.guard('daily switch', () => this.reportPart());
     this.guard('past prices', () => this.history?.second());
+    this.guard('scan', () => this.scanner?.second());
+    this.guard('time machine', () => this.timeMachine?.second());
+    this.guard('moving', () => this.reportMoving());
+    this.guard('filings', () => this.mode !== 'REPLAY' && this.filings.second());
     this.guard('day summary', () => {
       const day = istDate(this.now());
       if (this.paper && this.mode !== 'REPLAY' && istMsOfDay(this.now()) >= SESSION_CLOSE * MINUTE && !this.db.getKv(summaryKey(this.mode, day))) this.summariseDay(this.mode, day);
     });
+    this.guard('alerts', () => this.alerts.second());
   }
   private endOfSession(): void {
     if (this.kite?.session.expire()) this.note('The Zerodha session ended at 06:00, as it does every day. Log in again to continue.');
@@ -857,6 +1000,8 @@ export class Runtime {
     if (Object.keys(locked).length > 0) return { settings: this.settings, errors: locked };
     const tests = section === 'tests' ? this.testsRefused(values) : {};
     if (Object.keys(tests).length > 0) return { settings: this.settings, errors: tests };
+    const room = section === 'riskRoom' ? this.roomRefused(values) : {};
+    if (Object.keys(room).length > 0) return { settings: this.settings, errors: room };
     const before = this.settings;
     const r = saveSection(this.db, this.strategy, section, values);
     if (Object.keys(r.errors).length === 0) {
@@ -864,6 +1009,7 @@ export class Runtime {
       if (r.settings.paper.capital_rupees !== before.paper.capital_rupees) this.db.setKv(capitalSinceKey('PAPER'), this.now());
       if (r.settings.live.capital_rupees !== before.live.capital_rupees) this.db.setKv(capitalSinceKey('LIVE'), this.now());
       if (section === 'watchlist') this.feed?.reload();
+      if (section === 'alerts') this.alerts.rulesSaved(before.alerts.rules, r.settings.alerts.rules);
       this.db.addEvent({ mode: this.mode, ts: this.now(), agent: 'LOGGER', text: `The owner saved the ${section} settings. ${changedText(before, this.settings)}` });
       this.changed();
     }
@@ -888,6 +1034,11 @@ export class Runtime {
       : this.saved.strategy.both ? 'A PAPER test cannot be turned on while both sets are in use, or the results could not be told apart. Under Numbers for Default and Tuned, press "Use default values" or "Use tuned values" first.'
       : this.saved.strategy.switchDaily ? 'A PAPER test cannot be turned on while the daily switch is on. Under Numbers for Default and Tuned, press "Use default values" or "Use tuned values" first.' : null;
     return why ? Object.fromEntries(testsTurnedOn(this.saved.tests, values).map((k) => [k, why])) : {};
+  }
+  /** O23 item 5: off is a looser limit, so it is refused as one (D57). On is always allowed. */
+  private roomRefused(values: unknown): SettingErrors {
+    const when = this.saved.riskRoom.enabled && (values as { enabled?: unknown } | null)?.enabled === false ? this.liveInPlay() : null;
+    return when ? { enabled: `Cannot be turned off ${when}` } : {};
   }
   /** Why LIVE limits can only get stricter now, or null (D57). */
   private liveInPlay(): string | null {
@@ -1048,6 +1199,7 @@ export class Runtime {
       peak: peakUse([...closed, ...live]),
       flow: this.flowCounts(replay ? undefined : day),
       watching: this.watching(),
+      marks: this.marks(),
       watchlist: replay ? 1 : this.settings.watchlist.indices.length + this.settings.watchlist.stocks.length,
       kill: engine.kill(),
       conditions: this.conditions(),
@@ -1057,6 +1209,7 @@ export class Runtime {
         return {
           id: p.id, symbol: p.instrument.symbol, direction: p.direction, side: p.side, state: p.state, qty: p.filledQty || p.plannedQty,
           entry: p.entryPaise, stop: p.stopPaise, target: p.targetPaise, last: this.lastPrice(p), ...pnl, set: set(p), ...(p.byIndex ? { byIndex: { name: p.underlying, stop: p.byIndex.stop, target: p.byIndex.target, ...(p.byIndex.trail === undefined ? {} : { moves: true as const }) } } : {}), openedAt: p.openedAt,
+          ...(this.timeMachine ? { replay: replayOf(p, this.db, this.now()) } : {}),
         };
       }),
       closed: closed

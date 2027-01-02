@@ -18,10 +18,10 @@ const good: GateInput = {
 const failed = (over: Partial<GateInput>): GateId | null => runGates({ ...good, ...over }, strategy.gates).failed?.id ?? null;
 
 describe('O4 gates', () => {
-  it('a clean signal passes all eleven, in order', () => {
+  it('a clean signal passes all twelve, in order', () => {
     const r = runGates(good, strategy.gates);
     expect(r.failed).toBeNull();
-    expect(r.results.map((x) => x.id)).toEqual(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G11']);
+    expect(r.results.map((x) => x.id)).toEqual(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G11', 'G12']);
   });
   it('stops at the first failure', () => {
     const r = runGates({ ...good, killOn: true, sessionValid: false }, strategy.gates);

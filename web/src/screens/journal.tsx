@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { GATE_NAMES } from '../../../core/gates.ts';
 import { dayWords, istTime } from '../../../core/time.ts';
-import type { GateId, JournalPage, JournalRow } from '../../../server/api-types.ts';
+import type { GateId, JournalPage, JournalRow, Replay } from '../../../server/api-types.ts';
 import { useApi } from '../api.ts';
 import { Card, Empty, Failed, Icon, Loading, Money, type IconName } from '../ui.tsx';
 
@@ -13,7 +13,7 @@ const KINDS: Record<JournalRow['kind'], [string, IconName]> = {
   SYSTEM: ['System', 'info'],
 };
 /** What stopped a signal when it was not one of the gates. */
-const OTHER_STOPS: Record<string, string> = { PAUSE: 'Midday pause', SIZE: 'Trade size', CONTRACT: 'No fitting contract', ORDER: 'Order not filled' };
+const OTHER_STOPS: Record<string, string> = { PAUSE: 'Midday pause', RESULTS: 'Results day', SIZE: 'Trade size', CONTRACT: 'No fitting contract', ORDER: 'Order not filled' };
 const stopName = (code: string): string => (code in GATE_NAMES ? `${code} ${GATE_NAMES[code as GateId]}` : OTHER_STOPS[code] ?? code);
 
 const SHOW = [['', 'All'], ['trades', 'Trades'], ['skipped', 'Skipped']] as const;
@@ -80,7 +80,7 @@ export function Journal({ version, mode }: { version: number; mode: string }) {
           </Card>
         )}
         {byDay(rows.slice(0, limit)).map(([d, shown]) => (
-          <Day key={d} day={d} shown={shown} all={rows.filter((r) => r.day === d)} summary={instrument || show ? undefined : data?.summaries.find((s) => s.day === d)} />
+          <Day key={d} day={d} shown={shown} all={rows.filter((r) => r.day === d)} replays={data!.replays} summary={instrument || show ? undefined : data?.summaries.find((s) => s.day === d)} />
         ))}
         {rows.length > limit && <button onClick={() => setLimit(limit + PAGE)}>Show {Math.min(PAGE, rows.length - limit)} older rows</button>}
       </div>
@@ -102,7 +102,7 @@ function Stops({ rows }: { rows: JournalRow[] }) {
   );
 }
 
-function Day({ day, shown, all, summary }: { day: string; shown: JournalRow[]; all: JournalRow[]; summary: JournalPage['summaries'][number] | undefined }) {
+function Day({ day, shown, all, replays, summary }: { day: string; shown: JournalRow[]; all: JournalRow[]; replays: JournalPage['replays']; summary: JournalPage['summaries'][number] | undefined }) {
   const net = netOf(all);
   const facts = [[count(all, 'TAKEN'), 'taken'], [count(all, 'SKIPPED', 'NOT_FILLED'), 'skipped'], [count(all, 'EXITED'), 'closed']] as const;
   return (
@@ -119,7 +119,7 @@ function Day({ day, shown, all, summary }: { day: string; shown: JournalRow[]; a
         </div>
       )}
       <ul className="journal">
-        {shown.map((r) => <Row key={r.id} r={r} />)}
+        {shown.map((r) => <Row key={r.id} r={r} replay={r.kind === 'TAKEN' && r.positionId ? replays[r.positionId] : undefined} />)}
       </ul>
     </section>
   );
@@ -127,7 +127,7 @@ function Day({ day, shown, all, summary }: { day: string; shown: JournalRow[]; a
 
 const fixed = (v: number | null) => (v === null ? 'none' : v.toFixed(2));
 
-function Row({ r }: { r: JournalRow }) {
+function Row({ r, replay }: { r: JournalRow; replay: Replay | undefined }) {
   const [word, icon] = KINDS[r.kind];
   const i = r.indicators;
   const name = r.symbol ?? r.underlying;
@@ -146,6 +146,7 @@ function Row({ r }: { r: JournalRow }) {
         </div>
         {r.aiText && <p className="why">{r.aiText} <span className="ai">AI-written</span></p>}
         <p className={r.aiText ? 'plain' : 'why'}>{r.reason}</p>
+        {replay && <p className="plain">{replay.state === 'DONE' ? <><strong>Time machine:</strong> {replay.text} <strong>{replay.head}</strong> {replay.after}</> : replay.text}</p>}
         {r.gates && (
           <details>
             <summary>
