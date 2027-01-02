@@ -55,11 +55,13 @@ const part = (xml: string, name: string): string | null => {
 };
 const cut = (text: string): string => ([...text].length > MAX_FILING_TEXT ? `${[...text].slice(0, MAX_FILING_TEXT - 1).join('')}…` : text);
 
+/** NSE's own sites. Since 2 Jan 2027 the first sends its visitors on to the second. */
+const NSE_SITES = ['nseindia.com', 'nseindia.in'];
 /** Only NSE's own pages, over https. */
 export function safeLink(link: string | null): string | null {
   if (!link || !link.startsWith('https://') || !URL.canParse(link)) return null;
   const u = new URL(link);
-  return (u.hostname === 'nseindia.com' || u.hostname.endsWith('.nseindia.com')) && u.username === '' && u.password === '' && u.port === '' ? u.href : null;
+  return NSE_SITES.some((s) => u.hostname === s || u.hostname.endsWith(`.${s}`)) && u.username === '' && u.password === '' && u.port === '' ? u.href : null;
 }
 const WORDS: [FilingTag, string[]][] = [
   ['results', ['financial result', 'results']], ['dividend', ['dividend']], ['split or bonus', ['split', 'bonus']],
@@ -72,7 +74,8 @@ export function tagOf(words: string): FilingTag {
 
 /** Every item, or why the feed cannot be used. Nothing is guessed from a broken one. */
 export function readFeed(feed: FeedName, xml: string): { ok: true; items: FeedItem[] } | { ok: false; why: string } {
-  if (!/<rss[\s>]/i.test(xml) || !/<channel[\s>]/i.test(xml) || !/<\/channel>\s*<\/rss>\s*$/i.test(xml)) return { ok: false, why: 'it is not a list of filings' };
+  // NSE puts an empty element between the two closing tags.
+  if (!/<rss[\s>]/i.test(xml) || !/<channel[\s>]/i.test(xml) || !/<\/channel>\s*(?:<\w+\s*\/>\s*)*<\/rss>\s*$/i.test(xml)) return { ok: false, why: 'it is not a list of filings' };
   const items: FeedItem[] = [];
   const blocks = [...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)];
   if (blocks.length !== [...xml.matchAll(/<item[\s>]/gi)].length) return { ok: false, why: 'a filing in it is cut off' };
@@ -108,5 +111,7 @@ export function readCompanies(csv: string): Map<string, string> | null {
   for (const key of shared) found.delete(key);
   return found.size > 0 ? found : null;
 }
+/** An announcement often starts with the symbol: "INFY      : Infosys Limited has informed the Exchange..." */
+export const symbolInText = (text: string): string | null => /^([A-Z0-9&-]{1,20})\s*:\s/.exec(text)?.[1] ?? null;
 /** NSE puts the symbol in the name of a filed document: .../corporate/INFY_01012027184134_Notice.pdf */
-export const symbolInLink = (link: string | null): string | null => /\/corporate\/([A-Z0-9&-]{1,20})_\d{8,}/.exec(link ? decodeURI(link) : '')?.[1] ?? null;
+export const symbolInLink = (link: string | null): string | null => /\/corporate\/([A-Z0-9&-]{1,20})_\d{8,}/.exec(link?.replaceAll('%26', '&') ?? '')?.[1] ?? null;

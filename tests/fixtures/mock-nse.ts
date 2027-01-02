@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 export const feed = (...items: { title?: string; text?: string; link?: string; at?: string }[]): string =>
-  `<?xml version="1.0"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n<channel><title>NSE News</title><link>https://www.nseindia.com/</link><description>x</description><image><title>Latest</title></image>${items.map((i) => `<item>\n<title>${i.title ?? 'Madeup Limited'}\n</title><link>${i.link ?? 'https://nsearchives.nseindia.com/corporate/MADEUP_22122026100000_Notice.pdf'}</link>\n<description>${i.text ?? 'Board Meeting Intimation |Meeting Date: 29-Dec-2026'}</description>\n<pubDate>${i.at ?? '22-Dec-2026 09:30:00'}</pubDate>\n</item>`).join('\n')}</channel> </rss>\n`;
+  `<?xml version="1.0"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n<channel><title>NSE News</title><link>https://www.nseindia.com/</link><description>x</description><image><title>Latest</title></image>${items.map((i) => `<item>\n<title>${i.title ?? 'Madeup Limited'}\n</title>${i.link === '' ? '<link/>' : `<link>${i.link ?? 'https://nsearchives.nseindia.com/corporate/MADEUP_22122026100000_Notice.pdf'}</link>`}\n<description>${i.text ?? 'Board Meeting Intimation |Meeting Date: 29-Dec-2026'}</description>\n<pubDate>${i.at ?? '22-Dec-2026 09:30:00'}</pubDate>\n</item>`).join('\n')}</channel><text/></rss>\n`;
 
 export async function mockNse() {
   const state = {

@@ -1,6 +1,6 @@
 // O21: reads three public feeds of the NSE for the watched stocks. Nothing else in the app waits for it.
 import { createHash } from 'node:crypto';
-import { companyKey, FEEDS, readCompanies, readFeed, symbolInLink, type FeedName } from '../core/filings.ts';
+import { companyKey, FEEDS, readCompanies, readFeed, symbolInLink, symbolInText, type FeedName } from '../core/filings.ts';
 import type { ResultsToday } from '../core/types.ts';
 import { DAY, fromIst, istDate, istMsOfDay, istTime, MINUTE } from '../core/time.ts';
 import type { FilingsPage } from './api-types.ts';
@@ -129,8 +129,7 @@ export class Filings {
       if (r.ok) {
         const today = istDate(now());
         for (const x of r.items) {
-          const inLink = symbolInLink(x.link);
-          const symbol = inLink && stocks.includes(inLink) ? inLink : byName.get(companyKey(x.title));
+          const symbol = [symbolInLink(x.link), symbolInText(x.text)].find((s) => s !== null && stocks.includes(s)) ?? byName.get(companyKey(x.title));
           if (!symbol || !stocks.includes(symbol) || (x.ts < now() - KEEP_MS && (x.meeting ?? '') < today)) continue;
           const f: Filing = { id: createHash('sha256').update(`${feed}\n${x.raw}`).digest('hex').slice(0, 16), symbol, feed, ts: x.ts, meeting: x.meeting, tag: x.tag, title: x.title, text: x.text, link: x.link };
           if (db.addFiling(f)) this.d.onNew(f);
