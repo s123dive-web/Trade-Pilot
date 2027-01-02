@@ -140,7 +140,7 @@ describe('O14 G11 room before the circuit limit', () => {
   it.each(k.cases)('$mode $kind $direction ask $ask bid $bid upper $upper', (c) => {
     const circuit = c.upper === null ? null : { upper: toPaise(k.upper), lower: toPaise(k.lower), ts: now };
     const r = run({ mode: c.mode, kind: c.kind, direction: c.direction, circuit }, toPaise((c.ask ?? c.bid)!));
-    expect(r.results.at(-1)).toMatchObject({ id: 'G11', pass: c.pass });
+    expect(r.results.find((x) => x.id === 'G11')).toMatchObject({ pass: c.pass });
   });
   it('ships with a room of 2%', () => expect(strategy.gates.min_circuit_room_pct).toBe(2));
   it('the reason says the price, the limit and the room; an unknown limit is said', () => {
@@ -154,6 +154,6 @@ describe('O14 G11 room before the circuit limit', () => {
     expect([at(15 * MINUTE), at(15 * MINUTE + 1)]).toEqual([null, 'G11']);
   });
   it('options and REPLAY are not checked, and say so', () => {
-    for (const o of [{ kind: 'OPTION' }, { mode: 'REPLAY' }] as const) expect(run({ ...o, circuit: null }).results.at(-1)).toMatchObject({ id: 'G11', pass: true, detail: expect.stringContaining('not checked') });
+    for (const o of [{ kind: 'OPTION' }, { mode: 'REPLAY' }] as const) expect(run({ ...o, circuit: null }).results.find((x) => x.id === 'G11')).toMatchObject({ pass: true, detail: expect.stringContaining('not checked') });
   });
 });

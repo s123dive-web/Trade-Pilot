@@ -3,10 +3,12 @@ import { inShort } from '../../../core/named.ts';
 import { limitsText, type LimitsInRupees } from '../../../core/limits-in-rupees.ts';
 import { LIMITS, LIVE_LIMITS, MAX_STOCKS, SIGNAL } from '../../../core/setting-names.ts';
 import type { Mode } from '../../../core/types.ts';
-import type { AiInfo, IndexName, LiveInfo, SettingErrors, Settings, SettingsPage, StrategySets, StrategyValues } from '../../../server/api-types.ts';
-import { api, ApiError, useApi } from '../api.ts';
+import type { AiInfo, IndexName, LiveInfo, Settings, SettingsPage, StrategySets, StrategyValues } from '../../../server/api-types.ts';
+import { api, useApi } from '../api.ts';
 import { PastTable } from '../past.tsx';
 import { Banner, Card, Failed, Icon, Loading } from '../ui.tsx';
+import { AlertsCard } from './alerts.tsx';
+import { readNumber, SaveBar, useSave, type Saved } from './save.tsx';
 
 /** O11: what the limits mean in rupees, so a percentage is never a surprise. The server works it out. */
 function InRupees({ r }: { r: LimitsInRupees }) {
@@ -53,8 +55,11 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
               <AiCard value={data.ai} onSaved={set} />
             </div>
           </div>
+          <AlertsCard value={data.alerts} names={[...data.watchlist.indices, ...data.watchlist.stocks]} onSaved={set} />
           <div className="lower">
-            <NumbersCard id="set-limits" title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={<InRupees r={data.inRupees.paper} />} locked={locked ? { fields: OPTION_LIMITS.map(([k]) => k), why: `${locked} the stop-loss and target for options. You can change the rest.` } : undefined} />
+            <NumbersCard id="set-limits" title="PAPER limits" note="Virtual money" section="paper" fields={LIMITS} value={data.paper} onSaved={set} short={<InRupees r={data.inRupees.paper} />} locked={locked ? { fields: OPTION_LIMITS.map(([k]) => k), why: `${locked} the stop-loss and target for options. You can change the rest.` } : undefined}>
+              <RiskRoom value={data.riskRoom} onSaved={set} />
+            </NumbersCard>
             <StrategyCard now={data} loaded={sets} onSaved={set} />
           </div>
           <div className="abouts">
@@ -87,7 +92,7 @@ export function SettingsScreen({ mode, onLogOut }: { mode: Mode; onLogOut: () =>
   );
 }
 
-const PARTS = [['set-mode', 'Mode'], ['set-run', 'Strategies'], ['set-watchlist', 'Watchlist'], ['set-profit', 'Profit check'], ['set-tests', 'Tests'], ['set-ai', 'AI'], ['set-limits', 'Limits'], ['set-strategy', 'Numbers'], ['live-switch', 'Real money']] as const;
+const PARTS = [['set-mode', 'Mode'], ['set-run', 'Strategies'], ['set-watchlist', 'Watchlist'], ['set-profit', 'Profit check'], ['set-tests', 'Tests'], ['set-ai', 'AI'], ['set-alerts', 'Alerts'], ['set-limits', 'Limits'], ['set-strategy', 'Numbers'], ['live-switch', 'Real money']] as const;
 /** The page is long on a phone, so every part is one tap away. Wide screens show the parts side by side. */
 function Jump() {
   return (
@@ -203,57 +208,6 @@ function LiveSwitch({ mode }: { mode: Mode }) {
   );
 }
 
-type Saved = (s: SettingsPage) => void;
-
-/** before: the saved values, for Undo. show: puts values back into the form. */
-function useSave(section: keyof Settings, onSaved: Saved, before: unknown, show: (values: never) => void) {
-  const [undoTo, setUndoTo] = useState<{ values: unknown } | null>(null);
-  const [errors, setErrors] = useState<SettingErrors>({});
-  const [note, setNote] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const save = async (values: unknown, undoing = false) => {
-    setBusy(true);
-    setNote(null);
-    setUndoTo(null);
-    setErrors({});
-    try {
-      const r = await api<{ settings: SettingsPage }>('/api/settings', 'PUT', { section, values });
-      onSaved(r.settings);
-      setNote(undoing ? 'Put back' : 'Saved');
-      if (undoing) show(values as never);
-      else setUndoTo({ values: before });
-    } catch (err) {
-      const said = err instanceof ApiError ? (err.body as { errors?: SettingErrors } | null)?.errors : undefined;
-      setErrors(said ?? {});
-      setNote(said ? 'Not saved. Fix the marked fields.' : `Not saved. ${(err as Error).message}`);
-    }
-    setBusy(false);
-  };
-  const touched = () => {
-    setNote(null);
-    setUndoTo(null);
-  };
-  return { errors, note, busy, save, touched, undo: undoTo && (() => void save(undoTo.values, true)) };
-}
-
-/** The button turns gold while something typed is not saved yet. */
-function SaveBar({ s, what, dirty, onSave }: { s: ReturnType<typeof useSave>; what: string; dirty: boolean; onSave: () => void }) {
-  return (
-    <div className="save">
-      <button className={dirty ? 'main' : ''} disabled={s.busy} onClick={onSave}>{s.busy ? 'Saving…' : `Save ${what}`}</button>
-      {(s.note ?? dirty) && <span role="status">{s.note ?? 'Not saved yet'}</span>}
-      {s.undo && <button className="plain-button" onClick={s.undo}>Undo</button>}
-    </div>
-  );
-}
-
-/** "2,00,000", "₹500" and "2%" are numbers too. Text that is not a number goes to the server as it is, which refuses it. As null it would empty a LIVE limit. */
-function readNumber(text: string): number | string | null {
-  const clean = text.replace(/[₹%,\s]/g, '');
-  if (clean === '') return text.trim() === '' ? null : text;
-  return Number.isNaN(Number(clean)) ? text : Number(clean);
-}
-
 type Numbers = 'paper' | 'live' | 'signal';
 /** The form behind a list of numbers: what is typed, what is saved, and what the server said about it. */
 function useNumbers<S extends Numbers>(section: S, fields: [keyof Settings[S] & string, string][], value: Settings[S], onSaved: Saved) {
@@ -315,6 +269,26 @@ function NumbersCard<S extends 'paper' | 'live'>(p: {
       {p.children}
       <SaveBar s={f.s} what={p.title} dirty={f.dirty} onSave={f.save} />
     </Card>
+  );
+}
+
+/** O23. One tap saves it, apart from the numbers above it. */
+function RiskRoom({ value, onSaved }: { value: Settings['riskRoom']; onSaved: Saved }) {
+  const s = useSave('riskRoom', onSaved, value, () => undefined);
+  return (
+    <div className="room" role="group" aria-label="Room in the daily loss limit">
+      <h3>Before a new trade, in PAPER and LIVE</h3>
+      <label className="tick">
+        <input type="checkbox" checked={value.enabled} disabled={s.busy} onChange={(e) => void s.save({ enabled: e.target.checked })} />
+        Keep room in the daily loss limit
+      </label>
+      <div className="save">
+        <span role="status">{s.note ?? (value.enabled ? 'On' : 'Off')}</span>
+        {s.undo && <button className="plain-button" onClick={s.undo}>Undo</button>}
+      </div>
+      {s.errors['enabled'] && <span className="problem">{s.errors['enabled']}</span>}
+      <p className="caption">A new trade is skipped when the stop-losses of all open trades and of the new one would together take the day to the daily loss limit. Charges and a price that jumps past a stop-loss are not counted.</p>
+    </div>
   );
 }
 
@@ -495,7 +469,7 @@ function PaperTestsCard({ value, onSaved }: { value: Settings['tests']; onSaved:
   };
   const problem = (k: keyof Settings['tests']) => s.errors[k] && <span className="problem" id={`tests-${k}`}>{s.errors[k]}</span>;
   const about = (k: keyof Settings['tests']) => ({ 'aria-invalid': k in s.errors, 'aria-describedby': k in s.errors ? `tests-${k}` : undefined });
-  const on = value.pause_on ? `midday pause, ${value.pause_from} to ${value.pause_to}` : value.vwap_exit_on ? 'VWAP exit for stocks' : null;
+  const on = value.pause_on ? `midday pause, ${value.pause_from} to ${value.pause_to}` : value.vwap_exit_on ? 'VWAP exit for stocks' : value.results_skip_on ? 'results-day test for stocks' : null;
   return (
     <Card title="PAPER tests" note="Unproven. One at a time" id="set-tests">
       <p>In use: <strong>{on ?? 'no test'}</strong></p>
@@ -519,6 +493,12 @@ function PaperTestsCard({ value, onSaved }: { value: Settings['tests']; onSaved:
         VWAP exit: close a stock trade when a 15-minute candle ends on the wrong side of VWAP
       </label>
       {problem('vwap_exit_on')}
+      <label className="tick">
+        <input type="checkbox" checked={form.results_skip_on ?? false} {...about('results_skip_on')} onChange={(e) => put({ results_skip_on: e.target.checked })} />
+        Results day: no new trade in a stock that reports its results today
+      </label>
+      {problem('results_skip_on')}
+      <p className="caption">It goes by NSE&rsquo;s lists of filings. &ldquo;No&rdquo; means that no such filing was seen, not that there are no results today: a meeting announced while the app was off is missed.</p>
       <SaveBar s={s} what="PAPER tests" dirty={JSON.stringify(form) !== JSON.stringify(value)} onSave={() => void s.save(form)} />
     </Card>
   );

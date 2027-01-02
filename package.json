@@ -14,6 +14,7 @@
     "build": "vite build --config web/vite.config.ts",
     "hash-password": "node scripts/hash-password.ts",
     "make-keys": "node scripts/make-keys.ts",
+    "telegram-setup": "node --env-file-if-exists=.env scripts/telegram-setup.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",

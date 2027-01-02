@@ -1,11 +1,13 @@
 // SQLite storage. The only file that uses node:sqlite.
 // DatabaseSync is the older name of Database. It exists on both Node 24 and 26.
 import { DatabaseSync } from 'node:sqlite';
+import type { FeedName, FilingTag } from '../core/filings.ts';
 import type { Candle, Mode } from '../core/types.ts';
 import type { BrokerOrder } from '../brokers/types.ts';
 import type { SimBookStore } from '../brokers/sim.ts';
 import { isLive } from '../engine/position.ts';
 import type { FeedEvent, JournalKind, JournalRow, NewJournalRow, OrderRecord, Position, Store } from '../engine/types.ts';
+import type { StoredReplay } from './time-machine.ts';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -21,6 +23,12 @@ CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires_at INTEGER NOT
 CREATE TABLE IF NOT EXISTS candles (name TEXT NOT NULL, ts INTEGER NOT NULL, open INTEGER NOT NULL, high INTEGER NOT NULL, low INTEGER NOT NULL, close INTEGER NOT NULL, volume INTEGER NOT NULL, PRIMARY KEY (name, ts)) STRICT;
 CREATE TABLE IF NOT EXISTS marks (position_id TEXT NOT NULL, ts INTEGER NOT NULL, last INTEGER NOT NULL, quote_ts INTEGER NOT NULL, gross INTEGER NOT NULL, net INTEGER NOT NULL, PRIMARY KEY (position_id, ts)) STRICT;
 CREATE TABLE IF NOT EXISTS gaps (id INTEGER PRIMARY KEY, mode TEXT NOT NULL, kind TEXT NOT NULL, from_ts INTEGER NOT NULL, to_ts INTEGER NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, ts INTEGER NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL, tries INTEGER NOT NULL, next_at INTEGER NOT NULL, day TEXT, done_at INTEGER, why TEXT) STRICT;
+CREATE INDEX IF NOT EXISTS alerts_state ON alerts (state, next_at);
+CREATE INDEX IF NOT EXISTS alerts_day ON alerts (day);
+CREATE TABLE IF NOT EXISTS filings (id TEXT PRIMARY KEY, symbol TEXT NOT NULL, feed TEXT NOT NULL, ts INTEGER NOT NULL, meeting TEXT, tag TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, link TEXT) STRICT;
+CREATE INDEX IF NOT EXISTS filings_ts ON filings (ts);
+CREATE TABLE IF NOT EXISTS replays (position_id TEXT PRIMARY KEY, doc TEXT NOT NULL) STRICT;
 `;
 
 /** The result of an open trade at one moment, as if it were closed at the last price. */
@@ -40,6 +48,34 @@ export interface Gap {
   from: number;
   to: number;
 }
+
+/** O19: one alert in the queue. SENDING is stored before the request, so a restart never sends it a second time. */
+export interface AlertRow {
+  id: number;
+  key: string;
+  ts: number;
+  text: string;
+  state: 'WAITING' | 'SENDING' | 'SENT' | 'DROPPED' | 'LIMIT';
+  tries: number;
+  nextAt: number;
+  /** The IST day of the first try. It counts for the limit of that day. */
+  day: string | null;
+  doneAt: number | null;
+  why: string | null;
+}
+/** O21: one filing of a watched stock. Its words came from outside. */
+export interface Filing {
+  id: string;
+  symbol: string;
+  feed: FeedName;
+  ts: number;
+  meeting: string | null;
+  tag: FilingTag;
+  title: string;
+  text: string;
+  link: string | null;
+}
+const ALERT_COLUMNS = 'id, key, ts, text, state, tries, next_at AS nextAt, day, done_at AS doneAt, why';
 
 /** Where the encrypted Zerodha session is kept. */
 export const KITE_SESSION_KEY = 'kite-session';
@@ -191,6 +227,63 @@ export class Db implements Store, SimBookStore {
   /** Oldest first. */
   gaps(): Gap[] {
     return this.db.prepare('SELECT mode, kind, from_ts AS "from", to_ts AS "to" FROM gaps ORDER BY id').all() as unknown as Gap[];
+  }
+
+  // ---- alerts (O19). Trading code never reads them. ----
+
+  /** false: this key was there already, so it is not sent again. */
+  addAlert(key: string, ts: number, text: string): boolean {
+    return this.db.prepare("INSERT OR IGNORE INTO alerts (key, ts, text, state, tries, next_at) VALUES (?, ?, ?, 'WAITING', 0, ?)").run(key, int(ts), text, int(ts)).changes > 0;
+  }
+  nextAlert(now: number): AlertRow | null {
+    return (this.db.prepare(`SELECT ${ALERT_COLUMNS} FROM alerts WHERE state = 'WAITING' AND next_at <= ? ORDER BY next_at, id LIMIT 1`).get(int(now)) as unknown as AlertRow | undefined) ?? null;
+  }
+  alertByKey(key: string): AlertRow | null {
+    return (this.db.prepare(`SELECT ${ALERT_COLUMNS} FROM alerts WHERE key = ?`).get(key) as unknown as AlertRow | undefined) ?? null;
+  }
+  alertsIn(state: AlertRow['state']): AlertRow[] {
+    return this.db.prepare(`SELECT ${ALERT_COLUMNS} FROM alerts WHERE state = ? ORDER BY id`).all(state) as unknown as AlertRow[];
+  }
+  saveAlert(a: AlertRow): void {
+    this.db.prepare('UPDATE alerts SET text = ?, state = ?, tries = ?, next_at = ?, day = ?, done_at = ?, why = ? WHERE id = ?').run(a.text, a.state, int(a.tries), int(a.nextAt), a.day, a.doneAt === null ? null : int(a.doneAt), a.why, int(a.id));
+  }
+  alertsOn(day: string): number {
+    return (this.db.prepare('SELECT count(*) AS n FROM alerts WHERE day = ?').get(day) as { n: number }).n;
+  }
+  /** The last one that was sent or given up. */
+  lastAlert(): AlertRow | null {
+    return (this.db.prepare(`SELECT ${ALERT_COLUMNS} FROM alerts WHERE state IN ('SENT', 'DROPPED') ORDER BY done_at DESC, id DESC LIMIT 1`).get() as unknown as AlertRow | undefined) ?? null;
+  }
+  /** Made from this moment on, oldest first. */
+  positionsSince(mode: Mode, ts: number): Position[] {
+    return parse<Position>(this.db.prepare('SELECT doc FROM positions WHERE mode = ? AND created_at >= ? ORDER BY created_at, rowid').all(mode, int(ts)));
+  }
+
+  /** O21. false when it was here already. */
+  addFiling(f: Filing): boolean {
+    return this.db.prepare('INSERT OR IGNORE INTO filings (id, symbol, feed, ts, meeting, tag, title, text, link) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(f.id, f.symbol, f.feed, int(f.ts), f.meeting, f.tag, f.title, f.text, f.link).changes > 0;
+  }
+  /** Newest first. */
+  filings(symbols: string[], limit: number): Filing[] {
+    return this.db.prepare('SELECT * FROM filings WHERE symbol IN (SELECT value FROM json_each(?)) ORDER BY ts DESC, id LIMIT ?').all(JSON.stringify(symbols), int(limit)) as unknown as Filing[];
+  }
+  /** Stocks with a results meeting on this day, or results filed on it (from, to: its first and last moment). */
+  resultsOn(day: string, from: number, to: number): string[] {
+    const rows = this.db.prepare("SELECT DISTINCT symbol FROM filings WHERE (feed = 'board' AND tag = 'results' AND meeting = ?) OR (feed = 'results' AND ts >= ? AND ts < ?) ORDER BY symbol").all(day, int(from), int(to));
+    return (rows as { symbol: string }[]).map((r) => r.symbol);
+  }
+  /** One with a meeting still to come stays. */
+  dropFilings(before: number, today: string): void {
+    this.db.prepare('DELETE FROM filings WHERE ts < ? AND (meeting IS NULL OR meeting < ?)').run(int(before), today);
+  }
+
+  /** O22: by position ID. The trade itself is never changed. */
+  saveReplay(positionId: string, r: StoredReplay): void {
+    this.db.prepare('INSERT INTO replays (position_id, doc) VALUES (?, ?) ON CONFLICT (position_id) DO UPDATE SET doc = excluded.doc').run(positionId, JSON.stringify(r));
+  }
+  replayOf(positionId: string): StoredReplay | null {
+    const row = this.db.prepare('SELECT doc FROM replays WHERE position_id = ?').get(positionId) as Doc | undefined;
+    return row ? (JSON.parse(row.doc) as StoredReplay) : null;
   }
 
   /** Clears the last REPLAY run. Only made-up sample data is ever deleted. */

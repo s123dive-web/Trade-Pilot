@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { istDate, istTime, shortTime } from '../../../core/time.ts';
 import type { AppState, ChartData } from '../../../server/api-types.ts';
 import { CandleChart, ChartLegend } from '../chart.tsx';
+import { Marks } from '../marks.tsx';
 import { Card, Empty, Icon, Money } from '../ui.tsx';
 import { NoCandles } from './today.tsx';
 
@@ -43,7 +44,7 @@ export function Charts({ state }: { state: AppState }) {
       {groups.filter(([, list]) => list.length > 0).map(([name, list]) => (
         <section key={name} aria-label={name}>
           <h2>{name} <small>{list.length}</small></h2>
-          <div className="grid">{list.map((c) => <OneChart key={c.symbol} c={c} now={state.now} />)}</div>
+          <div className="grid">{list.map((c) => <OneChart key={c.symbol} c={c} now={state.now} marks={state.marks[c.symbol]} />)}</div>
         </section>
       ))}
     </div>
@@ -62,7 +63,7 @@ function Change({ c }: { c: ChartData }) {
   );
 }
 
-function OneChart({ c, now }: { c: ChartData; now: number }) {
+function OneChart({ c, now, marks }: { c: ChartData; now: number; marks: AppState['marks'][string] | undefined }) {
   const [first, last] = [c.candles[0], c.candles.at(-1)];
   // A chart is only drawn once it comes near the screen: thirty at once would be slow on a phone.
   const box = useRef<HTMLElement>(null);
@@ -84,6 +85,7 @@ function OneChart({ c, now }: { c: ChartData; now: number }) {
         {first && last && <p className="caption">Last candle {shortTime(last.ts)}</p>}
         {first && last && <p className="caption"><Change c={c} /> since {istDate(first.ts) === istDate(last.ts) ? istTime(first.ts) : shortTime(first.ts)}</p>}
       </header>
+      <Marks of={marks} />
       {!last ? <div className="chart"><NoCandles now={now} /></div> : near ? <CandleChart data={c} small inList /> : <div className="chart" />}
     </article>
   );

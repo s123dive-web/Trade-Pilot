@@ -500,6 +500,51 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
 .past .values .money { display: inline; }
 .past .values thead :is(td, th) { border-top: 0; }
 
+/* Scan: the count first, then one box for each rule. */
+.scan { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.scan > header { display: grid; gap: 6px; }
+@media (min-width: 700px) {
+  .scan .found > button { justify-self: start; }
+}
+.found { display: grid; gap: 8px; }
+.found .lead { font-size: 18px; line-height: 1.4; }
+.found .lead b { color: var(--accent); font-size: 22px; }
+.doing-now { border: 1px solid var(--gold-line); background: var(--gold-fill); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; }
+p.doing-now { display: block; }
+.groups { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; }
+.matches { display: grid; margin-top: 6px; }
+.matches li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; border-top: 1px solid var(--line); padding: 8px 0; }
+.matches .what { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
+.matches .what small { flex-basis: 100%; }
+.matches button { font-size: 13px; padding-inline: 12px; }
+.matches .problem { grid-column: 1 / -1; }
+.in-list { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-size: 13px; color: var(--accent); }
+/* Small labels next to a watched stock, and the filings card. */
+.marks { display: flex; flex-wrap: wrap; gap: 4px; }
+.filings { display: grid; gap: 10px; }
+.filings li { display: grid; gap: 2px; border-top: 1px solid var(--line); padding-top: 10px; }
+.filings li:first-child { border-top: 0; padding-top: 0; }
+.filings li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.filings time { margin-left: auto; }
+.filings a, .filings + small a { font-size: 14px; min-height: 32px; display: inline-flex; align-items: center; justify-self: start; }
+.filings.scroll { max-height: 420px; }
+.machine { width: 100%; }
+.machine summary { font-size: 13px; text-align: center; }
+.machine small { display: block; text-align: left; padding-inline: 8px; }
+/* Alerts, and the switch under the PAPER limits. */
+.alerts { display: grid; gap: 12px 28px; grid-template-columns: minmax(0, 1fr); }
+.alerts > div { display: grid; gap: 8px; align-content: start; }
+.alerts h3, .room h3 { font-size: 14px; color: var(--text); }
+.steps { display: grid; gap: 6px; }
+code { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; font-size: 0.92em; color: var(--accent); }
+.switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 2px 16px; }
+.rules { display: grid; }
+.rules li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; border-top: 1px solid var(--line); padding: 8px 0; }
+.rules small { display: block; }
+.new-rule { border-top: 1px solid var(--line); padding-top: 8px; display: grid; gap: 4px; }
+.new-rule button { justify-self: start; }
+.room { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
+
 /* Narrow phones, and a closed foldable: the name and the kill switch share one line. */
 @media (max-width: 429px) {
   .logo { width: 28px; height: 28px; }
@@ -512,6 +557,7 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
 }
 @media (max-width: 379px) {
   .top .logo { display: none; }
+  nav a { font-size: 11px; }
   h2 b { margin-left: 0; padding-left: 0; border: 0; }
 }
 @media (min-width: 380px) {
@@ -531,7 +577,7 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
   .jump { margin-inline: 0; padding-inline: 0; }
   .scroll { max-height: 360px; }
   .card > button, .card > .button { max-width: 420px; }
-  main > :not(.today, .wall, .results, .book, .connect, .settings) { width: 100%; max-width: 760px; margin-inline: auto; }
+  main > :not(.today, .wall, .scan, .results, .book, .connect, .settings) { width: 100%; max-width: 760px; margin-inline: auto; }
   .tiles { grid-template-columns: 2fr 1fr 1fr 1fr; align-items: end; }
   .tiles div:first-child { grid-column: auto; }
   .tiles div:first-child dd { font-size: 32px; }
@@ -556,6 +602,8 @@ textarea { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; line
   .panel, .lower, .abouts, .panel > .extras { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .panel > div { display: grid; }
   .panel > .extras { grid-column: 1 / -1; }
+  .alerts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .alerts > header { grid-column: 1 / -1; }
   .real .rows { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 28px; }
   #live-switch .gates { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 28px; }
   .splits { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 28px; }

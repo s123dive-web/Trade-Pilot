@@ -1,9 +1,10 @@
-// O4: the eleven gates, checked in order. The first failure skips the signal.
+// O4: the twelve gates, checked in order. The first failure skips the signal.
 import { formatRupees, PCT_ONE, scaledPct } from './money.ts';
 import type { CircuitLimits, Direction, GateConfig, Mode, Quote, TradeKind } from './types.ts';
+import { riskRoom } from './risk-room.ts';
 import { MINUTE, inEntryWindow, isSquareOffTime, type DayStatus } from './time.ts';
 
-export type GateId = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'G7' | 'G8' | 'G9' | 'G10' | 'G11';
+export type GateId = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'G7' | 'G8' | 'G9' | 'G10' | 'G11' | 'G12';
 
 export const GATE_NAMES: Record<GateId, string> = {
   G1: 'Kill switch is off',
@@ -17,6 +18,7 @@ export const GATE_NAMES: Record<GateId, string> = {
   G9: 'Fresh prices',
   G10: 'Broker margin',
   G11: 'Room before the circuit limit',
+  G12: 'Room in the daily loss limit',
 };
 
 /** G11: older limits than this are not used. */
@@ -63,6 +65,8 @@ export interface GateInput {
   name: string;
   /** null when they could not be read, and where they are not checked. */
   circuit: CircuitLimits | null;
+  /** G12 (O23), in paise. Left out while the switch is off. */
+  riskRoom?: { realised: number; openRisk: number; thisRisk: number } | undefined;
 }
 
 export interface GateResult {
@@ -167,6 +171,18 @@ const CHECKS: [GateId, Check][] = [
       // At its circuit limit a stock has no sellers, or no buyers, so the trade could not be closed. Only the side that hurts it counts.
       const ok = side === 'upper' ? at < BigInt(limit) * (PCT_ONE - room) : at > BigInt(limit) * (PCT_ONE + room);
       return [ok, `the price of ${formatRupees(price)} is ${ok ? `more than ${c.min_circuit_room_pct}%` : `${c.min_circuit_room_pct}% or less`} from the ${side} circuit limit of ${formatRupees(limit)}`];
+    },
+  ],
+  [
+    'G12',
+    (i) => {
+      if (i.mode === 'REPLAY' || !i.riskRoom) return [true, 'not checked'];
+      if (i.qty === 0) return [true, 'not checked, because the size is 0 and the Sizer will skip this'];
+      const limit = Math.abs(lossFloor(i.capitalPaise, i.maxDailyLossPct));
+      const { realised, openRisk, thisRisk } = i.riskRoom;
+      const { pass, dayIfAllStop } = riskRoom({ limit, realised, openRisk, thisRisk });
+      const parts = `closed trades today ${formatRupees(realised)}, open trades can lose ${formatRupees(openRisk)} and this one ${formatRupees(thisRisk)} at their stop-losses`;
+      return [pass, `${parts}. Together ${formatRupees(dayIfAllStop)}, which ${pass ? 'stays inside' : 'takes the day to'} the daily loss limit of ${formatRupees(limit)}`];
     },
   ],
 ];

@@ -8,10 +8,11 @@ const PATTERNS: [string, RegExp][] = [
   ['private key', /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/],
   ['GitHub token', /\bgh[pousr]_[A-Za-z0-9]{30,}/],
   ['AWS key', /\bAKIA[0-9A-Z]{16}\b/],
+  ['Telegram bot token', /(?<!\d)\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/],
   ['scrypt hash', /scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9+/=_-]{16,}\$[A-Za-z0-9+/=_-]{40,}/],
   [
     'secret assignment',
-    /(?:KITE_API_SECRET|KITE_API_KEY|SESSION_SECRET|DATA_KEY|OWNER_PASSWORD_HASH|ANTHROPIC_API_KEY|access_token|api_secret)["']?[ \t]*[:=][ \t]*["']?(?!made-up|test-|process\.|env\b)[A-Za-z0-9+/_$=-]{16,}/,
+    /(?:KITE_API_SECRET|KITE_API_KEY|SESSION_SECRET|DATA_KEY|OWNER_PASSWORD_HASH|ANTHROPIC_API_KEY|TELEGRAM_BOT_TOKEN|access_token|api_secret)["']?[ \t]*[:=][ \t]*["']?(?!made-up|test-|process\.|env\b)[A-Za-z0-9+/_$=-]{16,}/,
   ],
 ];
 const FORBIDDEN_FILES = /(^|\/)\.env(\.(?!example$)[^/]*)?$|\.(db|sqlite|pem|key|p12)$/;

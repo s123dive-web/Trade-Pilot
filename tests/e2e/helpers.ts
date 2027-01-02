@@ -35,3 +35,10 @@ export async function patchState(page: Page, change: (s: AppState) => AppState):
     await route.fulfill({ response: res, json: change((await res.json()) as AppState) });
   });
 }
+/** One card as a picture. The window is made tall first, so the fixed bar at the top does not cut through it. */
+export async function shotOf(page: Page, selector: string, name: string): Promise<void> {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 6000 });
+  await page.locator(selector).screenshot({ path: `docs/screens/${name}.png`, animations: 'disabled' });
+  await page.setViewportSize(size);
+}

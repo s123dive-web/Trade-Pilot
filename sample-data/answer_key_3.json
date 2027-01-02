@@ -1,0 +1,1097 @@
+{
+ "_note": "MADE-UP cases for change request 2 (O19, O20, O22, O23). Not real prices. Never edit this file to make a test pass.",
+ "_alert_note": "In owner_alert_cases, prices and ref are paise, and at_minute and minute are minutes after midnight IST (900 is 15:00).",
+ "tolerances": {
+  "counts_flags_tags_paise_integers": "exact",
+  "rsi_and_percentages": 0.0001,
+  "ma20_paise": 0.0001,
+  "simulated_close_paise": 0.5,
+  "avg_R": 0.0005,
+  "share_of_decided": 0.0005
+ },
+ "scan_cases": [
+  {
+   "id": "SC1_breakout",
+   "closes_paise": [
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50200,
+    51200
+   ],
+   "expect": {
+    "scanned": true,
+    "tags": [
+     "breakout_20d"
+    ],
+    "rsi": 56.4913,
+    "rsi_prev": 50.846,
+    "high20_paise": 50300,
+    "ma20_paise": 50070,
+    "run_pct": 0,
+    "range5_pct": 2.9297
+   }
+  },
+  {
+   "id": "SC2_bull_flag",
+   "closes_paise": [
+    40100,
+    39900,
+    40100,
+    39900,
+    40100,
+    39900,
+    40100,
+    39900,
+    40100,
+    39900,
+    40100,
+    39900,
+    40100,
+    39900,
+    40100,
+    39900,
+    40100,
+    39900,
+    40100,
+    39900,
+    40400,
+    40900,
+    41400,
+    41900,
+    42400,
+    42900,
+    43400,
+    43900,
+    44400,
+    44900,
+    45200,
+    45100,
+    45250,
+    45150,
+    45220
+   ],
+   "expect": {
+    "scanned": true,
+    "tags": [
+     "bull_flag"
+    ],
+    "rsi": 83.628,
+    "rsi_prev": 83.3398,
+    "high20_paise": 45250,
+    "ma20_paise": 42616,
+    "run_pct": 12.5313,
+    "range5_pct": 0.3317
+   }
+  },
+  {
+   "id": "SC3_reclaim",
+   "closes_paise": [
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    29700,
+    29650,
+    29600,
+    29620,
+    30040
+   ],
+   "expect": {
+    "scanned": true,
+    "tags": [
+     "reclaim_ma20"
+    ],
+    "rsi": 53.6433,
+    "rsi_prev": 38.1183,
+    "high20_paise": 30050,
+    "ma20_paise": 29928,
+    "run_pct": 0,
+    "range5_pct": 1.4647
+   }
+  },
+  {
+   "id": "SC3b_reclaim_and_breakout",
+   "closes_paise": [
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    30050,
+    29950,
+    29700,
+    29650,
+    29600,
+    29620,
+    30400
+   ],
+   "expect": {
+    "scanned": true,
+    "tags": [
+     "breakout_20d",
+     "reclaim_ma20"
+    ],
+    "rsi": 61.8477,
+    "rsi_prev": 38.1183,
+    "high20_paise": 30050,
+    "ma20_paise": 29946,
+    "run_pct": 0,
+    "range5_pct": 2.6316
+   }
+  },
+  {
+   "id": "SC4_oversold",
+   "closes_paise": [
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    59500,
+    58800,
+    58100,
+    57400,
+    56700,
+    56000,
+    55300,
+    54600,
+    53900,
+    53200,
+    52500,
+    51800,
+    51100,
+    50400,
+    49700
+   ],
+   "expect": {
+    "scanned": true,
+    "tags": [
+     "oversold"
+    ],
+    "rsi": 5.8426,
+    "rsi_prev": 6.4539,
+    "high20_paise": 60100,
+    "ma20_paise": 55945,
+    "run_pct": -11.1853,
+    "range5_pct": 5.6338
+   }
+  },
+  {
+   "id": "SC5_oversold_bounce",
+   "closes_paise": [
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    60100,
+    59900,
+    59500,
+    58800,
+    58100,
+    57400,
+    56700,
+    56000,
+    55300,
+    54600,
+    53900,
+    53200,
+    52500,
+    51800,
+    51100,
+    50400,
+    50600
+   ],
+   "expect": {
+    "scanned": true,
+    "tags": [
+     "oversold",
+     "oversold_bounce"
+    ],
+    "rsi": 9.1691,
+    "rsi_prev": 6.4539,
+    "high20_paise": 60100,
+    "ma20_paise": 55990,
+    "run_pct": -11.1853,
+    "range5_pct": 4.1502
+   }
+  },
+  {
+   "id": "SC6_none",
+   "closes_paise": [
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900
+   ],
+   "expect": {
+    "scanned": true,
+    "tags": [],
+    "rsi": 47.7576,
+    "rsi_prev": 51.4312,
+    "high20_paise": 25100,
+    "ma20_paise": 25000,
+    "run_pct": 0,
+    "range5_pct": 0.8032
+   }
+  },
+  {
+   "id": "SC7_too_short",
+   "closes_paise": [
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100,
+    24900,
+    25100
+   ],
+   "expect": {
+    "scanned": false,
+    "why": "fewer than 30 closes"
+   }
+  },
+  {
+   "id": "SC8_equal_high_is_not_a_breakout",
+   "closes_paise": [
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    49700,
+    50300,
+    50100,
+    50300
+   ],
+   "expect": {
+    "scanned": true,
+    "tags": [],
+    "rsi": 51.3147,
+    "rsi_prev": 50.0039,
+    "high20_paise": 50300,
+    "ma20_paise": 50020,
+    "run_pct": 0,
+    "range5_pct": 1.1928
+   }
+  }
+ ],
+ "liquidity_case": {
+  "min_price_rupees": 50,
+  "min_volume": 500000,
+  "rows": [
+   {
+    "symbol": "AAA",
+    "close_paise": 120000,
+    "volume": 900000
+   },
+   {
+    "symbol": "BBB",
+    "close_paise": 4990,
+    "volume": 9000000
+   },
+   {
+    "symbol": "CCC",
+    "close_paise": 5000,
+    "volume": 500000
+   },
+   {
+    "symbol": "DDD",
+    "close_paise": 300000,
+    "volume": 499999
+   },
+   {
+    "symbol": "EEE",
+    "close_paise": 240000,
+    "volume": 500000
+   },
+   {
+    "symbol": "FFF",
+    "close_paise": 120000,
+    "volume": 900000
+   }
+  ],
+  "expect": {
+   "illiquid": [
+    "BBB",
+    "DDD"
+   ],
+   "order_most_traded_first": [
+    "EEE",
+    "AAA",
+    "FFF",
+    "CCC"
+   ]
+  }
+ },
+ "timemachine": {
+  "fixture_file": "timemachine_bars_SAMPLE.json",
+  "replays": 10000,
+  "seed": 19,
+  "window": 2,
+  "cases": [
+   {
+    "id": "TM1_long_early",
+    "trade_day": "2026-12-08",
+    "entry_slot": 4,
+    "side": "LONG",
+    "entry_paise": 43419,
+    "stop_paise": 43093,
+    "target_paise": 44070,
+    "expect": {
+     "figure": true,
+     "full_days": 25,
+     "bars_left": 66,
+     "target": 1658,
+     "stop": 7336,
+     "neither": 1006,
+     "green": 2453,
+     "median_close_paise": 43230.4314,
+     "p5_close_paise": 42262.5474,
+     "p95_close_paise": 44243.6954,
+     "avg_R": -0.3475,
+     "r_at_target": 1.9969
+    }
+   },
+   {
+    "id": "TM2_short_mid",
+    "trade_day": "2026-12-08",
+    "entry_slot": 20,
+    "side": "SHORT",
+    "entry_paise": 43203,
+    "stop_paise": 43419,
+    "target_paise": 42771,
+    "expect": {
+     "figure": true,
+     "full_days": 25,
+     "bars_left": 50,
+     "target": 4056,
+     "stop": 5747,
+     "neither": 197,
+     "green": 4200,
+     "median_close_paise": 43084.7657,
+     "p5_close_paise": 42235.4357,
+     "p95_close_paise": 43945.8518,
+     "avg_R": 0.2445,
+     "r_at_target": 2
+    }
+   },
+   {
+    "id": "TM3_long_one_bar_left",
+    "trade_day": "2026-12-08",
+    "entry_slot": 69,
+    "side": "LONG",
+    "entry_paise": 42888,
+    "stop_paise": 42566,
+    "target_paise": 43531,
+    "expect": {
+     "figure": true,
+     "full_days": 25,
+     "bars_left": 1,
+     "target": 0,
+     "stop": 0,
+     "neither": 10000,
+     "green": 5503,
+     "median_close_paise": 42903.3445,
+     "p5_close_paise": 42786.9843,
+     "p95_close_paise": 43004.3841,
+     "avg_R": 0.0308,
+     "r_at_target": 1.9969
+    }
+   },
+   {
+    "id": "TM4_no_bar_left",
+    "trade_day": "2026-12-08",
+    "entry_slot": 70,
+    "side": "LONG",
+    "entry_paise": 42789,
+    "stop_paise": 42468,
+    "target_paise": 43431,
+    "expect": {
+     "figure": false,
+     "full_days": 25,
+     "why": "no full five-minute bar is left before 15:10"
+    }
+   },
+   {
+    "id": "TM5_too_few_days",
+    "trade_day": "2026-11-27",
+    "entry_slot": 4,
+    "side": "LONG",
+    "entry_paise": 43805,
+    "stop_paise": 43476,
+    "target_paise": 44462,
+    "expect": {
+     "figure": false,
+     "full_days": 18,
+     "why": "fewer than 20 full days"
+    }
+   },
+   {
+    "id": "TM6_long_tight",
+    "trade_day": "2026-12-07",
+    "entry_slot": 10,
+    "side": "LONG",
+    "entry_paise": 42430,
+    "stop_paise": 42324,
+    "target_paise": 42642,
+    "expect": {
+     "figure": true,
+     "full_days": 24,
+     "bars_left": 60,
+     "target": 2510,
+     "stop": 7490,
+     "neither": 0,
+     "green": 2510,
+     "median_close_paise": 42232.8245,
+     "p5_close_paise": 41323.0592,
+     "p95_close_paise": 43164.4174,
+     "avg_R": -0.247,
+     "r_at_target": 2
+    }
+   }
+  ]
+ },
+ "verdict_cases": [
+  {
+   "id": "V1",
+   "target": 2940,
+   "stop": 2550,
+   "neither": 4510,
+   "break_even_share": 0.5,
+   "expect": {
+    "head": "CLOSE_TO_BREAK_EVEN",
+    "share_of_decided": 0.5355,
+    "neither_note": true
+   }
+  },
+  {
+   "id": "V2",
+   "target": 2410,
+   "stop": 5050,
+   "neither": 2540,
+   "break_even_share": 0.3333,
+   "expect": {
+    "head": "CLOSE_TO_BREAK_EVEN",
+    "share_of_decided": 0.3231,
+    "neither_note": false
+   }
+  },
+  {
+   "id": "V3",
+   "target": 4000,
+   "stop": 3000,
+   "neither": 3000,
+   "break_even_share": 0.5,
+   "expect": {
+    "head": "LEANS_TARGET",
+    "share_of_decided": 0.5714,
+    "neither_note": false
+   }
+  },
+  {
+   "id": "V4",
+   "target": 3000,
+   "stop": 4000,
+   "neither": 3000,
+   "break_even_share": 0.5,
+   "expect": {
+    "head": "LEANS_STOP",
+    "share_of_decided": 0.4286,
+    "neither_note": false
+   }
+  },
+  {
+   "id": "V5",
+   "target": 6000,
+   "stop": 2000,
+   "neither": 2000,
+   "break_even_share": 0.5,
+   "expect": {
+    "head": "STRONGLY_TARGET",
+    "share_of_decided": 0.75,
+    "neither_note": false
+   }
+  },
+  {
+   "id": "V6",
+   "target": 1500,
+   "stop": 6000,
+   "neither": 2500,
+   "break_even_share": 0.4,
+   "expect": {
+    "head": "STRONGLY_STOP",
+    "share_of_decided": 0.2,
+    "neither_note": false
+   }
+  },
+  {
+   "id": "V7",
+   "target": 0,
+   "stop": 0,
+   "neither": 10000,
+   "break_even_share": 0.5,
+   "expect": {
+    "head": "NONE_DECIDED",
+    "share_of_decided": null,
+    "neither_note": false
+   }
+  },
+  {
+   "id": "V8",
+   "target": 5000,
+   "stop": 4000,
+   "neither": 1000,
+   "break_even_share": null,
+   "expect": {
+    "head": "NO_BREAK_EVEN",
+    "share_of_decided": 0.5556,
+    "neither_note": false
+   }
+  },
+  {
+   "id": "V9",
+   "target": 5499,
+   "stop": 4501,
+   "neither": 0,
+   "break_even_share": 0.5,
+   "expect": {
+    "head": "CLOSE_TO_BREAK_EVEN",
+    "share_of_decided": 0.5499,
+    "neither_note": false
+   }
+  },
+  {
+   "id": "V10",
+   "target": 6499,
+   "stop": 3501,
+   "neither": 0,
+   "break_even_share": 0.5,
+   "expect": {
+    "head": "LEANS_TARGET",
+    "share_of_decided": 0.6499,
+    "neither_note": false
+   }
+  },
+  {
+   "id": "V11",
+   "target": 3000,
+   "stop": 2999,
+   "neither": 4001,
+   "break_even_share": 0.45,
+   "expect": {
+    "head": "LEANS_TARGET",
+    "share_of_decided": 0.5001,
+    "neither_note": true
+   }
+  }
+ ],
+ "risk_room_cases": [
+  {
+   "id": "RR1_room",
+   "capital_paise": 20000000,
+   "max_daily_loss_pct": 4,
+   "realised_net_today_paise": 0,
+   "open_positions": [],
+   "this_trade_risk_paise": 400000,
+   "expect": {
+    "limit_paise": 800000,
+    "open_risk_paise": 0,
+    "day_if_all_stop_paise": -400000,
+    "pass": true
+   }
+  },
+  {
+   "id": "RR2_exactly_at_the_limit_fails",
+   "capital_paise": 20000000,
+   "max_daily_loss_pct": 4,
+   "realised_net_today_paise": 0,
+   "open_positions": [
+    {
+     "side": "LONG",
+     "qty": 100,
+     "entry_paise": 100000,
+     "stop_paise": 96000
+    }
+   ],
+   "this_trade_risk_paise": 400000,
+   "expect": {
+    "limit_paise": 800000,
+    "open_risk_paise": 400000,
+    "day_if_all_stop_paise": -800000,
+    "pass": false
+   }
+  },
+  {
+   "id": "RR3_profit_today_adds_room",
+   "capital_paise": 20000000,
+   "max_daily_loss_pct": 4,
+   "realised_net_today_paise": 100000,
+   "open_positions": [
+    {
+     "side": "LONG",
+     "qty": 100,
+     "entry_paise": 100000,
+     "stop_paise": 96000
+    }
+   ],
+   "this_trade_risk_paise": 400000,
+   "expect": {
+    "limit_paise": 800000,
+    "open_risk_paise": 400000,
+    "day_if_all_stop_paise": -700000,
+    "pass": true
+   }
+  },
+  {
+   "id": "RR4_loss_today_one_paisa_of_room",
+   "capital_paise": 20000000,
+   "max_daily_loss_pct": 4,
+   "realised_net_today_paise": -500000,
+   "open_positions": [],
+   "this_trade_risk_paise": 299999,
+   "expect": {
+    "limit_paise": 800000,
+    "open_risk_paise": 0,
+    "day_if_all_stop_paise": -799999,
+    "pass": true
+   }
+  },
+  {
+   "id": "RR5_loss_today_no_room",
+   "capital_paise": 20000000,
+   "max_daily_loss_pct": 4,
+   "realised_net_today_paise": -500000,
+   "open_positions": [],
+   "this_trade_risk_paise": 300000,
+   "expect": {
+    "limit_paise": 800000,
+    "open_risk_paise": 0,
+    "day_if_all_stop_paise": -800000,
+    "pass": false
+   }
+  },
+  {
+   "id": "RR6_stop_past_entry_counts_zero",
+   "capital_paise": 20000000,
+   "max_daily_loss_pct": 4,
+   "realised_net_today_paise": 0,
+   "open_positions": [
+    {
+     "side": "LONG",
+     "qty": 100,
+     "entry_paise": 10000,
+     "stop_paise": 10100
+    },
+    {
+     "side": "SHORT",
+     "qty": 50,
+     "entry_paise": 20000,
+     "stop_paise": 19900
+    }
+   ],
+   "this_trade_risk_paise": 799999,
+   "expect": {
+    "limit_paise": 800000,
+    "open_risk_paise": 0,
+    "day_if_all_stop_paise": -799999,
+    "pass": true
+   }
+  },
+  {
+   "id": "RR7_short_stock",
+   "capital_paise": 20000000,
+   "max_daily_loss_pct": 4,
+   "realised_net_today_paise": 0,
+   "open_positions": [
+    {
+     "side": "SHORT",
+     "qty": 50,
+     "entry_paise": 20000,
+     "stop_paise": 20100
+    }
+   ],
+   "this_trade_risk_paise": 795000,
+   "expect": {
+    "limit_paise": 800000,
+    "open_risk_paise": 5000,
+    "day_if_all_stop_paise": -800000,
+    "pass": false
+   }
+  }
+ ],
+ "owner_alert_cases": [
+  {
+   "id": "AR1_above_rings_once",
+   "rule": {
+    "type": "above",
+    "price": 10000,
+    "rearm": false
+   },
+   "steps": [
+    {
+     "price": 9950
+    },
+    {
+     "price": 10000
+    },
+    {
+     "price": 10100
+    },
+    {
+     "price": 9900
+    },
+    {
+     "price": 10050
+    }
+   ],
+   "expect": {
+    "rings_at_step_index": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "AR2_above_rearm",
+   "rule": {
+    "type": "above",
+    "price": 10000,
+    "rearm": true
+   },
+   "steps": [
+    {
+     "price": 9950
+    },
+    {
+     "price": 10000
+    },
+    {
+     "price": 10100
+    },
+    {
+     "price": 9900
+    },
+    {
+     "price": 10050
+    }
+   ],
+   "expect": {
+    "rings_at_step_index": [
+     1,
+     4
+    ]
+   }
+  },
+  {
+   "id": "AR3_below_rings_once",
+   "rule": {
+    "type": "below",
+    "price": 5000,
+    "rearm": false
+   },
+   "steps": [
+    {
+     "price": 5001
+    },
+    {
+     "price": 5000
+    },
+    {
+     "price": 4900
+    },
+    {
+     "price": 5100
+    },
+    {
+     "price": 4990
+    }
+   ],
+   "expect": {
+    "rings_at_step_index": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "AR4_pct_up_exact_3",
+   "rule": {
+    "type": "pct_move",
+    "pct": 3,
+    "ref": 20000,
+    "direction": "up",
+    "rearm": false
+   },
+   "steps": [
+    {
+     "price": 20599
+    },
+    {
+     "price": 20600
+    },
+    {
+     "price": 20700
+    }
+   ],
+   "expect": {
+    "rings_at_step_index": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "AR5_pct_any_down",
+   "rule": {
+    "type": "pct_move",
+    "pct": 3,
+    "ref": 20000,
+    "direction": "any",
+    "rearm": false
+   },
+   "steps": [
+    {
+     "price": 19401
+    },
+    {
+     "price": 19400
+    }
+   ],
+   "expect": {
+    "rings_at_step_index": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "AR6_pct_up_ignores_down",
+   "rule": {
+    "type": "pct_move",
+    "pct": 3,
+    "ref": 20000,
+    "direction": "up",
+    "rearm": false
+   },
+   "steps": [
+    {
+     "price": 19000
+    },
+    {
+     "price": 20100
+    }
+   ],
+   "expect": {
+    "rings_at_step_index": []
+   }
+  },
+  {
+   "id": "AR7_time",
+   "rule": {
+    "type": "time",
+    "at_minute": 900,
+    "rearm": false
+   },
+   "steps": [
+    {
+     "minute": 899
+    },
+    {
+     "minute": 900
+    },
+    {
+     "minute": 905
+    }
+   ],
+   "expect": {
+    "rings_at_step_index": [
+     1
+    ]
+   }
+  }
+ ]
+}

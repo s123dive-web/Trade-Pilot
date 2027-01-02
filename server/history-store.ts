@@ -75,6 +75,10 @@ export class HistoryStore {
     if (!row) return null;
     return (JSON.parse(gunzipSync(row.doc).toString()) as Packed[]).map(([ts, open, high, low, close, volume]) => ({ ts, open, high, low, close, volume }));
   }
+  /** Removes what is older than this day. */
+  dropBars(before: string): void {
+    this.db.prepare('DELETE FROM bars WHERE day < ?').run(before);
+  }
   /** Days saved for this instrument, oldest first, with how many prices each has. */
   days(id: string, step: Step): { day: string; count: number }[] {
     return (this.db.prepare('SELECT day, count FROM bars WHERE id = ? AND step = ? ORDER BY day').all(id, step) as { day: string; count: number }[]).map((r) => ({ ...r }));

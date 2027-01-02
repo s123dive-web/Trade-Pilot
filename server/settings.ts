@@ -1,5 +1,7 @@
 // Owner settings, checked on the server (S6).
-import { MAX_STOCKS } from '../core/setting-names.ts';
+import { randomUUID } from 'node:crypto';
+import { MAX_RULES, type AlertRule } from '../core/alerts.ts';
+import { ALERTS, MAX_STOCKS } from '../core/setting-names.ts';
 import { parseHhmm } from '../core/time.ts';
 import type { Limits } from '../core/types.ts';
 import type { IndexName, SettingErrors, Settings, StrategySets, StrategyValues } from './api-types.ts';
@@ -23,7 +25,7 @@ const LOOSER_WHEN_HIGHER = LIVE_KEYS.filter((k) => !k.startsWith('stop_loss') &&
 export function defaultSettings(s: StrategyFile): Settings {
   const { square_off: _fixed, ...signal } = s.signal;
   const live = Object.fromEntries(LIVE_KEYS.map((k) => [k, k.startsWith('stop_loss') || k.startsWith('target') ? s.paper_limits[k] : null])) as Settings['live'];
-  return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, strategy: { switchDaily: false, named: ['shraddha-1', 'shraddha-2', 'shraddha-3'] }, tests: { ...s.paper_tests }, profitCheck: { enabled: true }, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
+  return { watchlist: { indices: ['NIFTY'], stocks: [] }, paper: { ...s.paper_limits }, live, signal, strategy: { switchDaily: false, named: ['shraddha-1', 'shraddha-2', 'shraddha-3'] }, tests: { ...s.paper_tests }, profitCheck: { enabled: true }, riskRoom: { enabled: false }, alerts: { live_trades: true, paper_trades: false, morning: true, summary: true, filings: false, amounts: false, rules: [] }, ai: { enabled: false, model: '' }, server: { static_ip: '' } };
 }
 
 export function loadSettings(db: Db, s: StrategyFile): Settings {
@@ -31,7 +33,7 @@ export function loadSettings(db: Db, s: StrategyFile): Settings {
   const base = defaultSettings(s);
   // A limit that is newer than the saved values is empty, so L3 asks for it.
   // The owner asked for Shraddha 1 to run, so it is on until they turn it off (D103).
-  return { ...base, ...saved, live: { ...base.live, ...saved.live }, strategy: { ...base.strategy, ...saved.strategy } };
+  return { ...base, ...saved, live: { ...base.live, ...saved.live }, strategy: { ...base.strategy, ...saved.strategy }, alerts: { ...base.alerts, ...saved.alerts } };
 }
 
 /** How the two sets are used: one of them, one after the other each day (D59), or both at once (D78). */
@@ -141,14 +143,15 @@ export function saveNamed(db: Db, strategy: StrategyFile, named: string[], named
   return settings;
 }
 
-const TEST_SWITCHES = ['pause_on', 'vwap_exit_on'] as const;
+const TEST_SWITCHES = ['pause_on', 'vwap_exit_on', 'results_skip_on'] as const;
 /** The switches that `values` turns on and that are off now. */
 export const testsTurnedOn = (now: Settings['tests'], values: unknown): string[] => TEST_SWITCHES.filter((k) => isObject(values) && values[k] === true && !now[k]);
-export const testIsOn = (t: Settings['tests']): boolean => TEST_SWITCHES.some((k) => t[k]);
+export const testIsOn = (t: Settings['tests']): boolean => TEST_SWITCHES.some((k) => t[k] === true);
 
 function checkTests(v: Record<string, unknown>, now: Settings['tests']): SettingErrors {
   const errors: SettingErrors = {};
-  for (const k of TEST_SWITCHES) if (typeof v[k] !== 'boolean') errors[k] = 'Choose on or off';
+  // T3 is newer than the saved settings, so leaving it out means off.
+  for (const k of TEST_SWITCHES) if (typeof v[k] !== 'boolean' && !(k === 'results_skip_on' && v[k] === undefined)) errors[k] = 'Choose on or off';
   for (const k of ['pause_from', 'pause_to'] as const) {
     if (v[k] === '' && v['pause_on'] !== true) continue;
     try {
@@ -159,7 +162,8 @@ function checkTests(v: Record<string, unknown>, now: Settings['tests']): Setting
   }
   if (Object.keys(errors).length > 0) return errors;
   if (v['pause_from'] !== '' && v['pause_to'] !== '' && parseHhmm(String(v['pause_from'])) >= parseHhmm(String(v['pause_to']))) errors['pause_from'] = 'The start must be before the end';
-  if (v['pause_on'] === true && v['vwap_exit_on'] === true) errors[testsTurnedOn(now, v)[0] ?? 'vwap_exit_on'] = 'Turn the other test off first, so the results can be told apart.';
+  const on = TEST_SWITCHES.filter((k) => v[k] === true);
+  if (on.length > 1) errors[testsTurnedOn(now, v)[0] ?? on[1]!] = 'Turn the other test off first, so the results can be told apart.';
   return errors;
 }
 
@@ -171,6 +175,52 @@ function checkWatchlist(v: Record<string, unknown>): SettingErrors {
   else if (stocks.length > MAX_STOCKS) errors['stocks'] = `At most ${MAX_STOCKS} stocks`;
   else if (new Set(stocks).size !== stocks.length) errors['stocks'] = 'A stock is listed twice';
   return errors;
+}
+
+/** O19 item 7. Puts the checked rules in v.rules. A rule that was there stays as it is; a new one gets its ID here (S6). */
+function checkAlerts(v: Record<string, unknown>, now: Settings): SettingErrors {
+  const errors: SettingErrors = {};
+  for (const [k] of ALERTS) if (typeof v[k] !== 'boolean') errors[k] = 'Choose on or off';
+  const asked = v['rules'];
+  if (!Array.isArray(asked)) return { ...errors, rules: 'Not a valid list of alerts' };
+  if (asked.length > MAX_RULES) return { ...errors, rules: `At most ${MAX_RULES} alerts of your own` };
+  const watched: string[] = [...now.watchlist.indices, ...now.watchlist.stocks];
+  const rules: AlertRule[] = [];
+  for (const raw of asked) {
+    const old = isObject(raw) ? now.alerts.rules.find((r) => r.id === raw['id']) : undefined;
+    const r = old ?? newRule(raw, watched);
+    if (typeof r === 'string') return { ...errors, rules: r };
+    if (rules.some((x) => x.id === r.id)) return { ...errors, rules: 'An alert is listed twice' };
+    rules.push(r);
+  }
+  v['rules'] = rules;
+  return errors;
+}
+/** The rule, or what is wrong with it. */
+function newRule(raw: unknown, watched: string[]): AlertRule | string {
+  if (!isObject(raw)) return 'Not a valid alert';
+  const base = { id: randomUUID().slice(0, 8), rearm: raw['rearm'] === true };
+  const { type, name, direction } = raw;
+  const number = (k: string, low: number, high: number): number | null => (typeof raw[k] === 'number' && raw[k] >= low && raw[k] <= high ? raw[k] : null);
+  if (type === 'time') {
+    try {
+      const at = String(raw['at']);
+      parseHhmm(at);
+      return { ...base, type, at };
+    } catch {
+      return 'Enter a time as HH:MM';
+    }
+  }
+  if (type !== 'above' && type !== 'below' && type !== 'pct_move') return 'Choose what the alert looks at';
+  if (typeof name !== 'string' || !watched.includes(name)) return 'Choose a name from your watchlist';
+  if (type === 'pct_move') {
+    const pct = number('pct', 0.1, 50);
+    if (pct === null) return 'Enter a move from 0.1 to 50 percent';
+    if (direction !== 'up' && direction !== 'down' && direction !== 'any') return 'Choose up, down or either';
+    return { ...base, type, name, pct: Math.round(pct * 1000) / 1000, direction };
+  }
+  const price = number('price_rupees', 0.05, 1_000_000);
+  return price === null ? 'Enter a price above 0' : { ...base, type, name, price_rupees: Math.round(price * 100) / 100 };
 }
 
 /** Checks one section and saves it. Unknown fields are dropped. */
@@ -197,10 +247,14 @@ export function saveSection(db: Db, strategy: StrategyFile, section: string, val
       errors['switchDaily'] = 'Use the buttons under Numbers for Default and Tuned';
       break;
     case 'tests':
-      errors = checkTests(known, current.tests);
+      errors = checkTests({ ...known, results_skip_on: values['results_skip_on'] }, current.tests);
       break;
     case 'profitCheck':
+    case 'riskRoom':
       if (typeof known['enabled'] !== 'boolean') errors['enabled'] = 'Choose on or off';
+      break;
+    case 'alerts':
+      errors = checkAlerts(known, current);
       break;
     case 'ai':
       if (typeof known['enabled'] !== 'boolean') errors['enabled'] = 'Choose on or off';
@@ -212,6 +266,7 @@ export function saveSection(db: Db, strategy: StrategyFile, section: string, val
       break;
   }
   if (Object.keys(errors).length > 0) return { settings: current, errors };
+  if (key === 'tests' && values['results_skip_on'] === true) known['results_skip_on'] = true;
   const settings = { ...current, [key]: known } as Settings;
   db.setKv(KEY, settings);
   return { settings, errors: {} };

@@ -84,12 +84,14 @@ export interface CircuitLimits {
   ts: number;
 }
 
-/** O13: two unproven ideas, tried in PAPER only, one at a time. Times are HH:MM, or empty. */
+/** O13: three unproven ideas, tried in PAPER only, one at a time. Times are HH:MM, or empty. */
 export interface PaperTests {
   pause_on: boolean;
   pause_from: string;
   pause_to: string;
   vwap_exit_on: boolean;
+  /** T3 (O21). Left out: off. */
+  results_skip_on?: boolean;
 }
 
 export interface ExecutionConfig {
@@ -118,3 +120,6 @@ export interface Limits {
   max_weekly_loss_pct?: number;
   max_total_loss_pct?: number;
 }
+
+/** O21: whether a stock reports results today. NO means that no such filing was seen. */
+export type ResultsToday = 'YES' | 'NO' | 'UNKNOWN';

@@ -1,7 +1,10 @@
 // The shapes the browser receives. No secrets, tokens or account IDs (S2).
+import type { AlertRule, AlertSwitches } from '../core/alerts.ts';
 import type { GateId } from '../core/gates.ts';
 import type { LiveCheck } from '../core/live-gate.ts';
 import type { HowSure } from '../core/how-sure.ts';
+import type { FilingTag } from '../core/filings.ts';
+import type { ScanTag } from '../core/scan.ts';
 import type { LimitsInRupees } from '../core/limits-in-rupees.ts';
 import type { NamedRules } from '../core/named.ts';
 import type { PeakUse } from '../core/money-in-use.ts';
@@ -32,6 +35,10 @@ export interface Settings {
   tests: PaperTests;
   /** O15. Missing in settings saved before it existed, which means on. */
   profitCheck: { enabled: boolean };
+  /** O23: G12 is checked. Missing in settings saved before 2 Jan 2027, which means off. */
+  riskRoom: { enabled: boolean };
+  /** O19. Missing in settings saved before 2 Jan 2027. */
+  alerts: AlertSwitches & { rules: AlertRule[] };
   ai: { enabled: boolean; model: string };
   server: { static_ip: string };
 }
@@ -80,6 +87,60 @@ export interface StrategySets {
 /** Field name to what is wrong with it. */
 export type SettingErrors = Record<string, string>;
 
+/** O19 item 9: what the card "Alerts" in Settings shows. Never the token or the chat ID. */
+export interface AlertsPage {
+  /** Both values are in .env. */
+  set: boolean;
+  missing: string[];
+  last: { ts: number; ok: boolean; text: string } | null;
+  today: number;
+  mostADay: number;
+  waiting: number;
+  /** By rule ID: when it last rang, whether it can ring again, and why it is not looked at now. */
+  rules: Record<string, { rangAt: number | null; armed: boolean; notChecked: string | null }>;
+}
+
+/** O20: the last after-close scan. */
+export interface ScanResult {
+  ranAt: number;
+  /** The day of the newest close. */
+  upTo: string;
+  asked: number;
+  read: number;
+  illiquid: number;
+  /** Fewer than 30 closes. */
+  short: number;
+  scanned: number;
+  rows: { symbol: string; close: number; tags: ScanTag[] }[];
+}
+export interface ScanPage {
+  state: 'IDLE' | 'WAITING' | 'RUNNING';
+  progress: { read: number; of: number } | null;
+  result: ScanResult | null;
+  /** Older than the last finished market day. */
+  old: boolean;
+  problem: string | null;
+  loggedIn: boolean;
+  marketOpen: boolean;
+}
+
+/** O21 item 6. */
+export interface FilingsPage {
+  /** Newest first. Plain text from outside the app. */
+  items: { id: string; ts: number; symbol: string; tag: FilingTag; title: string; text: string; link: string | null }[];
+  broken: { name: string; since: number; why: string }[];
+  readAt: number | null;
+  /** Stocks that report results today. */
+  today: string[];
+  /** false: the results calendar was not read well today. */
+  known: boolean;
+  /** Watched stocks that NSE's list of companies does not name. */
+  unmatched: string[];
+  watched: number;
+}
+/** O22: what is shown with a trade. */
+export type Replay = { state: 'DONE'; head: string; text: string; after: string } | { state: 'NOT' | 'WAITING' | 'FAILED'; text: string };
+
 export type Tone = 'info' | 'warn' | 'bad';
 export interface Condition {
   id: 'KILL_ON' | 'STEP_FAILED' | 'DAY_LOSS' | 'WEEK_LOSS' | 'TOTAL_LOSS' | 'NEEDS_LOGIN' | 'DAY_UNKNOWN' | 'MARKET_CLOSED' | 'CHARGES_MISSING' | 'DATA_STALE' | 'INSTRUMENT_STOPPED' | 'MISMATCH' | 'LIVE_BLOCKED' | 'LIVE_OPEN' | 'FEED_PROBLEM' | 'CLOCK_WRONG' | 'NOT_COMPARED' | 'ACCOUNT_REFUSED' | 'ADDRESS_WRONG';
@@ -119,6 +180,8 @@ export interface OpenPosition {
   byIndex?: { name: string; stop: number; target: number | null; moves?: true };
   /** null until the entry order is filled. */
   openedAt: number | null;
+  /** O22. null while there is nothing to say. */
+  replay?: Replay | null;
 }
 export interface ClosedPosition {
   id: string;
@@ -177,6 +240,8 @@ export interface AppState {
   /** Journal counts for the same time as `period`. */
   flow: { signals: number; blocked: number; rows: number };
   watching: Watching[];
+  /** O21: by watched stock. For looking at only. */
+  marks: Record<string, { moving?: number; results?: true }>;
   /** Names in the owner's watchlist. */
   watchlist: number;
   kill: { on: boolean; why: string; ts: number };
@@ -198,6 +263,8 @@ export interface JournalPage {
   rows: JournalRow[];
   days: string[];
   underlyings: string[];
+  /** O22, by position ID. */
+  replays: Record<string, Replay>;
   /** Newest day first. */
   summaries: { day: string; plain: string; ai: string | null }[];
 }
@@ -273,6 +340,8 @@ export interface HistoryUsed {
   tests: PaperTests;
   profitCheck: boolean;
   halfSpreadPct: { stocks: number; options: number };
+  /** O23. Left out while it is off, so a result from before it existed still counts as made with these settings. */
+  riskRoom?: true;
 }
 export interface HistoryPage {
   /** WAITING: asked for while the market is open. */

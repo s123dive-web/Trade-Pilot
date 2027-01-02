@@ -97,6 +97,75 @@ Not verified. Do not assume:
 
 Tolerances: paise, counts, yes/no and `break_even_shown` exactly. `break_even_pct` within 0.01. `chance` and the `phi_checks` within 0.0005. `mean_paise` within 0.01.
 
+## C10. Change request 2 (1 Jan 2027): what it is
+Five additions. They come from a line-by-line comparison of this app with the open-source skill pack `Jakeschincariol/day-trader-skill` (MIT licence, commit `3d0f4ef` of 20 Oct 2026, eleven skills, US stocks only, free public US data, Alpaca or Interactive Brokers as broker). Ideas and rules are brought over and written again for this app. No code is copied from the pack and the pack is not installed.
+1. Alerts to the owner's phone (O19).
+2. A scan of F&O stocks on daily closes (O20).
+3. What is moving, exchange filings, and a third PAPER test (O21).
+4. A simulation of each new stock trade, the "Time machine" (O22).
+5. A gate that keeps room in the daily loss limit, G12 (O23).
+
+None of them changes an entry rule, an exit rule, a limit default or a strategy value. With every new switch off and no bot set up, the app trades exactly as it does today.
+
+Before you write code, read `CLAUDE.md`, `docs/SPEC.md` and `docs/DECISIONS.md`. Every ID used here and not defined here (O4, G3, S8, D57, L4, T1...) is defined there.
+
+## C11. Already built: do not rebuild, do not change
+The comparison found these parts of the pack already in the app, most of them stricter here.
+
+| In the pack | In this app |
+|---|---|
+| trader-risk: stop required, loss per trade, daily loss, trades a day, entry window, duplicates, order limit, exits never blocked | G1 to G11 (O4), self-limits (O6), D95 |
+| trader-budget: size from the stop, position cap, which limit decided | Sizer (O3), `limitedBy` in `core/sizing.ts` |
+| trader-exit: stop and target set before the entry, flat by a fixed time, a stop never moves away | O3 exits, G8 at 15:10, D113 |
+| trader-entry: only finished candles count, an entry window, one signal a day for the named strategies | O2, O17 |
+| trader-scanner, opening-range breakout | Shraddha 1 on NIFTY (`core/opening-range.ts`) |
+| trader-timemachine, "the same rule on every past session" | Paper on historical data (O16), with charges |
+| trader-timemachine, verdict against break-even | Break-even share of winners (O11 item 5), "How sure" (O12) |
+| trader-broker: paper by default, keys in env, a log of every order | PAPER mode, S1 to S3, journal and order records |
+
+If one of these looks missing or different in the code, STOP and ask.
+
+## C12. Looked at and left out: do not build
+| In the pack | Why not now |
+|---|---|
+| A yes from the user for every order | The owner chose an app that trades by itself (C2). The live gate (O7) is the control |
+| Opening-range scan of the whole market during the session | It needs candle reads in market hours, and those belong to the signal checks (D92) |
+| Opening-range breakout for stocks, with its volume check and its stop at the middle of the range | A new strategy. "More strategies" stays on the version 2 list |
+| Stop-loss from the average range (ATR) | Already on the version 2 list, with its reason (D56) |
+| News headlines from Yahoo | Unofficial feed. O21 reads exchange filings instead |
+| trader-analyst (quarterly numbers) | No free official source was checked for India. Little use for a trade that closes the same day |
+| trader-pelosi | United States only |
+| A cash check in PAPER | Intraday margin rates are not known (N6). LIVE has G10 |
+| The fan chart of the simulation | O22 shows the figures. A chart can come later |
+
+## C13. Facts
+Verified on 1 Jan 2027 (source in brackets):
+1. Kite historical candles exist for `minute`, `3minute`, `5minute`, `10minute`, `15minute`, `30minute`, `60minute` and `day`. [Kite Connect v3 docs, "Historical candle data"]
+2. Kite rate limits: quote 1 request a second, historical candles 3 a second. [Kite Connect v3 docs, "Exceptions and errors"]
+3. At most 60 days of one-minute candles in one request. [`docs/DECISIONS.md`, read 29 Dec 2026]
+4. NSE publishes RSS feeds for Announcements, Board Meetings, Corporate Actions and Financial Results. The Financial Results feed is `https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml` and states a `ttl` of 5 minutes. [nseindia.com/static/rss-feed and the feed itself]
+5. Telegram Bot API: a request is `https://api.telegram.org/bot<token>/METHOD_NAME`, over HTTPS, by GET or POST. `getUpdates` returns updates whose `message.chat.id` is the chat ID. It does not work while a webhook is set. [core.telegram.org/bots/api, which lists Bot API 10.1 as the latest]
+6. The pack's rules as written in O20 and O22 match its files `trader-scanner/scan.py` and `trader-timemachine/timemachine.py` at commit `3d0f4ef`. The pack draws random numbers with Python's generator. O22 uses another generator, so its figures are not the pack's figures.
+
+Not verified. Do not assume:
+
+| # | Item | What to do |
+|---|---|---|
+| U13 | How the Kite instruments list marks a stock future (expected: exchange `NFO`, `instrument_type` `FUT`, `name` = the stock's NSE symbol) | P16 starts by reading the current Kite docs and the mock list. Record what you read. If stocks with futures cannot be told from the list, STOP and ask. Read: see `docs/DECISIONS.md`. The real list was not seen |
+| U14 | How many days of `day` candles Kite gives in one request | Read the docs in P16. O20 asks for 100 calendar days. If that is over the limit, ask in pieces. Read: far more than 100 days fit in one request |
+| U15 | Telegram `sendMessage`: its parameters, the longest text, how many messages a second a bot may send, the shape of an error, whether it is free of charge | Read the current docs in P14 and record them. Stay under O19 item 3 or the documented limit, whichever is lower. Read: see `docs/DECISIONS.md` |
+| U16 | The NSE feeds for Announcements and Board Meetings: their addresses, the fields of an item, how the stock and the meeting date are written, whether NSE answers a plain server request, how often it may be asked | P17 starts by reading them. If you cannot reach them, build on a made-up fixture, report NOT VERIFIED and add the check to `docs/OWNER_CHECKLIST.md`. Never send headers that pretend to be a browser, and never go around a refusal. Read on 2 Jan 2027: see `docs/DECISIONS.md`. The format of an Announcements item was not seen |
+| U17 | Whether Kite leaves out a minute in which a stock did not trade | O22 item 2 does not depend on it. Record what the saved data shows. NOT VERIFIED: no saved data could be read while building |
+| U18 | Whether any of this helps the results. The pack's own example came out near break-even, and every strategy here lost on past prices (D110, D115) | Report what was built, never what it will earn (S8) |
+| U19 | Whether the scan's numbers (30 closes, 20 days, 10%, 5%, RSI 30) and the values in `config/scan.json` suit Indian stocks. They are the pack's numbers for US stocks | Keep them as written. No search for better values (N3) |
+
+## C14. Answer key 3
+Two made-up files came with this change and lie in `sample-data/`, unchanged:
+- `answer_key_3.json`: scan cases, the liquidity case, time machine cases, verdict cases, risk-room cases and owner-alert cases.
+- `timemachine_bars_SAMPLE.json`: five-minute bars of one made-up stock, in paise.
+
+They are the test (N11 item 2). Tolerances: counts, tags, flags and whole paise exactly. RSI, percentages and `ma20_paise` within 0.0001. A simulated closing price within 0.5 paise. `avg_R` and `share_of_decided` within 0.0005. The key was made by one program and checked by a second one written apart from it.
+
 </context>
 
 <objectives>
@@ -158,6 +227,7 @@ A signal that fails any gate is skipped and logged with the gate ID.
 - A stock whose price jumped 10% or more overnight inside the candles in use gets no new trade in PAPER, in LIVE and in the simulation of past days (D100).
 - G10 (LIVE only) Available margin from the broker covers the order.
 - G11 (stock trades in PAPER and LIVE) The price is not close to the circuit limit that would trap the trade (O14).
+- G12 (PAPER and LIVE, only when the owner switched it on) If every open trade and this one ended at its stop-loss, the day would stay inside the daily loss limit (O23).
 
 ## O5. Equity and costs
 - Charges are computed by one pure function from `config/charges.json`: brokerage per executed order, STT on the sell side (rounded to the nearest rupee), transaction charge and SEBI charge on turnover, stamp duty on the buy side, GST on brokerage + transaction + SEBI.
@@ -196,10 +266,12 @@ A signal that fails any gate is skipped and logged with the gate ID.
 ## O9. Screens (mobile first, 360×800)
 1. **Today**: mode badge (REPLAY / PAPER / LIVE) and kill switch always visible; four numbers (balance, trades, wins, losses); the seven agents with current status; live flow strip (scan → check → size → execute → log); under it how many signals came, how many were blocked, the journal rows and the last trade; chart of the instrument in trade with entry, stop and target lines and Buy, Sell and Exit tags, then a chart of every watched index, then one watched stock picked from a list (on a phone one chart at a time, picked from a list of all), each with the two averages of O2; trade log with every entry and exit and its reason; session result (start, now, change, share of the daily loss limit used, the most money in open trades at one moment (D90)); activity feed that names the agent. The result of the day is the largest number on the page. On a day with trades the session result is on top and every open trade is a box beside and below it, then every closed trade in its own part, highest result first; every other section comes under them (D81). On wide screens every chart is on the left, with column widths of 33%, 40% and 27% (D75).
    **Charts** (D80): next to Today in the menu, a chart of every watched name and of every contract in a trade, all at once, trades first, with a list of names that leads to each chart. The charts on Today are not affected.
+   On Today the open trade also shows its time machine (O22), a stock that is moving or reports results today has a label, and a card lists the filings of watched stocks (O21).
+   **Scan** (O20): after Charts in the menu, the F&O stocks whose daily closes fit a rule, one group for each rule, each with a button that adds it to the watchlist.
 2. **Journal**: every decision, taken or skipped, filter by day and instrument, reason in plain words, CSV export. One time line for each day with its result; the numbers and the gates of each row are on the page, and a list says which checks stopped how many signals (D79).
 3. **Results**: every mode on one page with nothing to open (D76), the mode that is on first; net P&L curve, win rate, largest loss, longest losing run, charges paid, split by PAPER and LIVE, and within each by instrument, by stock or option, and by how the trade ended; every closed trade with its own result. PAPER and LIVE also say how far the result can be told apart from luck (O12), and PAPER is split by test once a test was used (O13) and by strategy values once the tuned set was used (D78): then the curve also has a line for the default and one for the tuned values, and each of the two has its own wins and losses (D86). Stocks and options each have their own line, wins and losses, split by the same two sets (D91). Once the hourly profit check closed a trade, a card compares it with leaving the trade alone (O15). At the bottom stands "Paper on historical data" (O16).
 4. **Connect**: the next step on top and the way to live prices under it as four stops (D79); "Log in to Zerodha" button, session status with expiry time, static IP check, charges file status, holidays file status.
-5. **Settings**: watchlist, a tick for each strategy that trades (O17), limits (O3) with what they mean in rupees (O11), strategy values (O2) with one button each for the default set, the tuned set (D55) tuned followed by default (D59) and both side by side (D78), the hourly profit check (O15), PAPER tests (O13), AI on/off, live switch (O7). Every value is on the page without opening anything, virtual money first and real money in a part of its own (D79).
+5. **Settings**: watchlist, a tick for each strategy that trades (O17), limits (O3) with what they mean in rupees (O11), strategy values (O2) with one button each for the default set, the tuned set (D55) tuned followed by default (D59) and both side by side (D78), the hourly profit check (O15), room in the daily loss limit (O23), PAPER tests (O13), alerts to Telegram (O19), AI on/off, live switch (O7). Every value is on the page without opening anything, virtual money first and real money in a part of its own (D79).
 
 Rules: one main action per screen; every state designed (loading, empty, error, market closed, needs login, kill switch on, data stale); errors say what happened and what to do next; no dark pattern, no confetti, no sound; numbers never jump without a visible cause in the feed; colour is never the only signal (use text or icon with red/green); one visual system (D72: near-black, gold as the one accent, profit green, loss red).
 
@@ -242,8 +314,8 @@ A pure function in `core/` takes the net results of closed trades, in paise, aft
 8. L4 is not changed by O12.
 
 ## O13. PAPER tests
-A new settings section `tests`: `pause_on`, `pause_from`, `pause_to`, `vwap_exit_on`. Defaults sit in `config/strategy.json` under `paper_tests`: both off, times empty. The server checks it (S6): times are HH:MM, `pause_from` is before `pause_to`, and both are needed when `pause_on` is true.
-1. One at a time. Saving both on is refused: "Turn the other test off first, so the results can be told apart."
+A settings section `tests`: `pause_on`, `pause_from`, `pause_to`, `vwap_exit_on`, and `results_skip_on` for T3 (O21 item 7). Defaults sit in `config/strategy.json` under `paper_tests`: all off, times empty. Left out means off. The server checks it (S6): times are HH:MM, `pause_from` is before `pause_to`, and both are needed when `pause_on` is true.
+1. One at a time. Saving two on is refused: "Turn the other test off first, so the results can be told apart."
 2. PAPER only. A test never acts in REPLAY or LIVE (S11, N8 item 5).
 3. Turning a test on is refused while LIVE is on, while a LIVE trade is open, or while the daily switch (D59) or both sets side by side (D78) are on. Neither can be turned on while a test is on. The buttons of D55 do not touch `tests`.
 4. Mark. A PAPER trade opened under a test stores it in a new field `test` on the position. A trade keeps its mark and its rule until it closes, also when the test is switched off meanwhile.
@@ -251,7 +323,7 @@ A new settings section `tests`: `pause_on`, `pause_from`, `pause_to`, `vwap_exit
 6. Results gets one more split for PAPER, "By test", with "No test" for trades without a mark. It shows only when a marked trade exists. Under it: "Days with a test and days without are different days, so a difference can be luck."
 7. T1, midday pause. While `pause_on` is true, a PAPER signal whose candle closes at or after `pause_from` and before `pause_to` opens no trade. It is checked before G1 and logged as SKIPPED with code `PAUSE` and the reason "no new trades from 11:30 to 13:00 (midday pause test)", with the times in use. An opposite signal still closes an open trade. A skipped signal is not taken later. Every PAPER trade opened while T1 is on gets the mark `pause 11:30-13:00`, with the times in use.
 8. T2, VWAP exit for stocks. Every PAPER stock trade opened while `vwap_exit_on` is true gets the mark `vwap-exit`. Option trades get no mark and are not touched. After each completed 15-minute candle of that stock, read the way signals are (D14): a marked LONG is closed when the close is below VWAP, a marked SHORT when it is above. Equal: no exit. VWAP empty, or the candle missing or late: no exit from this rule. The candle that raised the entry never closes it. Exit reason `VWAP`, in words "a 15-minute candle closed on the other side of VWAP (PAPER test)". The exit order is the one an opposite signal uses (D7). Stop-loss, target, opposite signal and 15:10 stay as they are.
-9. Screen: a card "PAPER tests" on Settings, note "Unproven. One at a time", one switch for each test and the two times for T1. Caption: "A test changes PAPER trades only. Its trades are marked, shown apart in Results, and do not count for LIVE."
+9. Screen: a card "PAPER tests" on Settings, note "Unproven. One at a time", one switch for each of the three tests and the two times for T1. Caption: "A test changes PAPER trades only. Its trades are marked, shown apart in Results, and do not count for LIVE."
 
 ## O14. G11, room before the circuit limit
 A new gate, checked after G10, for stock trades in PAPER and LIVE. For options and in REPLAY it reads "not checked" and passes.
@@ -298,6 +370,176 @@ The last 10 market days, played through the PAPER engine with the PAPER settings
 8. A named strategy loses at most 1% of the capital at its stop-loss, or less when the saved limit is lower (D114).
 9. LIVE takes the same ticks (D104). While LIVE is on nothing can be added, a named one can be taken off. REPLAY never uses them, and the runs of O16 do not either.
 
+## O18. Done means (change request 2)
+1. `npm run verify` passes.
+2. Every case in `sample-data/answer_key_3.json` is reproduced within the C14 tolerances.
+3. REPLAY plays the three sample days exactly as before. With every new switch off and no bot set up, PAPER on the mock makes the same trades as before (N11 items 3 and 8).
+4. S10 and S11 still pass. S12 and S13 have tests of their own.
+5. Every new screen and every new state has a screenshot at 360×800 in `docs/screens/`.
+
+## O19. Alerts
+1. Channel. One only: a Telegram bot, through `sendMessage` of the Telegram Bot API (U15), called from the server with Node's own `fetch`, timeout 10 seconds. Two new values in `.env`, server only (S2): `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. When either is empty, alerts are off, nothing is sent, and everything else works as before. `scripts/secret-scan.ts` also finds a Telegram bot token.
+2. S12, a new safety rule: "The alert channel only sends. Nothing that arrives through it is read by the app, and no message can start, stop or change anything." The server never calls `getUpdates` and never sets a webhook. The one exception is `npm run telegram-setup`, a script the owner runs by hand: it calls `getUpdates` once and prints the chat IDs it finds, nothing else.
+3. Never in the way. The engine and the brokers never wait for an alert and never import alert code (N11 items 6 and 9). Alerts are raised in `server/` from what is already stored: positions, conditions (`Condition` in `server/api-types.ts`) and events. Each alert is stored in a queue table before it is sent. One sender: one message at a time, at most 1 a second and 100 in an IST day. The 100th says "Alert limit reached. No more alerts today." A failed send is tried again after 5, 30 and 120 seconds, then dropped, with one line in Activity.
+4. Once. Every alert has a key, stored with it. A key is sent at most once, also after a restart. Keys: `<position id>:OPEN`, `<position id>:CLOSE`, `COND:<id>:<day>:<n>`, `RULE:<rule id>:<day>:<n>`, `MORNING:<day>`, `SUMMARY:<day>`, `FILING:<item id>`.
+5. What rings:
+
+| Alert | When | Switch in `alerts` (default) |
+|---|---|---|
+| Trade opened | A LIVE position reaches the state OPEN | `live_trades` (on) |
+| Trade closed | A LIVE position reaches the state CLOSED, with the journal's words for its exit reason | `live_trades` (on) |
+| The same two for PAPER | A PAPER position | `paper_trades` (off) |
+| Problem | A condition of item 6 | none: always, while alerts are on |
+| Morning status | 09:00 IST on a trading day: whether the Zerodha login of today is there, the mode, the strategies ticked, the kill switch. Without a login it says "Log in to Zerodha before 09:15" | `morning` (on) |
+| Day summary | 15:40 IST on a trading day: the mode that is on, and its trades of the day, won and lost | `summary` (on) |
+| Owner's alert | A rule of item 7 | the rule itself |
+| Filing | A new filing for a watched stock (O21) | `filings` (off) |
+
+6. Conditions. Every `Condition` ID stands in exactly one list. A test fails when an ID is in none or in two.
+   - Always: `KILL_ON`, `STEP_FAILED`, `DAY_LOSS`, `WEEK_LOSS`, `TOTAL_LOSS`, `MISMATCH`, `ACCOUNT_REFUSED`, `ADDRESS_WRONG`, `CLOCK_WRONG`, `NOT_COMPARED`.
+   - Only from 09:15 to 15:30 IST on a trading day, and only once it has lasted 2 minutes: `DATA_STALE`, `FEED_PROBLEM`, `INSTRUMENT_STOPPED`, `NEEDS_LOGIN`.
+   - Never: `DAY_UNKNOWN`, `MARKET_CLOSED`, `CHARGES_MISSING`, `LIVE_BLOCKED`, `LIVE_OPEN`.
+   - For alerts the server works the conditions out every 30 seconds, with the function the pages use. Do not write the conditions a second time.
+   - A condition rings when it appears. It rings again only when it was gone for 30 minutes or more and came back, and at most 3 times an IST day for each ID. The text is the condition's own `title` and `next`.
+   - If the code shows that an ID is in the wrong list, or there is an ID that is not named here, STOP and ask.
+7. Owner's alerts. At most 20 rules, on watched names only, kept in `alerts.rules`. A rule has an ID, a name (not for `time`), a type, and `rearm` (default false).
+
+| Type | Rings when |
+|---|---|
+| `above` | price ≥ `price` |
+| `below` | price ≤ `price` |
+| `pct_move` | `|price − ref| × 100 ≥ pct × ref`, and the move is up, down or either, as `direction` says. `ref` is the close of the last 15-minute candle of the market day before today, from the candles the app already reads for warm-up (O2), so no new request is made. On screen it is called "yesterday's last price" |
+| `time` | the IST clock has reached `at` (HH:MM) on a trading day |
+
+   - A rule rings once. With `rearm` it is armed again at the first check where it does not hold. `pct_move` and `time` ring at most once a day.
+   - The price is the last tick of that name, as fresh as G9 asks. Without a fresh price, or without a known `ref`, the rule is not checked, and the card says so (N6).
+   - A rule whose name is no longer watched is not checked, and the card says so.
+   - Only in PAPER and LIVE with a Zerodha login. REPLAY and the runs of O16 never alert.
+8. Text. Plain text, no `parse_mode`, at most 300 characters. It starts with `[LIVE]`, `[PAPER]` or `[APP]` and the time as HH:MM IST.
+   - A trade: the name, LONG or SHORT, the quantity, entry, stop-loss and target. A close: the exit price and the reason.
+   - Rupee results (the net of a trade, the net of the day) only when `alerts.amounts` is true. Default false, so less leaves the server.
+   - Never: the bot token, the chat ID, the Kite user ID (S7), the capital, the balance, the margin.
+   - A PAPER message ends with "paper, not real" (S8). No alert says or implies expected profit.
+   - Telegram's answer is data: the send counts as done only when `ok` is true (N6).
+9. Settings gets a card "Alerts": whether a bot is set up, and the steps when it is not; the switches of item 5; `amounts`; the time and result of the last send; the button "Send a test alert"; the owner's alerts with add and remove. The server checks every value (S6). Caption: "Alerts go through Telegram. They stop when this computer is off, asleep or offline. Activity on this site has everything."
+10. `docs/OWNER_CHECKLIST.md` gets the steps that only the owner can do: make a bot with BotFather, send it one message, run `npm run telegram-setup`, put the two values in `.env`, press "Send a test alert". `.env.example` gets the two names with empty values.
+
+## O20. Scan
+1. What it is. After the close, the app reads daily candles of every NSE stock that has a futures contract (U13) and lists those whose closes fit a rule. It is a list for the owner to look at. It never trades, never sizes, and never changes the watchlist by itself (S13).
+2. One pure function in `core/scan.ts` takes closes in paise, oldest first. Fewer than 30 closes: not scanned, "fewer than 30 closes". With `c` the closes, `last` the newest, and `c[-n]` the n-th close from the end (`c[-1]` is `last`):
+   - `hi20` = the highest of the 20 closes before `last`.
+   - `ma20` = the mean of the newest 20 closes. `ma20_prev` = the mean of the 20 closes before `last`.
+   - `run` = `c[-6] / c[-16] − 1`. `rng5` = (highest − lowest of the newest 5 closes) / `last`.
+   - RSI(14) as O2 defines it, on all closes given. `rsi_prev` is the same on all closes but the newest.
+
+| Tag | Rule |
+|---|---|
+| `breakout_20d` | `last > hi20`. Equal is not a breakout |
+| `bull_flag` | `run > 0.10` and `rng5 < 0.05` |
+| `reclaim_ma20` | the close before `last` is below `ma20_prev`, and `last > ma20` |
+| `oversold` | RSI < 30 |
+| `oversold_bounce` | `rsi_prev` < 30 and `last` is above the close before it |
+
+3. Two more tags, `moved_5d_up` and `moved_5d_down`: the stock moved as Shraddha 3 asks (O17 item 6), with the threshold of `config/shraddha-3.json`. Call the function the strategy uses in `core/day-break.ts`. Do not write the rule a second time. If it cannot be called with daily candles, STOP and ask.
+4. Liquid only. A new file `config/scan.json`: `min_price_rupees` 50, `min_volume` 500000, `moving_pct` 3, `days_back` 100. A stock is left out as illiquid when its newest close is under `min_price_rupees` or the volume of that day is under `min_volume`. Starting values, not tested (U19). A file with a wrong or missing value is not used: no scan and no Moving tag, and the screen says why.
+5. Order: the most rupees traded first (newest close × that day's volume), then by symbol.
+6. Data. Kite `day` candles for the last `days_back` calendar days (U14), one read for each stock. Only finished days count: today's candle is used only after 15:45 IST.
+7. When. Once after each close, in the job that O16 already runs (`server/history.ts`), after that job's own work and only with a Zerodha login. Also by the button "Scan again". Never on a weekday from 09:00 to 15:45 IST (N11 item 10). One scan at a time.
+8. It says what it did: stocks asked, read, illiquid, too short, scanned, matched, and the date of the newest close. A scan that could not read every stock says so: "Read 187 of 203 stocks (16 failed)". The last result is kept and shown with its date until the next one. A result older than the last finished market day is labelled "old".
+9. Screen "Scan", in the menu after Charts. On top: "N of M F&O stocks matched a rule on closes up to DATE." and "A match is a chart that fits a rule. It is not a recommendation, and a scan never trades." Below, one group for each tag. A row has the symbol, the close, its tags and the button "Add to watchlist". The button uses the watchlist save that exists, with every rule and refusal it has. At 50 stocks it is off and says "The watchlist is full (50)". Under the list: "A stock picked from today's scan was not picked on the past days, so a past run with it (O16) can look better than it would have been."
+10. States, each designed: never scanned, running, needs login, market open (it waits), failed, no match, old.
+11. Words (S8): "matched a rule". Never "buy", "winner" or "good trade". No result, return or profit figure on this screen.
+
+## O21. Moving, filings, and T3
+1. Moving. A watched stock whose last price is `moving_pct` or more from `ref`, up or down, with the `ref` and the comparison of O19 item 7, shows "Moving +3.4%" where it is listed on Today and Charts. One line in Activity for each stock, day and direction. Unknown `ref`: no tag. For looking at only.
+2. Filings. The app reads three NSE feeds: Announcements, Board Meetings, Financial Results (U16). One request for each feed every 15 minutes from 08:00 to 18:00 IST on a trading day, timeout 10 seconds, with a User-Agent that names the app. Only items of watched stocks are kept, each once, for 30 days.
+3. Filing text is data (N6). Title and text are stored and shown as plain text, never as HTML, cut to 200 characters. A link is shown only when it starts with `https://` and its host is `nseindia.com` or ends with `.nseindia.com`. Filing text is never sent to the Explainer (O8) and is never read as an instruction. A feed that cannot be read as an item list is not used, and the card says so. Nothing is guessed from a broken feed.
+4. Tag, from the words of the title and purpose, letters in any case, first match: `results` ("financial result", "results"), `dividend`, `split or bonus` ("split", "bonus"), `fund raising` ("fund rais", "qip", "rights issue"), `board meeting`, else `other`.
+5. `resultsToday(symbol, day)` has three answers. YES: a Board Meetings item of that stock has its meeting on `day` and the tag `results`, or a Financial Results item of that stock is dated `day`. UNKNOWN: the Board Meetings feed was not read well since 08:00 of `day`. Otherwise NO. A feed holds only the newest filings, so NO means "no such filing was seen", not "no results today": a meeting announced before the app began to read the feeds, or while it was off, is missed. The filings card and the T3 switch say so.
+6. Today gets a card "Filings for your watchlist": the newest 10, each with time, stock, tag, title and link. A stock with YES shows "Results today" where it is listed. When the feeds cannot be read, the card says since when and links to NSE's own page. Nothing else in the app waits for a feed.
+7. T3, results-day skip: a third PAPER test. O13 items 1 to 6 hold for it as for T1 and T2. New switch `tests.results_skip_on`, default off.
+   - While it is on, a PAPER stock signal for a stock with YES opens no trade. It is checked where T1 is checked, before G1, and logged as SKIPPED with code `RESULTS` and the reason "SYMBOL reports results today (results-day test)". A skipped signal is not taken later. An open trade is not touched.
+   - Every PAPER stock trade opened while T3 is on and the answer for its stock is NO gets the mark `results-skip`. Option trades get no mark.
+   - T3 acts on the stock signals that T1 acts on. If the code shows that the named strategies are outside the PAPER tests (D103), T3 leaves them alone too.
+   - While the answer is UNKNOWN the test does nothing: no skip, no mark, and one line in Activity for the day: "The results calendar could not be read today, so the results-day test is not acting."
+   - The engine gets the answer passed in, as it gets the circuit limits. It does not read the feeds itself.
+   - T3 never acts in REPLAY or LIVE (S11) and never in the runs of O16, because past calendars are not kept.
+8. The "PAPER tests" card gets the third switch. Its note stays "Unproven. One at a time".
+
+## O22. Time machine
+1. What it is. When a PAPER or LIVE stock trade with a target has been filled, the app replays the rest of that day 10,000 times from the stock's own past five-minute bars and says how often the target came first, the stop-loss first, or neither by 15:10. It is shown with the trade. It decides nothing (S13).
+2. Bars. Slot `i` is the five minutes from 09:15 + 5 × `i` minutes, for `i` = 0 to 70, so the last bar ends at 15:10. A bar is built from saved one-minute prices: open of the first minute, highest high, lowest low, close of the last minute. A slot without any minute is a missing bar. A day is full when none of its 71 bars is missing.
+3. Saved prices. One-minute prices of the watched stocks for the last 60 market days, in a file of their own, `timemachine.db`, through the store code that exists (`server/history-store.ts`, `server/history-save.ts`). They are read in the after-close job, after the scan, only the days that are missing, and never on a weekday from 09:00 to 15:45 IST. `history.db` and the runs of O16 are not touched.
+4. Pool. The newest 60 full days before the day of the trade, oldest first. Fewer than 20: no figure, "needs 20 full days, has N". For each day and each slot `i` from 1 to 70, `pool[i]` gets that bar's `[open, high, low, close]`, each divided by the close of slot `i − 1` of the same day.
+5. The entry slot `k` is the slot that holds the minute of the fill. `k` = 70: no figure, "no full five-minute bar is left before 15:10". A fill before 09:15 or from 15:10 on: no figure.
+6. The replay, in one pure function in `core/timemachine.ts`. Prices are paise as plain numbers. `replays` 10,000, `seed` 19, `window` 2 and `LAST` 70 are fixed. Use exactly this generator and this order of draws:
+
+```js
+function mulberry32(seed) {
+  let a = seed | 0;
+  return function () {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const rand = mulberry32(seed);               // one generator for all replays
+for (let n = 0; n < replays; n++) {
+  let p = entry, outcome = null;
+  for (let i = k + 1; i <= LAST; i++) {
+    const j = Math.min(LAST, Math.max(1, i + (Math.floor(rand() * (2 * window + 1)) - window)));
+    const bar = pool[j][Math.floor(rand() * pool[j].length)];     // [open, high, low, close] ratios
+    const hi = p * bar[1], lo = p * bar[2], cl = p * bar[3];
+    if (outcome === null) {
+      if (long) { if (lo <= stop) outcome = 'stop'; else if (hi >= target) outcome = 'target'; }
+      else      { if (hi >= stop) outcome = 'stop'; else if (lo <= target) outcome = 'target'; }
+    }
+    p = cl;
+  }
+  // outcome null means neither. p is the price at 15:10.
+}
+```
+
+   - A bar that holds both counts as the stop-loss.
+   - `risk` = entry − stop for a LONG, stop − entry for a SHORT. `r_at_target` = the distance from entry to target divided by `risk`, rounded to 4 decimals.
+   - Counted: `target`, `stop`, `neither`. `green` = target, or neither with `p` on the winning side of the entry.
+   - R of a replay: `r_at_target` for target, −1 for stop, otherwise the distance from the entry to `p` towards the winning side, divided by `risk`. `avg_R` is the mean.
+   - Closing prices, sorted: the value at index `min(length − 1, floor(q × length))` for `q` = 0.05, 0.5 and 0.95.
+7. Break-even for this trade, by the method of O11 item 5 with the trade's own entry, stop-loss, target and filled quantity, and the charges function of O5 for NSE. `win_net` = what the trade nets at its target, `loss_net` = what it loses at its stop-loss, charges in both. `even = loss_net / (win_net + loss_net)`. `win_net ≤ 0`: there is no `even`. A SHORT is the mirror: the SELL opens it and the BUY closes it.
+8. Verdict, one pure function. `decided = target + stop`. `share = target / decided`. `d = share − even`.
+
+| Case | Head (the code in the answer key) |
+|---|---|
+| `decided` = 0 | "No replay reached the target or the stop-loss by 15:10." (`NONE_DECIDED`) |
+| no `even` | "At this size no share of winners covers the charges." (`NO_BREAK_EVEN`) |
+| `|d|` under 0.05 | "Close to break-even" (`CLOSE_TO_BREAK_EVEN`) |
+| `|d|` from 0.05 to under 0.15 | "Leans toward the target" (`LEANS_TARGET`) or "Leans toward the stop-loss" (`LEANS_STOP`) |
+| `|d|` 0.15 or more | "Strongly toward the target" (`STRONGLY_TARGET`) or "Strongly toward the stop-loss" (`STRONGLY_STOP`) |
+
+   When `decided` is above 0 and `neither / replays` is above 0.40, add the note: "Many replays reached neither. The price at 15:10 decides those."
+9. Wording, here with the numbers of case TM1 and a made-up `even` of 0.34: "Time machine: SAMPLE's own last 25 days, replayed 10,000 times from 09:40 to 15:10 (seed 19). Target first 16.6%, stop-loss first 73.4%, neither 10.1%. Of the replays that reached one of them, the target came first in 18%. This trade needs 34% to cover losses and charges. Strongly toward the stop-loss." The three shares have one decimal, the other two are whole numbers. Always after it: "Simulated from past prices. Not a forecast. It knows nothing of news, and it leaves out the opposite signal, the hourly profit check and the PAPER tests." No rupee figure and no expected profit (S8).
+10. Where. On the card of the open trade on Today and on the trade's row in Journal. For an option trade and for a stock trade without a target: "Not simulated: only stock trades with a target are." Never in REPLAY and never for the trades of O16.
+11. How. It runs in a worker thread of its own, built as `server/history-worker.ts` is. That thread opens `timemachine.db` and nothing else. The result is kept in a table of its own by position ID. The position record is not changed. If it fails or is late, the trade is not affected and the card says "Could not be simulated" with the reason.
+
+## O23. G12, room in the daily loss limit
+G3 stops new trades after the day's loss has reached the limit. G12 looks ahead: it skips a trade that would take the day to the limit if every open trade and this one ended at its stop-loss.
+1. New settings section `riskRoom`: `{ enabled: false }`. Missing in saved settings means false. The card "PAPER limits" has one switch, which counts for LIVE too, "Keep room in the daily loss limit", with the sentence of item 6.
+2. Checked after G11, in PAPER and LIVE, only when enabled. In REPLAY and when not enabled it passes and reads "not checked".
+3. All in paise, whole numbers.
+   - `limit` = the amount G3 compares the day with: `lossFloor` of `core/gates.ts` with the same capital and `max_daily_loss_pct`, taken as a positive number.
+   - `realised` = net result, after charges, of the trades of this mode closed today. It can be above zero.
+   - `open_risk` = the sum over open positions of this mode, whichever strategy made them, of `filledQty × max(0, entryPaise − stopPaise)` for a bought position, and `filledQty × max(0, stopPaise − entryPaise)` for a sold stock. An entry order that waits for its fill counts with its planned quantity (D119). A stop-loss that has passed the entry counts 0.
+   - `this_risk` = the quantity from the Sizer × the distance from the entry price to the planned stop-loss.
+   - It passes when `realised − open_risk − this_risk > −limit`. Exactly at the limit fails, as in G3.
+   - When the size is 0 it is not checked, because the Sizer will skip the trade, as G7 does.
+4. Gate name: "Room in the daily loss limit". The reason says the three amounts and the limit.
+5. Switching it off is refused while LIVE is on, while a LIVE trade is open, or when LIVE has traded today, as D57 refuses a looser limit. Switching it on is always allowed.
+6. Caption: "A new trade is skipped when the stop-losses of all open trades and of the new one would together take the day to the daily loss limit. Charges and a price that jumps past a stop-loss are not counted."
+7. `rulesOf()` gives the same text as before, so the L4 count does not start again (D56). The runs of O16 use the switch as it is saved, like every PAPER setting.
+
 </objectives>
 
 <notes>
@@ -313,13 +555,15 @@ Safety (N2, O4, O6, O7) → correctness (O2, O3, O5, sample data) → scope (N3)
 - S5 The app has one owner login: password hash in env (scrypt from Node's crypto), httpOnly + Secure + SameSite=Strict session cookie, 5 login attempts per minute, every API route behind the session.
 - S6 The client is never trusted: quantity, price, mode and limits are recomputed on the server; the client can only request "switch mode", "kill", "change setting".
 - S7 Logs never contain tokens, secrets or the Kite user ID (mask to last 2 characters).
-- S8 No screen, README line or AI output states or implies expected profit. Sample and replay results carry the label "made-up sample data". PAPER results carry "paper results, not real".
+- S8 No screen, README line or AI output states or implies expected profit. Sample and replay results carry the label "made-up sample data". PAPER results carry "paper results, not real". A simulation carries "Simulated from past prices. Not a forecast."
 - S9 Postbacks are accepted only with a valid checksum (C3 item 8).
 - S10 Live order code is reachable from exactly one function guarded by O7. A test fails if any other path reaches it.
 - S11 A PAPER test never changes a REPLAY or LIVE trade.
+- S12 The alert channel only sends. Nothing that arrives through it is read by the app, and no message can start, stop or change anything.
+- S13 A scan, a simulation or an alert never opens, sizes, changes, blocks or closes a trade. A filing can do one thing only: hold back a PAPER stock signal under the test T3.
 
 ## N3. Do not build
-Other users or sign-up; option selling; futures; overnight or delivery positions; averaging down or martingale; crypto; other brokers; copy trading; tips or signals for anyone else; push/email/SMS alerts; a native app; back-testing on downloaded history beyond the REPLAY of sample files and the past days of O16. No search for better values on those days.
+Other users or sign-up; option selling; futures; overnight or delivery positions; averaging down or martingale; crypto; other brokers; copy trading; tips or signals for anyone else; alerts by any channel other than the Telegram bot of O19; reading commands from an alert channel; a native app; back-testing on downloaded history beyond the REPLAY of sample files, the past days of O16 and the simulation of O22. No search for better values on those days.
 
 ## N4. Sample data and answer key
 - `sample-data/candles_15m_SAMPLE.csv`: 3 days × 25 candles of made-up stock prices.
@@ -360,6 +604,28 @@ As N1 in `CLAUDE.md`: safety, then correctness, then scope, then polish. Nothing
 ## N9. What you cannot do
 - You cannot reach kite.trade or a real account. G11 is built on the mock Kite server and gets a line in the owner checklist (O14 item 6).
 - You cannot know whether a test helps (U12). Report what was built, not what it will earn.
+
+## N10. Order of precedence
+As N1 in `CLAUDE.md`: safety, then correctness, then scope, then polish. Nothing here loosens a rule in `CLAUDE.md`. If it seems to, or if this file and the code or the spec disagree, STOP and ask.
+
+## N11. Guardrails of this change (each needs a test or a proof in the phase report)
+1. Old tests keep their expected values. The only exception is a test that lists all gates: it gets the row for G12, edited in place.
+2. `sample-data/`: the existing files are not touched. The two files of C14 are added once and never edited. If your result differs, your code is wrong or a definition is unclear: STOP and ask.
+3. REPLAY gives the same signals, trades, journal reasons and results as before.
+4. Saved data. Settings and positions saved before this change load as they were. No `alerts` section means the defaults of O19 item 5 and no rules. No `riskRoom` means off. No `results_skip_on` means off. Proof: a test on data stored the old way.
+5. S12 (O19 item 2) goes into `CLAUDE.md` and into N2 of the spec. Proof: no code in `server/` calls `getUpdates` or sets a webhook, and the server has no route that takes a message from Telegram.
+6. S13, a new safety rule for `CLAUDE.md` and N2: "A scan, a simulation or an alert never opens, sizes, changes, blocks or closes a trade. A filing can do one thing only: hold back a PAPER stock signal under the test T3." The two trade rules of this change are G12 and T3, and each is plain code with its own switch. Proof: a test on the imports shows that nothing under `engine/` or `brokers/` imports the scan, time machine, filings or alert modules.
+7. `brokers/kite/orders.ts` and `server/live.ts` change only where the compiler demands it for a shared type. Anything more: STOP and ask.
+8. With `riskRoom` off, T3 off and no bot, PAPER and LIVE on the mock and the runs of O16 give the same trades as before. Proof: the existing paper, live and history-run tests pass unchanged.
+9. An alert can never delay a trade. Proof: with the mock Telegram server not answering for 30 seconds, an entry and its exit on the PAPER rig happen at the same times as without it.
+10. Kite requests in market hours stay as they are. On a weekday from 09:00 to 15:45 IST this change makes no new request to Kite. Proof: a test that fails when the scan or the time machine save asks Kite in that window, and `tests/unit/slow-candles.test.ts` passing unchanged.
+11. No new package. If you believe one is needed, STOP and ask. No change to a limit default, a gate threshold or a strategy value, except the new blocks named in O19 to O23. No search for better values (N3).
+12. Docs. This file is the only home of these rules. `CLAUDE.md` has S12, S13 and the line of N3. Each choice is one line in `docs/DECISIONS.md`, from D118 on.
+
+## N12. What you cannot do
+- You cannot reach Telegram with a real bot, and you cannot reach kite.trade or a real account. Alerts, the scan and the time machine save are built on mock servers that you write from the docs, and each gets a line in `docs/OWNER_CHECKLIST.md` for the first real day.
+- You may not be able to reach NSE (U16).
+- You cannot know whether any of this helps (U18).
 
 </notes>
 
@@ -406,6 +672,26 @@ U10 first, then O14. Tests: the circuit cases; a limit that cannot be read; REPL
 
 The owner asked on 28 Dec 2026 for P8 to P12 in one go, without the stops (D64).
 
+## P13. Spec, answer key, G12 — STOP after
+N11 item 12, the two files of C14, O23. Tests: the seven risk-room cases; the gate on the PAPER rig with the switch on and off; REPLAY not checked; the refusal of item 5; settings stored the old way.
+
+## P14. Alerts: the channel — STOP after
+U15 first. Then O19 items 1 to 6 and 8 to 10, S12, N11 items 5 and 9, and the import test of N11 item 6 for the alert modules. Everything on a mock Telegram server. Tests: off when a value is empty; once only, also after a restart; retry and drop; 100 a day; every condition ID in exactly one list; the 2-minute and 30-minute rules; no secret, ID or balance in any text; PAPER text ends as S8 asks; the test button; the setup script on the mock.
+
+## P15. Owner's alerts — STOP after
+O19 item 7. Tests: the seven owner-alert cases; a price that is not fresh is not checked; an unknown `ref` is not checked; the 21st rule is refused; a name that is not watched is refused; REPLAY never alerts.
+
+## P16. Scan — STOP after
+U13 and U14 first. Then O20. Tests: the scan cases and the liquidity case; a scan that read only part; it waits in market hours; "Add to watchlist" at 49 and at 50 stocks; every state on screen.
+
+## P17. Moving, filings, T3 — STOP after
+U16 first. Then O21, with the Filing alert of O19 item 5. Tests: the moving comparison at exactly `moving_pct`; a feed fixture read into items; HTML in a title shown as text; a link to another host not shown; a broken feed not used; `resultsToday` YES, NO and UNKNOWN; T3 skip, mark and the UNKNOWN case; both tests on refused; S11 again.
+
+## P18. Time machine — STOP after
+U17 first. Then O22, and the import test of N11 item 6 for every new module. Tests: the six time machine cases and the eleven verdict cases; bars built from minutes, with a missing slot; break-even for a LONG and a SHORT; an option trade not simulated; a worker that fails leaves the trade alone; the import test of S13. Then the final report, and a review as `docs/reports/REVIEW-2026-12.md` was made.
+
+The owner left the decisions of P13 to P18 to the builder on 2 Jan 2027, so they were built in one go, without the stops (D118).
+
 ## Phase report format (every phase)
 1. Table: requirement ID → PASS / FAIL / NOT VERIFIED → test name or proof.
 2. Output of `npm run verify` (last 20 lines).
@@ -418,7 +704,7 @@ The owner asked on 28 Dec 2026 for P8 to P12 in one go, without the stops (D64).
 |---|---|---|
 | O2 Scanner | P1, P2 | answer-key test; replay end-to-end |
 | O3 Sizer | P1 | 5 sizing cases |
-| O4 Gates G1–G11 | P1, P2, P6, P12 | one unit test per gate; G10 and G11 on mock |
+| O4 Gates G1–G12 | P1, P2, P6, P12, P13 | one unit test per gate; G10 and G11 on mock |
 | O5 Costs, reconcile | P1, P6 | cost case; mismatch test |
 | O6 Executor | P2, P6, P7 | tag lookup, SL-after-fill, restart, self-limit tests |
 | O7 Live gate L1–L7 | P6 | one test per item |
@@ -435,8 +721,17 @@ The owner asked on 28 Dec 2026 for P8 to P12 in one go, without the stops (D64).
 | O17 | after P12 | `tests/unit/shraddha.test.ts`, `tests/unit/shraddha-2-3.test.ts`, `tests/unit/side-by-side.test.ts`, `tests/e2e/paper.test.ts` |
 | S11 | P10, P11 | REPLAY and LIVE unchanged with a test on |
 | N8 items 1 to 8 | P8 to P12 | named in each phase report |
+| O23 G12 | P13 | risk-room cases; PAPER rig on and off |
+| O19 items 1 to 6, 8 to 10 | P14 | mock Telegram tests; text scan |
+| O19 item 7 | P15 | owner-alert cases |
+| O20 | P16 | scan cases; liquidity case; Scan screenshots |
+| O21 | P17 | feed fixture; `resultsToday`; T3 cases |
+| O22 | P18 | time machine cases; verdict cases |
+| S12 | P14 | no `getUpdates`, no webhook, no inbound route |
+| S13 | P14 to P18 | import test |
+| N11 items 1 to 12 | P13 to P18 | named in each phase report |
 
 ## Version 2 list (do not build now)
-Back-testing on real history; alerts to phone; more strategies; position sizing by volatility; a second broker; tax report. A stop-loss sized by each stock's own daily range (L4 would first have to compare something other than one stop-loss percentage, D56). An India VIX floor as a third test (it needs a new price feed). Making a test part of the entry rules for LIVE. A scanner for the most active stocks of the day.
+Back-testing on real history; more strategies; position sizing by volatility; a second broker; tax report. A stop-loss sized by each stock's own daily range (L4 would first have to compare something other than one stop-loss percentage, D56). An India VIX floor as a third test (it needs a new price feed). Making a test part of the entry rules for LIVE. A scanner for the most active stocks of the day.
 
-</output>
+</output> An opening-range scan of all F&O stocks during the session. Opening-range breakout for stocks with a volume check. News headlines. Quarterly numbers of a company. A cash check in PAPER. The fan chart of the simulation.

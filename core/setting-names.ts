@@ -1,4 +1,5 @@
 // What the settings are called, on the Settings screen and in Activity.
+import type { AlertSwitches } from './alerts.ts';
 import type { Limits, PaperTests, SignalConfig } from './types.ts';
 
 export const LIMITS: [Exclude<keyof Limits, 'max_weekly_loss_pct' | 'max_total_loss_pct'>, string][] = [
@@ -36,9 +37,19 @@ export const TESTS: [keyof PaperTests, string][] = [
   ['pause_from', 'Pause from (IST)'],
   ['pause_to', 'Pause until (IST)'],
   ['vwap_exit_on', 'VWAP exit for stocks'],
+  ['results_skip_on', 'Results-day skip for stocks'],
 ];
 
 export const PROFIT_CHECK: [string, string][] = [['enabled', 'Hourly profit check']];
+export const ALERTS: [keyof AlertSwitches, string][] = [
+  ['live_trades', 'LIVE trades'],
+  ['paper_trades', 'PAPER trades'],
+  ['morning', 'Morning status at 09:00'],
+  ['summary', 'Day summary at 15:40'],
+  ['filings', 'New filings of watched stocks'],
+  ['amounts', 'Show results in rupees'],
+];
+export const RISK_ROOM: [string, string][] = [['enabled', 'Keep room in the daily loss limit']];
 
 type Values = Record<string, unknown>;
 const show = (v: unknown): string => (v === null || v === undefined || v === '' ? 'empty' : typeof v === 'boolean' ? (v ? 'on' : 'off') : typeof v === 'number' ? v.toLocaleString('en-IN') : String(v));
